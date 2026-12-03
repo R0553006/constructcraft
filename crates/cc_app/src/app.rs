@@ -319,7 +319,9 @@ pub(crate) fn shortcuts(ctx: &egui::Context, state: &mut AppState) {
             crate::sketch_mode::escape(state);
         }
         if let Some(s) = state.sketch.as_mut() {
-            if delete {
+            // Backspace deletes too while no curve is being drawn: a Mac
+            // keyboard has no Delete key (issue #581).
+            if delete || (backspace && s.picks.is_empty()) {
                 s.delete_selected();
             }
             // Lengths typed after the first point (issue #179).
@@ -342,7 +344,7 @@ pub(crate) fn shortcuts(ctx: &egui::Context, state: &mut AppState) {
         if escape {
             crate::component_env::escape(state);
         }
-        if delete {
+        if delete || backspace {
             crate::component_env::delete_pick(state);
         }
         return;
@@ -350,7 +352,20 @@ pub(crate) fn shortcuts(ctx: &egui::Context, state: &mut AppState) {
     if escape {
         escape_step(state);
     }
-    if delete {
+    // The tools that take a typed length, and the detail line being drawn (issue #159).
+    let typing_length = state.typing_segment() || crate::detail_ui::typing(state);
+    let two_lengths = state.typing_two_lengths();
+    // Backspace edits a typed length, or else steps a chain back one segment,
+    // or else, in the Select tool, deletes like Delete: a Mac keyboard has no
+    // Delete key (issue #581).
+    let backspace_deletes = backspace
+        && if typing_length && !crate::detail_ui::typed_target(state).is_empty() {
+            crate::detail_ui::typed_target(state).pop();
+            false
+        } else {
+            !crate::tools::chain_back(state) && state.tool == Tool::Select && state.interaction.points.is_empty()
+        };
+    if delete || backspace_deletes {
         match state.sheet_selection {
             Some((sheet, index)) if state.active_view == Some(sheet) => actions::remove_viewport(state, sheet, index),
             _ if state.selection.is_empty() && state.section_selection.is_some() => {
@@ -362,17 +377,6 @@ pub(crate) fn shortcuts(ctx: &egui::Context, state: &mut AppState) {
                 }
             }
             _ => state.delete_selection(),
-        }
-    }
-    // The tools that take a typed length, and the detail line being drawn (issue #159).
-    let typing_length = state.typing_segment() || crate::detail_ui::typing(state);
-    let two_lengths = state.typing_two_lengths();
-    // Backspace edits a typed length, or else steps a chain back one segment.
-    if backspace {
-        if typing_length && !crate::detail_ui::typed_target(state).is_empty() {
-            crate::detail_ui::typed_target(state).pop();
-        } else {
-            crate::tools::chain_back(state);
         }
     }
     for event in &events {

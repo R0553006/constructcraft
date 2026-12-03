@@ -137,7 +137,7 @@ Os comandos de arquivo do motor (`project_open`, `project_save`, `ifc_import`, `
 | Ctrl+N / Ctrl+O / Ctrl+S / Ctrl+Shift+S / Ctrl+W | Novo / Abrir / Salvar / Salvar como / Fechar projeto |
 | Ctrl+Z / Ctrl+Y | Desfazer / Refazer |
 | Ctrl+X / Ctrl+C / Ctrl+V | Recortar / Copiar / Colar |
-| Delete | Excluir a seleção |
+| Delete | Excluir a seleção (Backspace também, na ferramenta Selecionar: o teclado do Mac não tem a tecla Delete) |
 | Esc | Cancelar a operação, sair da ferramenta, limpar a seleção |
 | Backspace | Ao desenhar uma sequência de paredes, vigas, tubos, eletrodutos, eletrocalhas ou condutores de SPDA: desfaz o último segmento e continua do início dele (Ctrl+Z também; Ctrl+Y o refaz); o último ponto de um guarda-corpo |
 | Espaço | Girar ou inverter a seleção ou o elemento sendo posicionado; com paredes selecionadas, invertê-las (trocar os lados externo e interno); desenhando uma parede, inverter o lado das próximas paredes |

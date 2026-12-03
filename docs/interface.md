@@ -137,7 +137,7 @@ The engine's file commands (`project_open`, `project_save`, `ifc_import`, `ifc_e
 | Ctrl+N / Ctrl+O / Ctrl+S / Ctrl+Shift+S / Ctrl+W | New / Open / Save / Save as / Close project |
 | Ctrl+Z / Ctrl+Y | Undo / Redo |
 | Ctrl+X / Ctrl+C / Ctrl+V | Cut / Copy / Paste |
-| Delete | Delete the selection |
+| Delete | Delete the selection (Backspace too, in the Select tool: a Mac keyboard has no Delete key) |
 | Esc | Cancel the operation, leave the tool, clear the selection |
 | Backspace | While drawing a chain of walls, beams, pipes, conduits, cable trays or lightning conductors: take back the last segment and go on from its start (Ctrl+Z too; Ctrl+Y puts it back); a railing's last point |
 | Space | Rotate or flip the selection or the element being placed; with walls selected, flip them (swap their exterior and interior sides); while drawing a wall, flip the side of the walls drawn next |
