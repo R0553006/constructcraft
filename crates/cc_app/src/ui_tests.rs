@@ -1986,6 +1986,31 @@ fn app_harness(state: AppState) -> Harness<'static, AppState> {
     })
 }
 
+/// Backspace deletes the selection in the Select tool, since a Mac keyboard
+/// has no Delete key, but not while a drawing tool is on, where it takes
+/// back the last segment (issue #581).
+#[test]
+fn backspace_deletes_the_selection_in_the_select_tool() {
+    let mut state = sample_state();
+    let level = state.project().levels[0].id.0;
+    let args = serde_json::json!({"level": level, "start": [100, 100], "end": [106, 100], "height": 3.0});
+    let wall = cc_core::ElementId(state.session.execute("wall_create", args).unwrap()["id"].as_u64().unwrap());
+    state.selection = [wall].into_iter().collect();
+    let type_id = state.project().default_type(cc_core::Category::Wall).unwrap();
+    state.tool = crate::tools::Tool::Wall { type_id };
+    let mut harness = app_harness(state);
+    harness.run();
+    harness.key_press(egui::Key::Backspace);
+    harness.run();
+    assert!(harness.state().project().element(wall).is_some(), "a drawing tool keeps the selection");
+
+    harness.state_mut().tool = crate::tools::Tool::Select;
+    harness.run();
+    harness.key_press(egui::Key::Backspace);
+    harness.run();
+    assert!(harness.state().project().element(wall).is_none(), "Backspace deletes like Delete");
+}
+
 /// Preferences opens from the File tab and with Ctrl+,.
 #[test]
 fn preferences_open_from_the_file_tab_and_the_shortcut() {
