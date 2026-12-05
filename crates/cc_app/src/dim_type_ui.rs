@@ -105,6 +105,9 @@ pub fn type_sections(ui: &mut Ui, state: &mut AppState, ty: &ElementType) {
         mm_row(ui, &mut edits, &t!("prop-dim-text-offset"), &mut s.text_offset, 0.0);
         text_row(ui, &mut edits, &t!("prop-dim-prefix"), &mut s.prefix);
         text_row(ui, &mut edits, &t!("prop-dim-suffix"), &mut s.suffix);
+        optional_row(ui, &mut edits, &t!("prop-text-color"), &mut s.text_color, [0, 0, 0], |ui, c| {
+            ui.color_edit_button_srgb(c)
+        });
         let r = row(ui, &t!("prop-dim-opaque-text"), |ui| crate::table::checkbox(ui, &mut s.opaque_text));
         edits.done |= r.changed();
         edits.add(&r);

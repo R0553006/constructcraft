@@ -372,7 +372,7 @@ fn line_pen(style: &DimensionStyle) -> Option<Pen> {
 }
 
 /// Draw a laid-out dimension: lines, marks, the box behind an opaque
-/// text, and the text.
+/// text, and the text (in the style's `text_color`).
 pub fn draw_dimension(
     d: &mut Drawing2D,
     layout: &DimensionLayout,
@@ -389,7 +389,8 @@ pub fn draw_dimension(
     if style.opaque_text {
         d.fill(text_box(layout, text_size, scale), OPAQUE, id);
     }
-    d.tag_text(layout.text_pos, layout.text.clone(), text_size, Anchor::CenterBottom, layout.text_angle, id);
+    let at = (Anchor::CenterBottom, layout.text_angle);
+    d.colored_text(layout.text_pos, layout.text.clone(), text_size, at, id, style.text_color);
 }
 
 /// White behind an opaque dimension text.

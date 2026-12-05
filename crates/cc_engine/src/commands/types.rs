@@ -133,6 +133,8 @@ pub(crate) fn type_out(s: &Session, id: ElementTypeId) -> Value {
 /// null or left out: up to the wall's top). Floors and roofs take neither.
 /// A text type takes `size` (paper mm), `symbol` (of new leaders) and `color`
 /// (`[r, g, b]`, 0–255; null: the annotation ink), and its notes follow.
+/// A dimension type's `style` takes `color` (its lines and marks) and
+/// `text_color` (its text), each `[r, g, b]` or null for the annotation ink.
 /// Changing a component's definition updates every type of that component,
 /// each keeping its own parameter values.
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]

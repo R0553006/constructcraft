@@ -60,3 +60,32 @@ fn dimension_types_draw_with_their_parameters() {
     run(&mut s, "undo", json!({}));
     assert_eq!(heavy(&prims_of(&mut s, plan, id)), 2);
 }
+
+#[test]
+fn dimension_text_takes_its_own_color() {
+    let mut s = Session::default();
+    let plan = run(&mut s, "views_list", json!({"category": "floor_plan"}))[0]["id"].as_u64().unwrap();
+    let dim = run(&mut s, "dimension_create", json!({"view": plan, "a": [0.0, 0.0], "b": [4.0, 0.0], "offset": 1.0}));
+    let (id, ty) = (dim["id"].as_u64().unwrap(), dim["type"]["id"].clone());
+    let text_color = |s: &mut Session| {
+        prims_of(s, plan, id).iter().find_map(|p| if let Prim::Text { color, .. } = p { Some(*color) } else { None })
+    };
+    // By default the text is in the annotation ink, and the type shows no text color.
+    assert_eq!(text_color(&mut s), Some(None));
+    assert!(run(&mut s, "type_get", json!({"type": ty}))["params"]["style"].get("text_color").is_none());
+    // The lines' color leaves the text alone.
+    run(&mut s, "type_set", json!({"type": ty, "params": {"style": {"color": [200, 0, 0]}}}));
+    assert_eq!(text_color(&mut s), Some(None));
+    // The text color paints the text only.
+    run(&mut s, "type_set", json!({"type": ty, "params": {"style": {"color": null, "text_color": [0, 0, 255]}}}));
+    assert_eq!(text_color(&mut s), Some(Some([0, 0, 255])));
+    assert!(prims_of(&mut s, plan, id).iter().all(|p| match p {
+        Prim::Line { pen, .. } => pen.is_none_or(|p| p.color.is_none()),
+        _ => true,
+    }));
+    assert_eq!(run(&mut s, "type_get", json!({"type": ty}))["params"]["style"]["text_color"], json!([0, 0, 255]));
+    // null goes back to the ink; out-of-range channels are refused.
+    run(&mut s, "type_set", json!({"type": ty, "params": {"style": {"text_color": null}}}));
+    assert_eq!(text_color(&mut s), Some(None));
+    assert!(s.execute("type_set", json!({"type": ty, "params": {"style": {"text_color": [256, 0, 0]}}})).is_err());
+}
