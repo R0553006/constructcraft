@@ -182,6 +182,7 @@ tool-add-leader = Добавить выноску
 group-text = Текст
 text-single = Однострочный
 text-multiline = Многострочный
+prop-text-color = Цвет
 text-placeholder = Текст
 prop-text = Текст
 prop-text-width = Ширина

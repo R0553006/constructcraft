@@ -182,6 +182,7 @@ tool-add-leader = Додати виноску
 group-text = Текст
 text-single = Один рядок
 text-multiline = Багаторядковий
+prop-text-color = Колір
 text-placeholder = Текст
 prop-text = Текст
 prop-text-width = Ширина

@@ -182,6 +182,7 @@ tool-add-leader = Ajouter une ligne de repère
 group-text = Texte
 text-single = Une ligne
 text-multiline = Multiligne
+prop-text-color = Couleur
 text-placeholder = Texte
 prop-text = Texte
 prop-text-width = Largeur

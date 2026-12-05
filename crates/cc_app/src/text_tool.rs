@@ -144,8 +144,15 @@ pub fn text_tool(
     }
     let width = opts.multiline.then_some(opts.width);
     let leaders: Vec<Leader> = leader_from(&points, opts.symbol).into_iter().collect();
-    let preview =
-        TextNote { view: view.id, position: s.point, text: t!("text-placeholder"), width, rotation_deg: 0.0, leaders };
+    let preview = TextNote {
+        view: view.id,
+        position: s.point,
+        text: t!("text-placeholder"),
+        width,
+        rotation_deg: 0.0,
+        leaders,
+        color: None,
+    };
     ghost(painter, xf, &preview, size, scale, px_per_mm);
     if resp.clicked() {
         let target = TextTarget::New { type_id, position: s.point, leaders: preview.leaders, width };
@@ -308,6 +315,7 @@ fn commit(state: &mut AppState, edit: TextEditor) {
                 rotation: None,
                 type_ref: Some(Ref::Id(type_id.0)),
                 leaders: leaders.iter().map(leader_args).collect(),
+                color: None,
             };
             if let Some(id) = crate::actions::run_command(state, command).and_then(|o| o["id"].as_u64()) {
                 state.selection = BTreeSet::from([ElementId(id)]);

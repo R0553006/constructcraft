@@ -1003,6 +1003,46 @@ fn text_notes_with_leaders() {
 }
 
 #[test]
+fn text_notes_take_their_own_color() {
+    let mut s = Session::default();
+    let plan = run(&mut s, "views_list", json!({"category": "floor_plan"}))[0]["id"].clone();
+    let view = cc_core::ViewId(plan.as_u64().unwrap());
+    let color_of = |s: &mut Session, text: &str| {
+        s.drawing(view).unwrap().prims.iter().find_map(|p| match p {
+            cc_views::Prim::Text { text: t, color, .. } if t == text => Some(*color),
+            _ => None,
+        })
+    };
+    // Without a color the text keeps the annotation ink, and the file has no color field.
+    let plain = run(&mut s, "text_create", json!({"view": plan, "position": [1, 1], "text": "Plain"}));
+    assert!(plain["params"].get("color").is_none_or(Value::is_null), "{}", plain["params"]);
+    assert_eq!(color_of(&mut s, "Plain"), Some(None));
+    // A red note is drawn red.
+    let red =
+        run(&mut s, "text_create", json!({"view": plan, "position": [1, 3], "text": "Red", "color": [200, 0, 0]}));
+    assert_eq!(red["params"]["color"], json!([200, 0, 0]));
+    assert_eq!(color_of(&mut s, "Red"), Some(Some([200, 0, 0])));
+    // element_set changes it, and null goes back to the ink.
+    let id = red["id"].clone();
+    let blue = run(&mut s, "element_set", json!({"id": id, "params": {"color": [0, 0, 255]}}));
+    assert_eq!(blue["params"]["color"], json!([0, 0, 255]));
+    assert_eq!(color_of(&mut s, "Red"), Some(Some([0, 0, 255])));
+    // It survives saving and opening.
+    let path = scratch("text_color.ccad");
+    run(&mut s, "project_save", json!({"path": path}));
+    let mut reopened = Session::default();
+    run(&mut reopened, "project_open", json!({"path": path}));
+    assert_eq!(run(&mut reopened, "element_get", json!({"id": id}))["params"]["color"], json!([0, 0, 255]));
+    run(&mut s, "element_set", json!({"id": id, "params": {"color": null}}));
+    assert_eq!(color_of(&mut s, "Red"), Some(None));
+    // Out-of-range channels are refused.
+    assert_eq!(
+        fails(&mut s, "text_create", json!({"view": plan, "position": [0, 0], "text": "x", "color": [300, 0, 0]})),
+        ErrorCode::InvalidArguments
+    );
+}
+
+#[test]
 fn joined_geometry_follows_the_cutting_order() {
     let mut s = Session::default();
     // A wall with a structural column in it, and an architectural one.

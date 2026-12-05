@@ -192,6 +192,7 @@ fn explode(c: &CadImport, view: ViewId, scale: u32) -> Result<Exploded> {
                     width: None,
                     rotation_deg: dir.y.atan2(dir.x).to_degrees(),
                     leaders: Vec::new(),
+                    color: None,
                 };
                 if position.is_finite() && note.rotation_deg.is_finite() && !note.text.trim().is_empty() {
                     out.texts.push((size, note));

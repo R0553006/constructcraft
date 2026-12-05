@@ -172,6 +172,7 @@ tool-add-leader = ເພີ່ມເສັ້ນຊີ້
 group-text = ຂໍ້ຄວາມ
 text-single = ແຖວດຽວ
 text-multiline = ຫຼາຍແຖວ
+prop-text-color = ສີ
 text-placeholder = ຂໍ້ຄວາມ
 prop-text = ຂໍ້ຄວາມ
 prop-text-width = ຄວາມກວ້າງ

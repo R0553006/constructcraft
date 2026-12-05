@@ -182,6 +182,7 @@ tool-add-leader = Aggiungi linea di richiamo
 group-text = Testo
 text-single = Riga singola
 text-multiline = Multiriga
+prop-text-color = Colore
 text-placeholder = Testo
 prop-text = Testo
 prop-text-width = Larghezza

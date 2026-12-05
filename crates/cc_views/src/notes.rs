@@ -195,7 +195,7 @@ pub fn symbol_at(
     }
 }
 
-/// Draw a note: its text, a clickable area and its leaders.
+/// Draw a note: its text (in its own color, if any), a clickable area and its leaders.
 pub fn draw_note(d: &mut Drawing2D, note: &TextNote, size: f64, scale: u32, id: Option<ElementId>) {
     let layout = text_layout(note, size, scale);
     if let Some(id) = id {
@@ -203,7 +203,7 @@ pub fn draw_note(d: &mut Drawing2D, note: &TextNote, size: f64, scale: u32, id: 
     }
     for (pos, line) in &layout.lines {
         if !line.is_empty() {
-            d.tag_text(*pos, line.clone(), size, Anchor::LeftBottom, layout.angle, id);
+            d.colored_text(*pos, line.clone(), size, (Anchor::LeftBottom, layout.angle), id, note.color);
         }
     }
     for leader in &note.leaders {
@@ -245,6 +245,7 @@ mod tests {
             width,
             rotation_deg: 0.0,
             leaders: Vec::new(),
+            color: None,
         }
     }
 

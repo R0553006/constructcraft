@@ -182,6 +182,7 @@ tool-add-leader = Führungslinie hinzufügen
 group-text = Text
 text-single = Einzeilig
 text-multiline = Mehrzeilig
+prop-text-color = Farbe
 text-placeholder = Text
 prop-text = Text
 prop-text-width = Breite

@@ -2588,13 +2588,14 @@ No parameters.
 
 ### `text_create`
 
-*edit* — Place a text note in a 2D view (points in the view's drawing coordinates, as for dimensions). Without `width` it is single-line text (only line breaks in `text` break it); with `width` (paper millimeters) it is multiline text wrapped to that width. Leaders point from the text to what it describes, each with one segment or two (with an `elbow`).
+*edit* — Place a text note in a 2D view (points in the view's drawing coordinates, as for dimensions). Without `width` it is single-line text (only line breaks in `text` break it); with `width` (paper millimeters) it is multiline text wrapped to that width. Leaders point from the text to what it describes, each with one segment or two (with an `elbow`). `color` writes the text in its own color; `element_set` changes it with `params.color` (`null` goes back to the annotation ink).
 
 | Parameter | Type | | Description |
 |---|---|---|---|
 | `position` | [x, y] | required | Top left corner of the text. |
 | `text` | string | required | The text; a line break starts a new line. |
 | `view` | id or name | required | View id or name. |
+| `color` | [id, …] | optional | Text color `[r, g, b]`, 0–255 (default: the annotation ink). |
 | `leaders` | [object, …] | optional | Leaders from the text. |
 | `rotation` | number | optional | Rotation in degrees counter-clockwise. |
 | `type` | id or name | optional | Text type id or name (default: the default text type). |

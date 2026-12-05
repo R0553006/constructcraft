@@ -182,6 +182,7 @@ tool-add-leader = Añadir directriz
 group-text = Texto
 text-single = Una línea
 text-multiline = Varias líneas
+prop-text-color = Color
 text-placeholder = Texto
 prop-text = Texto
 prop-text-width = Ancho

@@ -932,6 +932,9 @@ pub struct TextNote {
     pub rotation_deg: f64,
     #[serde(default)]
     pub leaders: Vec<Leader>,
+    /// Color of the text, `[r, g, b]` 0–255 (`None`: the annotation ink).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<[u8; 3]>,
 }
 
 /// A leader line from a text to what it points at: one segment, or two

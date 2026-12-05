@@ -182,6 +182,7 @@ tool-add-leader = Dodaj odnośnik
 group-text = Tekst
 text-single = Jeden wiersz
 text-multiline = Wiele wierszy
+prop-text-color = Kolor
 text-placeholder = Tekst
 prop-text = Tekst
 prop-text-width = Szerokość

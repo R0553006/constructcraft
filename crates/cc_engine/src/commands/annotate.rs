@@ -404,6 +404,8 @@ fn type_symbol(p: &cc_core::Project, type_id: cc_core::ElementTypeId) -> LeaderS
 /// breaks in `text` break it); with `width` (paper millimeters) it is
 /// multiline text wrapped to that width. Leaders point from the text to
 /// what it describes, each with one segment or two (with an `elbow`).
+/// `color` writes the text in its own color; `element_set` changes it with
+/// `params.color` (`null` goes back to the annotation ink).
 #[derive(Debug, Deserialize, Serialize, JsonSchema, Default)]
 #[serde(deny_unknown_fields)]
 pub struct TextCreate {
@@ -425,6 +427,9 @@ pub struct TextCreate {
     /// Leaders from the text.
     #[serde(default)]
     pub leaders: Vec<LeaderArgs>,
+    /// Text color `[r, g, b]`, 0–255 (default: the annotation ink).
+    #[serde(default)]
+    pub color: Option<[u8; 3]>,
 }
 
 /// The view and its level (or the lowest) for an annotation placed in `view`.
@@ -461,6 +466,7 @@ impl Command for TextCreate {
             width,
             rotation_deg: finite(self.rotation.unwrap_or(0.0), "rotation")?,
             leaders,
+            color: self.color,
         };
         let kind = ElementKind::Text(Box::new(note));
         let id = edit(s, t!("tx-create-text"), |e| Ok(add_element(e, level, type_id, kind)))?;
