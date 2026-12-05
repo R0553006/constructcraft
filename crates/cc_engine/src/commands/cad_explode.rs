@@ -192,7 +192,6 @@ fn explode(c: &CadImport, view: ViewId, scale: u32) -> Result<Exploded> {
                     width: None,
                     rotation_deg: dir.y.atan2(dir.x).to_degrees(),
                     leaders: Vec::new(),
-                    color: None,
                 };
                 if position.is_finite() && note.rotation_deg.is_finite() && !note.text.trim().is_empty() {
                     out.texts.push((size, note));
@@ -395,7 +394,7 @@ impl Command for CadExplode {
                 let type_id = match text_types.get(&key).copied().or_else(|| text_type(e.project(), size)) {
                     Some(t) => t,
                     None => {
-                        let data = TypeData::Text { size, symbol: LeaderSymbol::Arrow };
+                        let data = TypeData::Text { size, symbol: LeaderSymbol::Arrow, color: None };
                         let name = text_type_name(e.project(), size);
                         let t = new_type(e, name, data);
                         types.push(t.0);

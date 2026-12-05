@@ -2200,7 +2200,7 @@ fn component_props(ui: &mut Ui, state: &mut AppState, el: &Element, c: &cc_core:
     });
 }
 
-/// A text note: its text, single-line or multiline (with a width), rotation, color and leaders.
+/// A text note: its text, single-line or multiline (with a width), rotation and leaders.
 fn text_props(ui: &mut Ui, state: &mut AppState, id: ElementId, note: &cc_core::TextNote) {
     let note = note.clone();
     let set = |state: &mut AppState, field: &str, f: &dyn Fn(&mut cc_core::TextNote)| {
@@ -2236,26 +2236,6 @@ fn text_props(ui: &mut Ui, state: &mut AppState, id: ElementId, note: &cc_core::
             set(state, "rotation", &|n| n.rotation_deg = rot.rem_euclid(360.0));
         }
         finish(state, &r);
-        // Ticked: the text in its own color; unticked: the annotation ink.
-        let mut color = note.color;
-        let r = row(ui, &t!("prop-text-color"), |ui| {
-            ui.horizontal(|ui| {
-                let mut on = color.is_some();
-                let mut r = crate::table::checkbox(ui, &mut on);
-                if on != color.is_some() {
-                    color = on.then_some([0, 0, 0]);
-                    r.mark_changed();
-                }
-                match &mut color {
-                    Some(c) => r | ui.color_edit_button_srgb(c),
-                    None => r,
-                }
-            })
-            .inner
-        });
-        if r.changed() {
-            set(state, "color", &|n| n.color = color);
-        }
         let view = state.project().view(note.view).map(|v| v.name.clone()).unwrap_or_default();
         readonly_row(ui, &t!("prop-view"), view);
     });

@@ -195,15 +195,22 @@ pub fn symbol_at(
     }
 }
 
-/// Draw a note: its text (in its own color, if any), a clickable area and its leaders.
-pub fn draw_note(d: &mut Drawing2D, note: &TextNote, size: f64, scale: u32, id: Option<ElementId>) {
+/// Draw a note: its text (in `color`, its type's; `None`: the annotation
+/// ink), a clickable area and its leaders.
+pub fn draw_note(
+    d: &mut Drawing2D,
+    note: &TextNote,
+    (size, color): (f64, Option<[u8; 3]>),
+    scale: u32,
+    id: Option<ElementId>,
+) {
     let layout = text_layout(note, size, scale);
     if let Some(id) = id {
         d.fill(layout.outline.to_vec(), PICK_AREA, Some(id));
     }
     for (pos, line) in &layout.lines {
         if !line.is_empty() {
-            d.colored_text(*pos, line.clone(), size, (Anchor::LeftBottom, layout.angle), id, note.color);
+            d.colored_text(*pos, line.clone(), size, (Anchor::LeftBottom, layout.angle), id, color);
         }
     }
     for leader in &note.leaders {
@@ -223,12 +230,20 @@ pub fn note_size(project: &Project, type_id: cc_core::ElementTypeId) -> f64 {
     }
 }
 
+/// Text color of a note's type (`None`: the annotation ink).
+pub fn note_color(project: &Project, type_id: cc_core::ElementTypeId) -> Option<[u8; 3]> {
+    match project.element_type(type_id).map(|t| &t.data) {
+        Some(TypeData::Text { color, .. }) => *color,
+        _ => None,
+    }
+}
+
 /// The text notes placed in `view`.
 pub fn notes(d: &mut Drawing2D, project: &Project, view: ViewId, scale: u32) {
     for e in project.elements.values() {
         let ElementKind::Text(note) = &e.kind else { continue };
         if note.view == view {
-            draw_note(d, note, note_size(project, e.type_id), scale, Some(e.id));
+            draw_note(d, note, (note_size(project, e.type_id), note_color(project, e.type_id)), scale, Some(e.id));
         }
     }
 }
@@ -245,7 +260,6 @@ mod tests {
             width,
             rotation_deg: 0.0,
             leaders: Vec::new(),
-            color: None,
         }
     }
 
@@ -286,7 +300,7 @@ mod tests {
             Leader { end: DVec2::new(20.0, 0.0), elbow: Some(DVec2::new(18.0, 5.0)), symbol: LeaderSymbol::Circle },
         ];
         let mut d = Drawing2D::default();
-        draw_note(&mut d, &n, 2.5, 50, Some(ElementId(7)));
+        draw_note(&mut d, &n, (2.5, None), 50, Some(ElementId(7)));
         let lines = d.prims.iter().filter(|p| matches!(p, crate::Prim::Line { .. })).count();
         // 1 segment + 2 segments + 24 for the circle.
         assert_eq!(lines, 1 + 2 + 24);

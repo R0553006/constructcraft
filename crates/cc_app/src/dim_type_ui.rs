@@ -1,5 +1,6 @@
 //! The Type Properties rows of a dimension type (the marks, witness and
-//! dimension lines and pens, and the text) and of a text type (its size).
+//! dimension lines and pens, and the text) and of a text type (its size,
+//! leader symbol and color).
 
 use crate::properties::{paper_drag, weight_drag};
 use crate::state::AppState;
@@ -121,12 +122,13 @@ pub fn type_sections(ui: &mut Ui, state: &mut AppState, ty: &ElementType) {
     }
 }
 
-/// The text type's section (#450): the size of its text on paper and the
-/// symbol new leaders get; nothing for other types. A larger text (a title
-/// of 5, 7 or 10 mm) is a duplicated type with another size.
+/// The text type's section (#450): the size of its text on paper, the
+/// symbol new leaders get and the color of its text (unticked: the annotation
+/// ink); nothing for other types. A larger text (a title of 5, 7 or 10 mm) is
+/// a duplicated type with another size.
 pub fn text_type_sections(ui: &mut Ui, state: &mut AppState, ty: &ElementType) {
-    let TypeData::Text { size, symbol } = &ty.data else { return };
-    let (mut size, mut symbol) = (*size, *symbol);
+    let TypeData::Text { size, symbol, color } = &ty.data else { return };
+    let (mut size, mut symbol, mut color) = (*size, *symbol, *color);
     let mut edits = Edits::default();
     section(ui, "type-text", t!("section-text"), |ui| {
         let r =
@@ -144,12 +146,15 @@ pub fn text_type_sections(ui: &mut Ui, state: &mut AppState, ty: &ElementType) {
             r.response
         });
         edits.add(&r);
+        optional_row(ui, &mut edits, &t!("prop-text-color"), &mut color, [0, 0, 0], |ui, c| {
+            ui.color_edit_button_srgb(c)
+        });
     });
     if edits.changed {
         let key = crate::properties::key((ty.id, "text-type"));
         crate::engine_edit::element_type(state, ty.id, Some(key), |t| {
-            if let TypeData::Text { size: s, symbol: y } = &mut t.data {
-                (*s, *y) = (size, symbol);
+            if let TypeData::Text { size: s, symbol: y, color: c } = &mut t.data {
+                (*s, *y, *c) = (size, symbol, color);
             }
         });
     }

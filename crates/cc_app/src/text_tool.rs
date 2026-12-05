@@ -96,7 +96,7 @@ fn leader_from(points: &[DVec2], symbol: LeaderSymbol) -> Option<Leader> {
 /// Paint a note as a preview.
 fn ghost(painter: &Painter, xf: &Xf, note: &TextNote, size: f64, scale: u32, px_per_mm: f64) {
     let mut d = Drawing2D::default();
-    cc_views::notes::draw_note(&mut d, note, size, scale, None);
+    cc_views::notes::draw_note(&mut d, note, (size, None), scale, None);
     let none = BTreeSet::new();
     let opts = PaintOptions { highlight: &none, px_per_mm, mono: Some(PREVIEW), only: None };
     paint_drawing(painter, &d, xf, &opts);
@@ -144,15 +144,8 @@ pub fn text_tool(
     }
     let width = opts.multiline.then_some(opts.width);
     let leaders: Vec<Leader> = leader_from(&points, opts.symbol).into_iter().collect();
-    let preview = TextNote {
-        view: view.id,
-        position: s.point,
-        text: t!("text-placeholder"),
-        width,
-        rotation_deg: 0.0,
-        leaders,
-        color: None,
-    };
+    let preview =
+        TextNote { view: view.id, position: s.point, text: t!("text-placeholder"), width, rotation_deg: 0.0, leaders };
     ghost(painter, xf, &preview, size, scale, px_per_mm);
     if resp.clicked() {
         let target = TextTarget::New { type_id, position: s.point, leaders: preview.leaders, width };
@@ -315,7 +308,6 @@ fn commit(state: &mut AppState, edit: TextEditor) {
                 rotation: None,
                 type_ref: Some(Ref::Id(type_id.0)),
                 leaders: leaders.iter().map(leader_args).collect(),
-                color: None,
             };
             if let Some(id) = crate::actions::run_command(state, command).and_then(|o| o["id"].as_u64()) {
                 state.selection = BTreeSet::from([ElementId(id)]);

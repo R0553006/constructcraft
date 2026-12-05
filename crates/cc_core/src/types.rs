@@ -457,11 +457,14 @@ pub enum TypeData {
         #[serde(default)]
         style: crate::dim_style::DimensionStyle,
     },
-    /// Text notes of `size` paper millimeters; new leaders get `symbol`.
+    /// Text notes of `size` paper millimeters, written in `color` (`[r, g, b]`;
+    /// `None`: the annotation ink); new leaders get `symbol`.
     Text {
         size: f64,
         #[serde(default)]
         symbol: crate::LeaderSymbol,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color: Option<[u8; 3]>,
     },
     /// Level marks with text of `text_size` paper millimeters, writing
     /// `datum` plus each level, followed by `finished_suffix` (the finished

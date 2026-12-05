@@ -131,6 +131,8 @@ pub(crate) fn type_out(s: &Session, id: ElementTypeId) -> Value {
 /// negative runs below; within ±100 m; 0 when left out) and `height` (meters
 /// from the layer's own bottom, 0.001 to 1000, never past the wall's top;
 /// null or left out: up to the wall's top). Floors and roofs take neither.
+/// A text type takes `size` (paper mm), `symbol` (of new leaders) and `color`
+/// (`[r, g, b]`, 0–255; null: the annotation ink), and its notes follow.
 /// Changing a component's definition updates every type of that component,
 /// each keeping its own parameter values.
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]

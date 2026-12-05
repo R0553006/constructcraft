@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Python scripts and plugins. `ccad python <file>` runs a Python script over the session, as `ccad lua` does, with the `ccad` module (`ccad.run` with a dict or keyword arguments, `ccad.try_run`, `ccad.commands`, `ccad.describe`, `ccad.json`, `ccad.args`), and a plugin whose `main` is a `.py` file registers commands and event handlers with `ccad.command` and `ccad.on` (also decorators), with settings, translations, buttons and `ccad.data` as Lua plugins have. The interpreter (RustPython) is built in and has no access to files, the network or other programs; Python code may import `math`, `cmath`, `itertools` and the plugin's own modules, and each run has a time limit. `ccad.file`, external programs, the network and catalogs stay Lua's only for now.
-- Text notes can have their own color. The *Color* row of a text's properties (a checkbox and a color button) writes it in that color in views, sheets and the PNG, SVG, PDF and DXF exports; unticked, it keeps the annotation ink. `text_create` takes `color` (`[r, g, b]`, 0–255) and `element_set` changes it with `params.color` (`null` goes back to the ink). Older files open unchanged.
+- Text types have a color. The *Color* row in the *Text* section of a text type's Type Properties (a checkbox and a color button) writes every note of that type in that color in views, sheets and the PNG, SVG, PDF and DXF exports; unticked, they keep the annotation ink. A colored text is a duplicated type with another color, as a larger one is a type with another size. `type_set` takes `params.color` (`[r, g, b]`, 0–255; `null` goes back to the ink). Older files open unchanged.
 
 ## [0.16.0] - 2026-12-02
 
