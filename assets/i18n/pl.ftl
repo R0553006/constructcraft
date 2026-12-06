@@ -3033,6 +3033,15 @@ prop-crop = Kadrowanie
 callout-open = Otwórz widok
 callout-remove = Usuń odnośnik
 crop-clear = Usuń kadrowanie
+prop-crop-view = Przytnij widok
+prop-crop-region-visible = Obszar przycięcia widoczny
+prop-annotation-crop = Przycięcie opisów
+prop-annotation-offset-left = Przycięcie opisów z lewej
+prop-annotation-offset-bottom = Przycięcie opisów od dołu
+prop-annotation-offset-right = Przycięcie opisów z prawej
+prop-annotation-offset-top = Przycięcie opisów od góry
+prop-crop-printed = Drukuj granicę przycięcia
+tip-crop-printed = Rysuje granicę przycięcia także na arkuszach, wydrukach i w eksporcie (wyłączone: tylko na ekranie).
 ## Site location
 dlg-site-location = Lokalizacja działki
 cmd-desc-site-location = Umieść projekt na mapie: adres, szerokość, długość, wysokość i północ geograficzna; wczytaj otoczenie z OpenStreetMap.

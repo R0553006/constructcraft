@@ -3033,6 +3033,15 @@ prop-crop = 裁剪
 callout-open = 打开视图
 callout-remove = 删除索引
 crop-clear = 清除裁剪
+prop-crop-view = 裁剪视图
+prop-crop-region-visible = 裁剪区域可见
+prop-annotation-crop = 注释裁剪
+prop-annotation-offset-left = 注释裁剪（左）
+prop-annotation-offset-bottom = 注释裁剪（下）
+prop-annotation-offset-right = 注释裁剪（右）
+prop-annotation-offset-top = 注释裁剪（上）
+prop-crop-printed = 打印裁剪边界
+tip-crop-printed = 在图纸、打印和导出中也绘制裁剪边界（关闭：仅在屏幕上显示）。
 ## Site location
 dlg-site-location = 场地位置
 cmd-desc-site-location = 在地图上定位项目：地址、纬度、经度、高程和真北；从 OpenStreetMap 导入周边环境。

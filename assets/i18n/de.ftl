@@ -3033,6 +3033,15 @@ prop-crop = Zuschnitt
 callout-open = Ansicht öffnen
 callout-remove = Verweis entfernen
 crop-clear = Zuschnitt entfernen
+prop-crop-view = Ansicht zuschneiden
+prop-crop-region-visible = Zuschneidebereich sichtbar
+prop-annotation-crop = Beschriftungszuschnitt
+prop-annotation-offset-left = Beschriftungszuschnitt links
+prop-annotation-offset-bottom = Beschriftungszuschnitt unten
+prop-annotation-offset-right = Beschriftungszuschnitt rechts
+prop-annotation-offset-top = Beschriftungszuschnitt oben
+prop-crop-printed = Zuschnittgrenze drucken
+tip-crop-printed = Zeichnet die Zuschnittgrenze auch auf Plänen, Ausdrucken und Exporten (aus: nur auf dem Bildschirm).
 ## Site location
 dlg-site-location = Standort
 cmd-desc-site-location = Das Projekt auf der Karte verorten: Adresse, Breite, Länge, Höhe und geografisch Nord; die Umgebung aus OpenStreetMap übernehmen.

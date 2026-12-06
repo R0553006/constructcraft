@@ -607,6 +607,11 @@ pub enum Drag {
     },
     /// A handle of the wall opening selected alone (see [`crate::opening_handles`]).
     Opening(crate::opening_handles::Held),
+    /// An edge grip of a view's crop region (see [`crate::crop_ui`]).
+    CropEdge {
+        view: ViewId,
+        edge: cc_core::CropEdge,
+    },
     /// A hotspot of a scripted component, at elevation `z` (absolute).
     Hotspot {
         id: ElementId,
@@ -1767,6 +1772,10 @@ pub fn handle(
         return;
     }
     let tool = state.tool.clone();
+    // The crop region shows with any tool and is picked with the Select tool.
+    if crate::crop_ui::handle(ui, resp, painter, state, view, xf, tool == Tool::Select) {
+        return;
+    }
     match (&tool, view.level()) {
         (Tool::Select, _) => select(ui, resp, painter, state, is_plan, xf, drawing, Some(view.id)),
         // Matching types works in any 2D view.
@@ -5217,6 +5226,7 @@ fn select(
                 | Drag::Opening(_)
                 | Drag::Section { .. }
                 | Drag::Callout { .. }
+                | Drag::CropEdge { .. }
                 | Drag::Tag { .. }
                 | Drag::TagRotate { .. }
                 | Drag::FittingTag { .. }

@@ -243,6 +243,8 @@ pub struct AppState {
     /// View whose mark is selected: a section's in a plan (see
     /// [`crate::section_mark`]) or a callout's (see [`crate::callout_ui`]).
     pub section_selection: Option<ViewId>,
+    /// View whose crop region is picked (its edge grips show; see [`crate::crop_ui`]).
+    pub crop_selection: Option<ViewId>,
     /// Status bar message.
     pub message: String,
     /// AI agents connected over the live link (see [`crate::live_link`]).
@@ -407,6 +409,7 @@ impl AppState {
             browser_search: String::new(),
             sheet_selection: None,
             section_selection: None,
+            crop_selection: None,
             message: String::new(),
             live_clients: 0,
             hint: StatusHint::default(),
@@ -592,6 +595,9 @@ impl AppState {
             }
             if self.section_selection.is_some_and(|v| project.view(v).is_none()) {
                 self.section_selection = None;
+            }
+            if self.crop_selection.is_some_and(|v| project.view(v).is_none()) {
+                self.crop_selection = None;
             }
         }
     }

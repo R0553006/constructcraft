@@ -8,8 +8,8 @@ use crate::registry::{Command, CommandKind};
 use crate::session::Session;
 use crate::t;
 use cc_core::{
-    CameraState, Direction, Project, RenderSettings, ShadingSettings, SheetSize, View, ViewCategory, ViewId, ViewKind,
-    Viewport,
+    CameraState, CropSettings, Direction, Project, RenderSettings, ShadingSettings, SheetSize, View, ViewCategory,
+    ViewId, ViewKind, Viewport,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -372,6 +372,18 @@ pub struct ViewSet {
     /// it moves that callout.
     #[serde(default, deserialize_with = "refs::nullable", skip_serializing_if = "Option::is_none")]
     pub crop: Option<Option<[Point; 2]>>,
+    /// How the view uses its crop (plans, sections and elevations): the
+    /// fields to change, shaped like `crop_settings` in `view_get`:
+    /// `active` (Crop View: the crop clips the model; off, it is kept but
+    /// clips nothing), `visible` (Crop Region Visible: its boundary shows in
+    /// the view, never on sheets or exports unless `printed`), `annotation`
+    /// (Annotation Crop: annotations are kept within a second boundary
+    /// `offsets` outside the crop, and dropped whole beyond it, instead of
+    /// being cut at the crop), `offsets` (`left`, `bottom`, `right`, `top`,
+    /// paper millimeters, 0 to 200; default 10) and `printed`. None of it
+    /// moves the view's marks in other views.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop_settings: Option<Value>,
     /// The view's sun (plans, ceiling plans, 3D views, elevations and
     /// sections): the fields to change, shaped like `sun` in `view_get`
     /// (a view without a sun starts from a still sun on 2026-06-21 at
@@ -440,6 +452,23 @@ pub(crate) fn apply_render(current: Option<&RenderSettings>, patch: &Value) -> R
         serde_json::from_value(value).map_err(|e| EngineError::invalid(format!("render: {e}")))?;
     if !settings.is_valid() {
         return Err(EngineError::invalid(t!("msg-render-range")));
+    }
+    Ok(settings)
+}
+
+/// The crop settings `patch` makes of `current`: a merge patch over their
+/// serde form, refused when it names an unknown field or leaves an offset out of range.
+pub(crate) fn apply_crop_settings(current: &CropSettings, patch: &Value) -> Result<CropSettings> {
+    let mut value = serde_json::to_value(current).map_err(|e| EngineError::invalid(e.to_string()))?;
+    known_fields(&value, patch, "crop_settings")?;
+    merge(&mut value, patch);
+    let settings: CropSettings =
+        serde_json::from_value(value).map_err(|e| EngineError::invalid(format!("crop_settings: {e}")))?;
+    if !settings.is_valid() {
+        return Err(EngineError::invalid(format!(
+            "crop_settings: offsets run from 0 to {} mm",
+            cc_core::callout::MAX_ANNOTATION_OFFSET
+        )));
     }
     Ok(settings)
 }
@@ -529,6 +558,11 @@ impl Command for ViewSet {
         if crop == Some(None) && view.callout.is_some() {
             return Err(EngineError::invalid(t!("msg-callout-needs-rect")));
         }
+        let crop_settings = match &self.crop_settings {
+            Some(_) if !view.kind.croppable() => return Err(EngineError::invalid("this view cannot be cropped")),
+            Some(patch) => Some(apply_crop_settings(&view.crop_settings, patch)?),
+            None => None,
+        };
         let sun = match &self.sun {
             Some(_) if !view.kind.takes_sun() => return Err(EngineError::invalid(t!("msg-sun-view"))),
             Some(Some(arg)) => Some(Some(super::sun::apply_sun(p, view.sun.as_ref(), arg)?)),
@@ -612,6 +646,9 @@ impl Command for ViewSet {
                 }
                 Some(c) => v.crop = c,
                 None => {}
+            }
+            if let Some(settings) = crop_settings {
+                v.crop_settings = settings;
             }
             if let Some(sun) = sun {
                 v.sun = sun;

@@ -3033,6 +3033,15 @@ prop-crop = Ritaglio
 callout-open = Apri vista
 callout-remove = Rimuovi richiamo
 crop-clear = Rimuovi ritaglio
+prop-crop-view = Ritaglia vista
+prop-crop-region-visible = Regione di ritaglio visibile
+prop-annotation-crop = Ritaglio annotazioni
+prop-annotation-offset-left = Ritaglio annotazioni a sinistra
+prop-annotation-offset-bottom = Ritaglio annotazioni in basso
+prop-annotation-offset-right = Ritaglio annotazioni a destra
+prop-annotation-offset-top = Ritaglio annotazioni in alto
+prop-crop-printed = Stampa limite di ritaglio
+tip-crop-printed = Disegna il limite di ritaglio anche su tavole, stampe ed esportazioni (disattivato: solo a schermo).
 ## Site location
 dlg-site-location = Posizione del sito
 cmd-desc-site-location = Colloca il progetto sulla mappa: indirizzo, latitudine, longitudine, quota e nord geografico; importa i dintorni da OpenStreetMap.

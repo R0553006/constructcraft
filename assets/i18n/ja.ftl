@@ -3033,6 +3033,15 @@ prop-crop = トリミング
 callout-open = ビューを開く
 callout-remove = コールアウトを削除
 crop-clear = トリミングを解除
+prop-crop-view = ビューをトリミング
+prop-crop-region-visible = トリミング領域を表示
+prop-annotation-crop = 注釈トリミング
+prop-annotation-offset-left = 注釈トリミング（左）
+prop-annotation-offset-bottom = 注釈トリミング（下）
+prop-annotation-offset-right = 注釈トリミング（右）
+prop-annotation-offset-top = 注釈トリミング（上）
+prop-crop-printed = トリミング境界を印刷
+tip-crop-printed = シート、印刷、書き出しにもトリミング境界を描きます（オフ：画面のみ）。
 ## Site location
 dlg-site-location = 敷地の位置
 cmd-desc-site-location = プロジェクトを地図上に配置します：住所、緯度、経度、標高、真北。OpenStreetMap から周辺環境を取り込みます。

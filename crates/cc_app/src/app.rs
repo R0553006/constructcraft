@@ -760,6 +760,7 @@ pub(crate) fn escape_step(state: &mut AppState) {
         state.selection.clear();
         state.sheet_selection = None;
         state.section_selection = None;
+        state.crop_selection = None;
     }
     state.key_buffer.clear();
 }

@@ -114,13 +114,37 @@ fn rounded(rect: CropBox, rc: f64) -> Vec<DVec2> {
 /// of anything not owned by the view) are clipped to it, texts and pictures
 /// outside it dropped; what the view owns (detail lines, regions, notes,
 /// dimensions…) is kept whole.
-pub(crate) fn crop(d: &mut Drawing2D, project: &Project, view: ViewId, rect: CropBox) {
+///
+/// With an annotation crop `annotation` (a rectangle around `rect`), the
+/// annotations are measured against it instead: texts and annotation lines
+/// (marks, leaders, level lines) are clipped to it, what the view owns is
+/// kept whole when it lies within it and dropped whole otherwise, and tags,
+/// marks, bubbles and level heads are kept within it. The model is still
+/// clipped at `rect`.
+pub(crate) fn crop(d: &mut Drawing2D, project: &Project, view: ViewId, rect: CropBox, annotation: Option<CropBox>) {
     let owned: BTreeSet<ElementId> =
         project.elements.values().filter(|e| e.owner_view() == Some(view)).map(|e| e.id).collect();
+    // With an annotation crop: the owned elements that reach outside it.
+    let outside: BTreeSet<ElementId> = match annotation {
+        Some(a) => d
+            .prims
+            .iter()
+            .filter_map(|p| p.element().filter(|e| owned.contains(e)).map(|e| (e, p)))
+            .filter(|(_, p)| !prim_points(p).iter().all(|q| within(a, *q)))
+            .map(|(e, _)| e)
+            .collect(),
+        None => BTreeSet::new(),
+    };
     let mut under = 0;
     let mut out = Vec::with_capacity(d.prims.len());
     for (i, prim) in std::mem::take(&mut d.prims).into_iter().enumerate() {
-        let kept = if prim.element().is_some_and(|e| owned.contains(&e)) { Some(prim) } else { clip(prim, rect) };
+        let own = prim.element().filter(|e| owned.contains(e));
+        let kept = match (own, annotation) {
+            (Some(e), Some(_)) => (!outside.contains(&e)).then_some(prim),
+            (Some(_), None) => Some(prim),
+            (None, Some(a)) if is_annotation(&prim) => clip(prim, a),
+            (None, _) => clip(prim, rect),
+        };
         if let Some(p) = kept {
             under += usize::from(i < d.underlay);
             out.push(p);
@@ -128,16 +152,63 @@ pub(crate) fn crop(d: &mut Drawing2D, project: &Project, view: ViewId, rect: Cro
     }
     d.prims = out;
     d.underlay = under;
-    d.tags.retain(|t| rect.contains(t.center));
-    d.fitting_tags.retain(|t| rect.contains(t.tag.center));
-    d.marks.retain(|m| rect.contains(m.center));
-    d.bubbles.retain(|b| rect.contains(b.center));
-    d.levels.retain(|l| rect.min.y <= l.a.y && l.a.y <= rect.max.y);
+    let keep = annotation.unwrap_or(rect);
+    d.tags.retain(|t| keep.contains(t.center));
+    d.fitting_tags.retain(|t| keep.contains(t.tag.center));
+    d.marks.retain(|m| keep.contains(m.center));
+    d.bubbles.retain(|b| keep.contains(b.center));
+    d.levels.retain(|l| keep.min.y <= l.a.y && l.a.y <= keep.max.y);
     for l in &mut d.levels {
-        l.heads.retain(|h| rect.contains(h.point));
+        l.heads.retain(|h| keep.contains(h.point));
     }
-    d.sections.retain(|s| rect.contains(s.start) || rect.contains(s.end));
-    d.callouts.retain(|c| rect.contains(c.tag) || rect.contains(c.rect.min) || rect.contains(c.rect.max));
+    d.sections.retain(|s| keep.contains(s.start) || keep.contains(s.end));
+    d.callouts.retain(|c| keep.contains(c.tag) || keep.contains(c.rect.min) || keep.contains(c.rect.max));
+}
+
+/// Pen of a crop boundary put on paper, millimeters.
+const BOUNDARY_PEN_MM: f64 = 0.25;
+
+/// The crop's boundary as lines of the drawing (for sheets and exports that
+/// ask for it): the crop solid, the annotation crop dashed outside it.
+pub(crate) fn boundary(d: &mut Drawing2D, rect: CropBox, annotation: Option<CropBox>) {
+    let solid = Pen { weight: Some(BOUNDARY_PEN_MM), ..Default::default() };
+    let dashed = Pen { pattern: Some(cc_core::LinePattern::Dash), ..solid };
+    for (r, pen) in [(Some(rect), solid), (annotation, dashed)] {
+        let Some(r) = r else { continue };
+        let c = r.corners();
+        for i in 0..4 {
+            d.prims.push(Prim::Line {
+                a: c[i],
+                b: c[(i + 1) % 4],
+                style: LineStyle::Annotation,
+                element: None,
+                pen: Some(pen),
+            });
+        }
+    }
+}
+
+/// Whether a primitive not owned by the view is an annotation the
+/// annotation crop measures (texts, and lines drawn as annotation: marks,
+/// leaders, level lines), not the model.
+fn is_annotation(prim: &Prim) -> bool {
+    matches!(prim, Prim::Text { .. } | Prim::Line { style: LineStyle::Annotation, .. })
+}
+
+/// The points a primitive is drawn through (a text's anchor).
+fn prim_points(prim: &Prim) -> Vec<DVec2> {
+    match prim {
+        Prim::Line { a, b, .. } => vec![*a, *b],
+        Prim::Fill { pts, .. } => pts.clone(),
+        Prim::Text { pos, .. } => vec![*pos],
+        Prim::Image { origin, u, v, .. } => Prim::image_corners(*origin, *u, *v).to_vec(),
+    }
+}
+
+/// `p` within `rect`, give or take rounding.
+fn within(rect: CropBox, p: DVec2) -> bool {
+    let tol = DVec2::splat(1e-9);
+    p.cmpge(rect.min - tol).all() && p.cmple(rect.max + tol).all()
 }
 
 /// One primitive clipped to `rect` (`None` when nothing of it is left).
@@ -235,6 +306,70 @@ mod tests {
         assert!((area - 0.25).abs() < 1e-12, "{area}");
         let outside = [DVec2::new(2.0, 2.0), DVec2::new(3.0, 2.0), DVec2::new(3.0, 3.0)];
         assert!(clip_polygon(&outside, unit()).len() < 3);
+    }
+
+    /// A model line, an annotation line and a text just outside a 1 m crop.
+    fn edge_drawing() -> Drawing2D {
+        let mut d = Drawing2D::default();
+        d.line(DVec2::new(-1.0, 0.5), DVec2::new(2.0, 0.5), LineStyle::Cut, None);
+        d.line(DVec2::new(0.5, 0.5), DVec2::new(1.2, 0.5), LineStyle::Annotation, None);
+        d.text_at(DVec2::new(1.1, 0.5), "Tag", 2.5, Anchor::LeftBottom, 0.0);
+        d
+    }
+
+    fn line_extent(d: &Drawing2D, style: LineStyle) -> f64 {
+        d.prims
+            .iter()
+            .filter_map(|p| match p {
+                Prim::Line { a, b, style: s, .. } if *s == style => Some(a.x.max(b.x)),
+                _ => None,
+            })
+            .fold(f64::NEG_INFINITY, f64::max)
+    }
+
+    #[test]
+    fn without_an_annotation_crop_everything_stops_at_the_crop() {
+        let p = Project::empty();
+        let mut d = edge_drawing();
+        crop(&mut d, &p, ViewId(1), unit(), None);
+        assert!((line_extent(&d, LineStyle::Cut) - 1.0).abs() < 1e-12);
+        assert!((line_extent(&d, LineStyle::Annotation) - 1.0).abs() < 1e-12);
+        assert!(!d.prims.iter().any(|p| matches!(p, Prim::Text { .. })), "the text outside is dropped");
+    }
+
+    #[test]
+    fn the_annotation_crop_keeps_annotations_the_crop_cuts() {
+        let p = Project::empty();
+        let mut d = edge_drawing();
+        let annotation = CropBox::new(DVec2::splat(-0.5), DVec2::splat(1.5));
+        crop(&mut d, &p, ViewId(1), unit(), Some(annotation));
+        // The model still stops at the crop...
+        assert!((line_extent(&d, LineStyle::Cut) - 1.0).abs() < 1e-12);
+        // ...while the annotations near its edge stay.
+        assert!((line_extent(&d, LineStyle::Annotation) - 1.2).abs() < 1e-12);
+        assert!(d.prims.iter().any(|p| matches!(p, Prim::Text { .. })));
+        // Beyond the annotation crop they go too.
+        let mut far = edge_drawing();
+        let tight = CropBox::new(DVec2::splat(-0.1), DVec2::splat(1.05));
+        crop(&mut far, &p, ViewId(1), unit(), Some(tight));
+        assert!((line_extent(&far, LineStyle::Annotation) - 1.05).abs() < 1e-12);
+        assert!(!far.prims.iter().any(|p| matches!(p, Prim::Text { .. })));
+    }
+
+    #[test]
+    fn the_printed_boundary_is_four_lines_and_four_dashed_ones() {
+        let mut d = Drawing2D::default();
+        boundary(&mut d, unit(), None);
+        assert_eq!(d.prims.len(), 4);
+        boundary(&mut d, unit(), Some(CropBox::new(DVec2::splat(-1.0), DVec2::splat(2.0))));
+        let dashed = d
+            .prims
+            .iter()
+            .filter(|p| {
+                matches!(p, Prim::Line { pen: Some(Pen { pattern: Some(cc_core::LinePattern::Dash), .. }), .. })
+            })
+            .count();
+        assert_eq!((d.prims.len(), dashed), (12, 4));
     }
 
     #[test]

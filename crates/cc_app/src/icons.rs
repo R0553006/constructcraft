@@ -57,6 +57,10 @@ pub enum Icon {
     ZoomFit,
     DetailLevel,
     VisualStyle,
+    /// The view bar's Crop View toggle.
+    CropView,
+    /// The view bar's Crop Region Visible toggle.
+    CropRegion,
     ProjectInfo,
     SiteLocation,
     Levels,
@@ -277,6 +281,8 @@ impl Icon {
         Icon::ZoomFit,
         Icon::DetailLevel,
         Icon::VisualStyle,
+        Icon::CropView,
+        Icon::CropRegion,
         Icon::ProjectInfo,
         Icon::SiteLocation,
         Icon::Levels,
@@ -497,6 +503,8 @@ impl Icon {
             Icon::ZoomFit => include_str!("../../../assets/icons/ui/zoom-fit.svg"),
             Icon::DetailLevel => include_str!("../../../assets/icons/ui/detail-level.svg"),
             Icon::VisualStyle => include_str!("../../../assets/icons/ui/visual-style.svg"),
+            Icon::CropView => include_str!("../../../assets/icons/ui/crop-view.svg"),
+            Icon::CropRegion => include_str!("../../../assets/icons/ui/crop-region.svg"),
             Icon::ProjectInfo => include_str!("../../../assets/icons/ui/project-info.svg"),
             Icon::SiteLocation => include_str!("../../../assets/icons/ui/site-location.svg"),
             Icon::Levels => include_str!("../../../assets/icons/ui/levels.svg"),
