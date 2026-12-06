@@ -598,6 +598,17 @@ pub enum Drag {
         view: ViewId,
         edge: cc_core::CropEdge,
     },
+    /// A corner of a view's edited crop shape (see [`crate::crop_ui`]).
+    CropVertex {
+        view: ViewId,
+        index: usize,
+    },
+    /// A side of a view break's strip: its start, or its end with `end`.
+    CropBreak {
+        view: ViewId,
+        index: usize,
+        end: bool,
+    },
     /// A hotspot of a scripted component, at elevation `z` (absolute).
     Hotspot {
         id: ElementId,
@@ -5114,6 +5125,8 @@ fn select(
                 | Drag::Section { .. }
                 | Drag::Callout { .. }
                 | Drag::CropEdge { .. }
+                | Drag::CropVertex { .. }
+                | Drag::CropBreak { .. }
                 | Drag::Tag { .. }
                 | Drag::TagRotate { .. }
                 | Drag::FittingTag { .. }

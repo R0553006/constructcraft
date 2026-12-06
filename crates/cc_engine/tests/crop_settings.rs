@@ -148,3 +148,72 @@ fn a_viewport_title_moves_and_stretches_and_its_crop_shows_on_request() {
     run(&mut s, "undo", json!({}));
     assert!(viewport(&mut s).get("title_offset").is_none());
 }
+
+#[test]
+fn a_turned_crop_and_an_edited_shape_clip_the_plan() {
+    let (mut s, plan) = cropped_plan();
+    // Turned a quarter, the 5 x 4 m crop reaches 2 m either side of its center along x.
+    run(&mut s, "view_set", json!({"view": plan.0, "crop_settings": {"rotation": 90.0}}));
+    assert!((rightmost(&mut s, plan) - 3.5).abs() < 1e-6, "{}", rightmost(&mut s, plan));
+    // A triangle: the crop becomes its bounds.
+    let triangle = json!([[0.0, -1.0], [6.0, -1.0], [0.0, 5.0]]);
+    let out = run(&mut s, "view_set", json!({"view": plan.0, "crop_settings": {"shape": triangle}}));
+    assert_eq!(out["crop"], json!([[0.0, -1.0], [6.0, 5.0]]));
+    // The wall meets the long side where x + y = 5.
+    assert!((rightmost(&mut s, plan) - 5.0).abs() < 0.1, "{}", rightmost(&mut s, plan));
+    // Moving the crop carries the shape; resizing it goes back to a rectangle.
+    run(&mut s, "view_set", json!({"view": plan.0, "crop": [[1.0, -1.0], [7.0, 5.0]]}));
+    let out = run(&mut s, "view_get", json!({"view": plan.0}));
+    assert_eq!(out["crop_settings"]["shape"][1], json!([7.0, -1.0]));
+    run(&mut s, "view_set", json!({"view": plan.0, "crop": [[1.0, -1.0], [3.0, 5.0]]}));
+    let out = run(&mut s, "view_get", json!({"view": plan.0}));
+    assert!(out["crop_settings"].get("shape").is_none_or(Value::is_null));
+    // A shape that crosses itself is refused.
+    let bow = json!([[0.0, 0.0], [2.0, 2.0], [2.0, 0.0], [0.0, 2.0]]);
+    assert!(s.execute("view_set", json!({"view": plan.0, "crop_settings": {"shape": bow}})).is_err());
+}
+
+#[test]
+fn view_breaks_close_up_the_view_on_its_sheet() {
+    let mut s = Session::default();
+    let plan = first_plan(&mut s);
+    run(&mut s, "wall_create", json!({"start": [0.0, 0.0], "end": [20.0, 0.0]}));
+    run(&mut s, "view_set", json!({"view": plan.0, "scale": 100, "crop": [[-1.0, -2.0], [21.0, 2.0]]}));
+    let sheet = run(&mut s, "view_create", json!({"kind": "sheet"}))["id"].as_u64().unwrap();
+    run(&mut s, "sheet_place_view", json!({"sheet": sheet, "view": plan.0, "move_from_sheet": true}));
+    let width = |s: &mut Session| s.sheet(ViewId(sheet)).unwrap().viewports[0].half.x * 2.0;
+    let before = width(&mut s);
+    let breaks = json!([{"axis": "vertical", "start": 5.0, "end": 15.0}]);
+    run(&mut s, "view_set", json!({"view": plan.0, "crop_settings": {"breaks": breaks}}));
+    // 10 m left out at 1:100 is 100 mm on paper, less the 6 mm gap.
+    assert!((before - width(&mut s) - 94.0).abs() < 1.0, "{before} -> {}", width(&mut s));
+    assert!(rightmost(&mut s, plan) > 19.0, "the view itself is drawn whole");
+    let bad = json!([{"axis": "vertical", "start": 5.0, "end": 4.0}]);
+    assert!(s.execute("view_set", json!({"view": plan.0, "crop_settings": {"breaks": bad}})).is_err());
+}
+
+#[test]
+fn far_clipping_leaves_out_what_lies_behind_in_an_elevation() {
+    let mut s = Session::default();
+    run(&mut s, "wall_create", json!({"start": [0.0, 0.0], "end": [10.0, 0.0]}));
+    let far = run(&mut s, "wall_create", json!({"start": [0.0, 20.0], "end": [10.0, 20.0]}));
+    let far = far["id"].as_u64().or_else(|| far["ids"][0].as_u64()).unwrap();
+    let views = run(&mut s, "views_list", json!({"category": "elevation"}));
+    let south = views
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["name"].as_str().is_some_and(|n| n.contains("South") || n.contains("Sul")))
+        .unwrap_or(&views[0]);
+    let south = ViewId(south["id"].as_u64().unwrap());
+    let shows_far = |s: &mut Session| {
+        let d = s.drawing(south).unwrap();
+        d.prims.iter().any(|p| p.element().is_some_and(|e| e.0 == far))
+    };
+    let all = shows_far(&mut s);
+    run(&mut s, "view_set", json!({"view": south.0, "crop_settings": {"far_clip": 5.0}}));
+    let clipped = shows_far(&mut s);
+    run(&mut s, "view_set", json!({"view": south.0, "crop_settings": {"far_clip": null}}));
+    assert!(all && !clipped && shows_far(&mut s), "the wall 20 m behind goes and comes back: {all} {clipped}");
+    assert!(s.execute("view_set", json!({"view": south.0, "crop_settings": {"far_clip": 0.0}})).is_err());
+}

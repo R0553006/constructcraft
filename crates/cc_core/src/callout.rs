@@ -111,7 +111,7 @@ impl CropOffsets {
 /// `printed` asks for it. None of it moves the view's marks in other views
 /// (a section's line, an elevation's marker, a callout): those follow the
 /// view's own definition, not its crop.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CropSettings {
     /// Crop View: nothing of the model is drawn outside the crop. Off, the
@@ -130,6 +130,120 @@ pub struct CropSettings {
     /// Draw the boundary on sheets, prints and exports too (by default it is
     /// left off them, even while it shows on screen).
     pub printed: bool,
+    /// Far Clipping of an elevation: nothing farther than this from the
+    /// front of the model (its side nearest the viewer), meters, is drawn;
+    /// `None` draws all of it. (A section's far clip is its `depth`.)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub far_clip: Option<f64>,
+    /// The crop rectangle turned about its center, degrees counter-clockwise
+    /// (the model stays put; the drawing is clipped to the turned rectangle).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub rotation: f64,
+    /// Edit Crop: a polygon in the view's coordinates the view is clipped to
+    /// instead of the rectangle (the view's `crop` is then its bounds).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shape: Option<Vec<DVec2>>,
+    /// View breaks: strips of the view left out where it is placed on
+    /// sheets, the parts on either side drawn closer together.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub breaks: Vec<CropBreak>,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+
+/// Shortest far clip offset, meters.
+pub const MIN_FAR_CLIP: f64 = 0.1;
+/// Longest far clip offset, meters.
+pub const MAX_FAR_CLIP: f64 = 10_000.0;
+/// Most corners of an edited crop.
+pub const MAX_SHAPE_POINTS: usize = 256;
+/// Most breaks of a view.
+pub const MAX_BREAKS: usize = 8;
+/// The gap a view break leaves between the parts it joins, paper millimeters.
+pub const BREAK_GAP_MM: f64 = 6.0;
+
+/// Which way a view break's strip runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum BreakAxis {
+    /// A vertical strip, between two x coordinates: the parts left and right
+    /// of it come together.
+    #[default]
+    Vertical,
+    /// A horizontal strip, between two y coordinates: the parts below and
+    /// above it come together.
+    Horizontal,
+}
+
+/// A view break: the strip from `start` to `end` (view coordinates across
+/// `axis`) is left out on sheets and what lies beyond `end` moves back to
+/// leave [`BREAK_GAP_MM`] on paper.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct CropBreak {
+    pub axis: BreakAxis,
+    pub start: f64,
+    pub end: f64,
+}
+
+impl CropBreak {
+    pub fn is_valid(&self) -> bool {
+        self.start.is_finite()
+            && self.end.is_finite()
+            && self.end - self.start >= MIN_CROP
+            && self.start.abs().max(self.end.abs()) <= MAX_CROP
+    }
+
+    /// The coordinate a point is measured on across the strip.
+    pub fn along(&self, p: DVec2) -> f64 {
+        match self.axis {
+            BreakAxis::Vertical => p.x,
+            BreakAxis::Horizontal => p.y,
+        }
+    }
+
+    /// The direction the far part moves back along (unit).
+    pub fn dir(&self) -> DVec2 {
+        match self.axis {
+            BreakAxis::Vertical => DVec2::X,
+            BreakAxis::Horizontal => DVec2::Y,
+        }
+    }
+}
+
+/// A simple polygon (no two non-adjacent sides meet), with some area.
+pub fn is_simple_polygon(pts: &[DVec2]) -> bool {
+    let n = pts.len();
+    if n < 3 || pts.iter().any(|p| !p.is_finite()) {
+        return false;
+    }
+    let area = (0..n).map(|i| pts[i].perp_dot(pts[(i + 1) % n])).sum::<f64>() * 0.5;
+    if area.abs() < MIN_CROP * MIN_CROP {
+        return false;
+    }
+    let cross = |a: DVec2, b: DVec2, c: DVec2, d: DVec2| {
+        let (r, s) = (b - a, d - c);
+        let den = r.perp_dot(s);
+        if den.abs() < 1e-15 {
+            return false;
+        }
+        let t = (c - a).perp_dot(s) / den;
+        let u = (c - a).perp_dot(r) / den;
+        (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u)
+    };
+    for i in 0..n {
+        for j in i + 1..n {
+            // Neighbors share a corner.
+            if j == i + 1 || (i == 0 && j == n - 1) {
+                continue;
+            }
+            if cross(pts[i], pts[(i + 1) % n], pts[j], pts[(j + 1) % n]) {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 impl Default for CropSettings {
@@ -140,6 +254,10 @@ impl Default for CropSettings {
             annotation: false,
             offsets: CropOffsets::default(),
             printed: false,
+            far_clip: None,
+            rotation: 0.0,
+            shape: None,
+            breaks: Vec::new(),
         }
     }
 }
@@ -151,17 +269,65 @@ impl CropSettings {
 
     pub fn is_valid(&self) -> bool {
         self.offsets.is_valid()
+            && self.far_clip.is_none_or(|f| (MIN_FAR_CLIP..=MAX_FAR_CLIP).contains(&f))
+            && self.rotation.is_finite()
+            && (-180.0..=180.0).contains(&self.rotation)
+            && self.shape.as_ref().is_none_or(|s| s.len() <= MAX_SHAPE_POINTS && is_simple_polygon(s) && in_range(s))
+            && self.breaks.len() <= MAX_BREAKS
+            && self.breaks.iter().all(CropBreak::is_valid)
     }
 
-    /// Bring the offsets into range (the default when not a number);
-    /// returns how many it fixed.
+    /// Bring the settings into range (the offsets to their default when not
+    /// a number; a bad shape, far clip or break goes); returns how many it fixed.
     pub fn repair(&mut self) -> usize {
         let mut n = 0;
         for v in self.offsets.sides_mut() {
             let fixed = if v.is_nan() { DEFAULT_ANNOTATION_OFFSET } else { v.clamp(0.0, MAX_ANNOTATION_OFFSET) };
             n += usize::from(std::mem::replace(v, fixed) != fixed);
         }
+        if let Some(f) = self.far_clip
+            && !(MIN_FAR_CLIP..=MAX_FAR_CLIP).contains(&f)
+        {
+            self.far_clip = f.is_finite().then(|| f.clamp(MIN_FAR_CLIP, MAX_FAR_CLIP));
+            n += 1;
+        }
+        if !self.rotation.is_finite() || !(-180.0..=180.0).contains(&self.rotation) {
+            self.rotation = if self.rotation.is_finite() { wrap_degrees(self.rotation) } else { 0.0 };
+            n += 1;
+        }
+        if self.shape.as_ref().is_some_and(|s| s.len() > MAX_SHAPE_POINTS || !is_simple_polygon(s) || !in_range(s)) {
+            self.shape = None;
+            n += 1;
+        }
+        let before = self.breaks.len();
+        self.breaks.retain(CropBreak::is_valid);
+        self.breaks.truncate(MAX_BREAKS);
+        n += before - self.breaks.len();
         n
+    }
+
+    /// The region the view is clipped to, when it is not the crop rectangle
+    /// itself: the edited shape, or the rectangle turned.
+    pub fn region(&self, crop: CropBox) -> Option<Vec<DVec2>> {
+        if let Some(s) = self.shape.as_ref().filter(|s| is_simple_polygon(s)) {
+            return Some(s.clone());
+        }
+        (self.rotation.is_finite() && self.rotation != 0.0).then(|| {
+            let (c, turn) = (crop.center(), DVec2::from_angle(self.rotation.to_radians()));
+            crop.corners().map(|p| c + turn.rotate(p - c)).to_vec()
+        })
+    }
+
+    /// The outline of what the view shows: the region, or the rectangle's corners.
+    pub fn outline(&self, crop: CropBox) -> Vec<DVec2> {
+        self.region(crop).unwrap_or_else(|| crop.corners().to_vec())
+    }
+
+    /// The rectangle around the outline.
+    pub fn bounds(&self, crop: CropBox) -> CropBox {
+        let o = self.outline(crop);
+        let (lo, hi) = o.iter().fold((o[0], o[0]), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+        CropBox { min: lo, max: hi }
     }
 
     /// The annotation crop around `crop` in a view at 1:`scale` (meters on
@@ -170,6 +336,7 @@ impl CropSettings {
         if !self.annotation {
             return None;
         }
+        let crop = self.bounds(crop);
         let k = f64::from(scale.max(1)) / 1000.0;
         let o = self.offsets;
         let grow = |v: f64| if v.is_finite() { v.clamp(0.0, MAX_ANNOTATION_OFFSET) * k } else { 0.0 };
@@ -178,6 +345,17 @@ impl CropSettings {
             max: crop.max + DVec2::new(grow(o.right), grow(o.top)),
         })
     }
+}
+
+/// All points within [`MAX_CROP`] of the origin.
+fn in_range(pts: &[DVec2]) -> bool {
+    pts.iter().all(|p| p.abs().max_element() <= MAX_CROP)
+}
+
+/// An angle in degrees brought into -180..=180.
+pub fn wrap_degrees(a: f64) -> f64 {
+    let a = a.rem_euclid(360.0);
+    if a > 180.0 { a - 360.0 } else { a }
 }
 
 /// Which side of a crop an edge grip moves.
@@ -367,6 +545,35 @@ impl Project {
 mod tests {
     use super::*;
     use crate::LevelId;
+
+    #[test]
+    fn crop_settings_take_a_shape_a_turn_breaks_and_a_far_clip() {
+        let rect = CropBox::new(DVec2::ZERO, DVec2::new(4.0, 2.0));
+        let mut s = CropSettings::default();
+        assert!(s.region(rect).is_none(), "a plain rectangle clips as one");
+        assert_eq!(s.bounds(rect), rect);
+        s.rotation = 90.0;
+        let b = s.bounds(rect);
+        assert!((b.size() - DVec2::new(2.0, 4.0)).abs().max_element() < 1e-9, "{b:?}");
+        // A bow tie is no shape; a triangle is.
+        s.shape = Some(vec![DVec2::ZERO, DVec2::new(1.0, 1.0), DVec2::new(1.0, 0.0), DVec2::new(0.0, 1.0)]);
+        assert!(!s.is_valid());
+        s.shape = Some(vec![DVec2::ZERO, DVec2::new(3.0, 0.0), DVec2::new(0.0, 3.0)]);
+        assert!(s.is_valid());
+        assert_eq!(s.bounds(rect), CropBox::new(DVec2::ZERO, DVec2::splat(3.0)), "the shape wins over the turn");
+        s.far_clip = Some(0.0);
+        s.breaks = vec![CropBreak { axis: BreakAxis::Vertical, start: 2.0, end: 1.0 }];
+        s.rotation = 400.0;
+        assert!(!s.is_valid());
+        assert_eq!(s.repair(), 3);
+        assert!(s.is_valid());
+        assert_eq!(s.far_clip, Some(MIN_FAR_CLIP));
+        assert!((s.rotation - 40.0).abs() < 1e-9);
+        assert!(s.breaks.is_empty());
+        // Defaults are not written.
+        let ron = ron::to_string(&CropSettings::default()).unwrap();
+        assert!(!ron.contains("rotation") && !ron.contains("breaks") && !ron.contains("shape"), "{ron}");
+    }
 
     #[test]
     fn crop_boxes_are_ordered_and_bounded() {

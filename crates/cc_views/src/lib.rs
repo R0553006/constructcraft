@@ -7,6 +7,7 @@
 mod annotate;
 pub mod bar_tags;
 pub mod bending;
+pub mod breaks;
 pub mod cad;
 pub mod callout;
 pub mod component_view;
@@ -158,7 +159,7 @@ pub fn generate_temporary(
             d
         }
         ViewKind::Elevation { direction } => {
-            let mut d = elevation(project, geom, *direction, look);
+            let mut d = elevation(project, geom, *direction, view.crop_settings.far_clip, look);
             rebar_view::draw_all(&mut d, project, geom, view);
             if let Some(frame) = projected::view_frame(view) {
                 level_heads::draw(&mut d, project, view, &frame);
@@ -237,16 +238,17 @@ pub fn generate_temporary(
     graphics::apply(&mut d, &mut resolver, view.scale);
     underlay(&mut d, project, geom, view);
     if let Some(rect) = crop.filter(|r| r.is_valid() && view.kind.croppable()) {
-        let settings = view.crop_settings;
+        let settings = &view.crop_settings;
         let annotation = settings.annotation_rect(rect, view.scale);
+        let clip = callout::Clip::new(rect, settings.region(rect));
         // Crop View off keeps the crop (it may still show) but clips nothing.
         if settings.active {
-            callout::crop(&mut d, project, view.id, rect, annotation);
+            callout::crop(&mut d, project, view.id, &clip, annotation);
         }
         // The boundary goes on paper only when asked: on screen the
         // application draws it over the view (see `Crop Region Visible`).
         if settings.visible && settings.printed {
-            callout::boundary(&mut d, rect, annotation);
+            callout::boundary(&mut d, &clip.outline(), annotation);
         }
     }
     // The floor and the ceiling of an interior elevation's space, as cut

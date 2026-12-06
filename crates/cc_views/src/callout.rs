@@ -110,18 +110,111 @@ fn rounded(rect: CropBox, rc: f64) -> Vec<DVec2> {
     out
 }
 
-/// Crop the drawing of `view` to `rect`: lines and fills of the model (and
+/// What a view is clipped to: its crop rectangle, or a polygon (an edited
+/// crop, or the rectangle turned), split into convex parts to clip fills.
+pub(crate) enum Clip {
+    Rect(CropBox),
+    Poly { pts: Vec<DVec2>, parts: Vec<Vec<DVec2>>, bounds: CropBox },
+}
+
+impl Clip {
+    /// The crop `rect`, or `region` when the view has one.
+    pub(crate) fn new(rect: CropBox, region: Option<Vec<DVec2>>) -> Clip {
+        let Some(pts) = region.filter(|r| r.len() >= 3) else { return Clip::Rect(rect) };
+        let pts = cc_geom::polygon::ccw(&pts);
+        let parts = if is_convex(&pts) {
+            vec![pts.clone()]
+        } else {
+            cc_geom::polygon::triangulate(&pts)
+                .into_iter()
+                .map(|t| cc_geom::polygon::ccw(&[pts[t[0]], pts[t[1]], pts[t[2]]]))
+                .collect()
+        };
+        let (lo, hi) = pts.iter().fold((pts[0], pts[0]), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+        Clip::Poly { pts, parts, bounds: CropBox { min: lo, max: hi } }
+    }
+
+    pub(crate) fn contains(&self, p: DVec2) -> bool {
+        match self {
+            Clip::Rect(r) => r.contains(p),
+            Clip::Poly { pts, .. } => cc_geom::polygon::contains(pts, p),
+        }
+    }
+
+    /// The rectangle around it.
+    pub(crate) fn bounds(&self) -> CropBox {
+        match self {
+            Clip::Rect(r) => *r,
+            Clip::Poly { bounds, .. } => *bounds,
+        }
+    }
+
+    /// The outline, counter-clockwise.
+    pub(crate) fn outline(&self) -> Vec<DVec2> {
+        match self {
+            Clip::Rect(r) => r.corners().to_vec(),
+            Clip::Poly { pts, .. } => pts.clone(),
+        }
+    }
+
+    /// One primitive clipped to it: what is left, maybe in pieces.
+    fn clip(&self, prim: Prim, out: &mut Vec<Prim>) -> usize {
+        let (pts, parts) = match self {
+            Clip::Rect(r) => return clip(prim, *r).map(|p| out.push(p)).map_or(0, |_| 1),
+            Clip::Poly { pts, parts, .. } => (pts, parts),
+        };
+        let before = out.len();
+        match prim {
+            Prim::Line { a, b, style, element, pen } => {
+                let d = b - a;
+                for (t0, t1) in cc_geom::polygon::clip_line(pts, a, d) {
+                    let (t0, t1) = (t0.max(0.0), t1.min(1.0));
+                    if t1 - t0 > 1e-12 && d.length() * (t1 - t0) > 1e-7 {
+                        out.push(Prim::Line { a: a + d * t0, b: a + d * t1, style, element, pen });
+                    }
+                }
+            }
+            Prim::Fill { pts: fill, color, element, cut } => {
+                for part in parts {
+                    let piece = crate::projected::clip_convex(&fill, part);
+                    if piece.len() >= 3 {
+                        out.push(Prim::Fill { pts: piece, color, element, cut });
+                    }
+                }
+            }
+            Prim::Text { pos, .. } => {
+                if self.contains(pos) {
+                    out.push(prim);
+                }
+            }
+            Prim::Image { origin, u, v, .. } => {
+                if self.contains(origin + (u + v) * 0.5) {
+                    out.push(prim);
+                }
+            }
+        }
+        out.len() - before
+    }
+}
+
+/// Every corner turns the same way.
+fn is_convex(pts: &[DVec2]) -> bool {
+    let n = pts.len();
+    (0..n).all(|i| (pts[(i + 1) % n] - pts[i]).perp_dot(pts[(i + 2) % n] - pts[(i + 1) % n]) >= -1e-12)
+}
+
+/// Crop the drawing of `view` to `clip`: lines and fills of the model (and
 /// of anything not owned by the view) are clipped to it, texts and pictures
 /// outside it dropped; what the view owns (detail lines, regions, notes,
 /// dimensions…) is kept whole.
 ///
-/// With an annotation crop `annotation` (a rectangle around `rect`), the
+/// With an annotation crop `annotation` (a rectangle around the crop), the
 /// annotations are measured against it instead: texts and annotation lines
 /// (marks, leaders, level lines) are clipped to it, what the view owns is
 /// kept whole when it lies within it and dropped whole otherwise, and tags,
 /// marks, bubbles and level heads are kept within it. The model is still
-/// clipped at `rect`.
-pub(crate) fn crop(d: &mut Drawing2D, project: &Project, view: ViewId, rect: CropBox, annotation: Option<CropBox>) {
+/// clipped at the crop.
+pub(crate) fn crop(d: &mut Drawing2D, project: &Project, view: ViewId, clip: &Clip, annotation: Option<CropBox>) {
     let owned: BTreeSet<ElementId> =
         project.elements.values().filter(|e| e.owner_view() == Some(view)).map(|e| e.id).collect();
     // With an annotation crop: the owned elements that reach outside it.
@@ -140,29 +233,39 @@ pub(crate) fn crop(d: &mut Drawing2D, project: &Project, view: ViewId, rect: Cro
     for (i, prim) in std::mem::take(&mut d.prims).into_iter().enumerate() {
         let own = prim.element().filter(|e| owned.contains(e));
         let kept = match (own, annotation) {
-            (Some(e), Some(_)) => (!outside.contains(&e)).then_some(prim),
-            (Some(_), None) => Some(prim),
-            (None, Some(a)) if is_annotation(&prim) => clip(prim, a),
-            (None, _) => clip(prim, rect),
+            (Some(e), Some(_)) => {
+                if outside.contains(&e) {
+                    0
+                } else {
+                    out.push(prim);
+                    1
+                }
+            }
+            (Some(_), None) => {
+                out.push(prim);
+                1
+            }
+            (None, Some(a)) if is_annotation(&prim) => Clip::Rect(a).clip(prim, &mut out),
+            (None, _) => clip.clip(prim, &mut out),
         };
-        if let Some(p) = kept {
-            under += usize::from(i < d.underlay);
-            out.push(p);
+        if i < d.underlay {
+            under += kept;
         }
     }
     d.prims = out;
     d.underlay = under;
-    let keep = annotation.unwrap_or(rect);
-    d.tags.retain(|t| keep.contains(t.center));
-    d.fitting_tags.retain(|t| keep.contains(t.tag.center));
-    d.marks.retain(|m| keep.contains(m.center));
-    d.bubbles.retain(|b| keep.contains(b.center));
-    d.levels.retain(|l| keep.min.y <= l.a.y && l.a.y <= keep.max.y);
+    let keep = |p: DVec2| annotation.map_or_else(|| clip.contains(p), |a| a.contains(p));
+    let span = annotation.unwrap_or_else(|| clip.bounds());
+    d.tags.retain(|t| keep(t.center));
+    d.fitting_tags.retain(|t| keep(t.tag.center));
+    d.marks.retain(|m| keep(m.center));
+    d.bubbles.retain(|b| keep(b.center));
+    d.levels.retain(|l| span.min.y <= l.a.y && l.a.y <= span.max.y);
     for l in &mut d.levels {
-        l.heads.retain(|h| keep.contains(h.point));
+        l.heads.retain(|h| keep(h.point));
     }
-    d.sections.retain(|s| keep.contains(s.start) || keep.contains(s.end));
-    d.callouts.retain(|c| keep.contains(c.tag) || keep.contains(c.rect.min) || keep.contains(c.rect.max));
+    d.sections.retain(|s| keep(s.start) || keep(s.end));
+    d.callouts.retain(|c| keep(c.tag) || keep(c.rect.min) || keep(c.rect.max));
 }
 
 /// Pen of a crop boundary put on paper, millimeters.
@@ -170,16 +273,16 @@ const BOUNDARY_PEN_MM: f64 = 0.25;
 
 /// The crop's boundary as lines of the drawing (for sheets and exports that
 /// ask for it): the crop solid, the annotation crop dashed outside it.
-pub(crate) fn boundary(d: &mut Drawing2D, rect: CropBox, annotation: Option<CropBox>) {
+pub(crate) fn boundary(d: &mut Drawing2D, outline: &[DVec2], annotation: Option<CropBox>) {
     let solid = Pen { weight: Some(BOUNDARY_PEN_MM), ..Default::default() };
     let dashed = Pen { pattern: Some(cc_core::LinePattern::Dash), ..solid };
-    for (r, pen) in [(Some(rect), solid), (annotation, dashed)] {
-        let Some(r) = r else { continue };
-        let c = r.corners();
-        for i in 0..4 {
+    let rect = annotation.map(|a| a.corners().to_vec());
+    for (c, pen) in [(Some(outline.to_vec()), solid), (rect, dashed)] {
+        let Some(c) = c else { continue };
+        for i in 0..c.len() {
             d.prims.push(Prim::Line {
                 a: c[i],
-                b: c[(i + 1) % 4],
+                b: c[(i + 1) % c.len()],
                 style: LineStyle::Annotation,
                 element: None,
                 pen: Some(pen),
@@ -331,7 +434,7 @@ mod tests {
     fn without_an_annotation_crop_everything_stops_at_the_crop() {
         let p = Project::empty();
         let mut d = edge_drawing();
-        crop(&mut d, &p, ViewId(1), unit(), None);
+        crop(&mut d, &p, ViewId(1), &Clip::Rect(unit()), None);
         assert!((line_extent(&d, LineStyle::Cut) - 1.0).abs() < 1e-12);
         assert!((line_extent(&d, LineStyle::Annotation) - 1.0).abs() < 1e-12);
         assert!(!d.prims.iter().any(|p| matches!(p, Prim::Text { .. })), "the text outside is dropped");
@@ -342,7 +445,7 @@ mod tests {
         let p = Project::empty();
         let mut d = edge_drawing();
         let annotation = CropBox::new(DVec2::splat(-0.5), DVec2::splat(1.5));
-        crop(&mut d, &p, ViewId(1), unit(), Some(annotation));
+        crop(&mut d, &p, ViewId(1), &Clip::Rect(unit()), Some(annotation));
         // The model still stops at the crop...
         assert!((line_extent(&d, LineStyle::Cut) - 1.0).abs() < 1e-12);
         // ...while the annotations near its edge stay.
@@ -351,7 +454,7 @@ mod tests {
         // Beyond the annotation crop they go too.
         let mut far = edge_drawing();
         let tight = CropBox::new(DVec2::splat(-0.1), DVec2::splat(1.05));
-        crop(&mut far, &p, ViewId(1), unit(), Some(tight));
+        crop(&mut far, &p, ViewId(1), &Clip::Rect(unit()), Some(tight));
         assert!((line_extent(&far, LineStyle::Annotation) - 1.05).abs() < 1e-12);
         assert!(!far.prims.iter().any(|p| matches!(p, Prim::Text { .. })));
     }
@@ -359,9 +462,9 @@ mod tests {
     #[test]
     fn the_printed_boundary_is_four_lines_and_four_dashed_ones() {
         let mut d = Drawing2D::default();
-        boundary(&mut d, unit(), None);
+        boundary(&mut d, &unit().corners(), None);
         assert_eq!(d.prims.len(), 4);
-        boundary(&mut d, unit(), Some(CropBox::new(DVec2::splat(-1.0), DVec2::splat(2.0))));
+        boundary(&mut d, &unit().corners(), Some(CropBox::new(DVec2::splat(-1.0), DVec2::splat(2.0))));
         let dashed = d
             .prims
             .iter()
@@ -377,5 +480,52 @@ mod tests {
         let pts = rounded(CropBox::new(DVec2::ZERO, DVec2::new(2.0, 1.0)), 0.2);
         assert_eq!(pts.len(), 4 * (CORNER_STEPS + 1));
         assert!(pts.iter().all(|p| p.x > -1e-9 && p.x < 2.0 + 1e-9 && p.y > -1e-9 && p.y < 1.0 + 1e-9));
+    }
+
+    #[test]
+    fn a_concave_crop_cuts_lines_into_pieces_and_keeps_fills_inside() {
+        // An L: the unit square's top right quarter is cut away.
+        let l = vec![
+            DVec2::ZERO,
+            DVec2::new(1.0, 0.0),
+            DVec2::new(1.0, 0.5),
+            DVec2::new(0.5, 0.5),
+            DVec2::new(0.5, 1.0),
+            DVec2::new(0.0, 1.0),
+        ];
+        let clip = Clip::new(unit(), Some(l));
+        let mut out = Vec::new();
+        // A line at y = 0.75 crosses only the left arm.
+        let line = |a: DVec2, b: DVec2| Prim::Line { a, b, style: LineStyle::Cut, element: None, pen: None };
+        clip.clip(line(DVec2::new(-1.0, 0.75), DVec2::new(2.0, 0.75)), &mut out);
+        assert_eq!(out.len(), 1);
+        let Prim::Line { a, b, .. } = out[0] else { panic!() };
+        assert!(a.distance(DVec2::new(0.0, 0.75)) < 1e-9 && b.distance(DVec2::new(0.5, 0.75)) < 1e-9);
+        // A fill over everything keeps the L's area.
+        out.clear();
+        let big = vec![DVec2::splat(-1.0), DVec2::new(2.0, -1.0), DVec2::splat(2.0), DVec2::new(-1.0, 2.0)];
+        clip.clip(Prim::Fill { pts: big, color: [0, 0, 0, 255], element: None, cut: false }, &mut out);
+        let area: f64 = out
+            .iter()
+            .map(|p| match p {
+                Prim::Fill { pts, .. } => cc_geom::polygon::area(pts),
+                _ => 0.0,
+            })
+            .sum();
+        assert!((area - 0.75).abs() < 1e-9, "{area}");
+        assert!(clip.contains(DVec2::new(0.25, 0.75)) && !clip.contains(DVec2::new(0.75, 0.75)));
+        assert_eq!(clip.bounds(), unit());
+    }
+
+    #[test]
+    fn a_turned_crop_clips_to_the_turned_rectangle() {
+        let settings = cc_core::CropSettings { rotation: 45.0, ..Default::default() };
+        let rect = CropBox::new(DVec2::splat(-1.0), DVec2::splat(1.0));
+        let clip = Clip::new(rect, settings.region(rect));
+        // The corner of the square is cut off; the diamond reaches √2 along the axes.
+        assert!(!clip.contains(DVec2::new(0.95, 0.95)));
+        assert!(clip.contains(DVec2::new(1.3, 0.0)));
+        let b = clip.bounds();
+        assert!((b.max.x - 2f64.sqrt()).abs() < 1e-9);
     }
 }

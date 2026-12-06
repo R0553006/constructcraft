@@ -99,7 +99,7 @@ pub mod wall_slant;
 pub mod wall_spline;
 
 pub use cad::{CadColorMode, CadDrawing, CadImport, CadLayer, CadPrim, CadUnit};
-pub use callout::{Callout, CropBox, CropEdge, CropOffsets, CropSettings};
+pub use callout::{BreakAxis, Callout, CropBox, CropBreak, CropEdge, CropOffsets, CropSettings};
 pub use component::{
     ComponentDef, ComponentItem, ComponentKind, ComponentParam, ComponentShape, DoorOperation, ParamKind, ResolveCtx,
     SymbolLine, WindowOperation,

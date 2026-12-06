@@ -649,7 +649,7 @@ pub(crate) fn view_json(s: &Session, id: ViewId) -> Option<Value> {
         "phase_filter": phase_filter,
         "design_options": super::design_options::view_options_json(s.project(), v),
         "crop": crop,
-        "crop_settings": if v.kind.croppable() { serde_json::to_value(v.crop_settings).unwrap_or(Value::Null) } else { Value::Null },
+        "crop_settings": if v.kind.croppable() { serde_json::to_value(&v.crop_settings).unwrap_or(Value::Null) } else { Value::Null },
         "callout": callout,
         "sun": super::sun::view_sun_json(s.project(), v),
         "render": serde_json::to_value(&v.render).unwrap_or(Value::Null),
