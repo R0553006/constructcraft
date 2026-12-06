@@ -3063,7 +3063,7 @@ break-horizontal = horizontal
 prop-view-break = Unterbrechung
 tip-remove-break = Diese Unterbrechung entfernen.
 prop-far-clipping = Tiefenbegrenzung
-tip-far-clipping = Zeichnet nichts, was weiter als der Versatz von der Vorderseite des Modells liegt.
+tip-far-clipping = Zeichnet nichts, was weiter als der Versatz vom Ansichtssymbol im Grundriss liegt.
 ## Site location
 dlg-site-location = Standort
 cmd-desc-site-location = Das Projekt auf der Karte verorten: Adresse, Breite, Länge, Höhe und geografisch Nord; die Umgebung aus OpenStreetMap übernehmen.

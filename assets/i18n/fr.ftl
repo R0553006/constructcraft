@@ -3063,7 +3063,7 @@ break-horizontal = horizontale
 prop-view-break = Coupure
 tip-remove-break = Supprime cette coupure.
 prop-far-clipping = Découpe arrière
-tip-far-clipping = Ne dessine rien au-delà du décalage depuis l’avant du modèle.
+tip-far-clipping = Ne dessine rien au-delà du décalage depuis le symbole d’élévation en plan.
 ## Site location
 dlg-site-location = Localisation du site
 cmd-desc-site-location = Place le projet sur la carte : adresse, latitude, longitude, altitude et nord géographique ; importe les environs depuis OpenStreetMap.

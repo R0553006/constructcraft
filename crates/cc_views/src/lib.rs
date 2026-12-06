@@ -160,7 +160,12 @@ pub fn generate_temporary(
             d
         }
         ViewKind::Elevation { direction } => {
-            let mut d = elevation(project, geom, *direction, view.crop_settings.far_clip, look);
+            // Far Clipping: measured from the elevation's marker in plan.
+            let far = view.crop_settings.far_clip.and_then(|offset| {
+                let marker = plan::elevation_marker(project, geom, view)?;
+                Some(projected::elevation_depth(*direction, marker) + offset)
+            });
+            let mut d = elevation(project, geom, *direction, far, look);
             rebar_view::draw_all(&mut d, project, geom, view);
             if let Some(frame) = projected::view_frame(view) {
                 level_heads::draw(&mut d, project, view, &frame);

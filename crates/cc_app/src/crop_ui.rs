@@ -252,7 +252,7 @@ pub fn rows(ui: &mut Ui, state: &mut AppState, id: ViewId) {
 }
 
 /// An elevation's Far Clipping (nothing farther than the offset from the
-/// front of the model is drawn) for its Extents section.
+/// elevation's marker in plan is drawn) for its Extents section.
 pub fn far_clip_rows(ui: &mut Ui, state: &mut AppState, id: ViewId) {
     let Some(view) = state.project().view(id) else { return };
     if !matches!(view.kind, ViewKind::Elevation { .. }) {

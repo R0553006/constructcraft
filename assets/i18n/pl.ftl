@@ -3063,7 +3063,7 @@ break-horizontal = poziome
 prop-view-break = Przerwanie
 tip-remove-break = Usuń to przerwanie.
 prop-far-clipping = Dalekie przycinanie
-tip-far-clipping = Nie rysuje niczego dalej niż odsunięcie od przodu modelu.
+tip-far-clipping = Nie rysuje niczego dalej niż odsunięcie od znacznika elewacji w rzucie.
 ## Site location
 dlg-site-location = Lokalizacja działki
 cmd-desc-site-location = Umieść projekt na mapie: adres, szerokość, długość, wysokość i północ geograficzna; wczytaj otoczenie z OpenStreetMap.
