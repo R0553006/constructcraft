@@ -245,16 +245,16 @@ pub fn generate_temporary(
     underlay(&mut d, project, geom, view);
     if let Some(rect) = crop.filter(|r| r.is_valid() && view.kind.croppable()) {
         let settings = &view.crop_settings;
-        let annotation = settings.annotation_rect(rect, view.scale);
+        let annotation = callout::Clip::annotation(settings, rect, view.scale);
         let clip = callout::Clip::new(rect, settings.region(rect));
         // Crop View off keeps the crop (it may still show) but clips nothing.
         if settings.active {
-            callout::crop(&mut d, project, view.id, &clip, annotation);
+            callout::crop(&mut d, project, view.id, &clip, annotation.as_ref());
         }
         // The boundary goes on paper only when asked: on screen the
         // application draws it over the view (see `Crop Region Visible`).
         if settings.visible && settings.printed {
-            callout::boundary(&mut d, &clip.outline(), annotation);
+            callout::boundary(&mut d, &clip.outline(), annotation.as_ref());
         }
     }
     // The floor and the ceiling of an interior elevation's space, as cut
@@ -323,6 +323,31 @@ fn hole_picks(
             (None, None) => {}
         }
     }
+}
+
+/// How `view` is turned on screen, on sheets and in exports (see
+/// [`cc_core::CropSettings::frame`]): its crop's turn, as a unit vector
+/// (cos, sin); `DVec2::X` for a view without a crop.
+pub fn view_turn(view: &View) -> glam::DVec2 {
+    if view.kind.croppable() && view.crop.is_some_and(|r| r.is_valid()) {
+        view.crop_settings.turn()
+    } else {
+        glam::DVec2::X
+    }
+}
+
+/// The primitives of `d` turned by `turn` (a unit vector) about the origin,
+/// texts with them: a turned view as it goes on paper.
+pub fn turned(d: &Drawing2D, turn: glam::DVec2) -> Drawing2D {
+    let angle = turn.to_angle();
+    let mut out = d.clone();
+    for prim in &mut out.prims {
+        *prim = prim.mapped(|p| turn.rotate(p));
+        if let Prim::Text { angle: a, .. } = prim {
+            *a += angle;
+        }
+    }
+    out
 }
 
 /// Mark the drawing's datum elements and the ones whose outline yields to

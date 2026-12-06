@@ -53,7 +53,8 @@ pub fn drag(
     if let Some(raw) = raw {
         let up = DVec2::new(0.0, elbow(&head, start, raw, xf) - head.elbow);
         let c = head.center + up;
-        let rect = egui::Rect::from_two_pos(xf.to_screen(c - head.half), xf.to_screen(c + head.half));
+        let rect =
+            egui::Rect::from_center_size(xf.to_screen(c), (head.half * 2.0 * xf.scale).as_vec2().to_array().into());
         painter.rect_stroke(rect, 2.0, Stroke::new(1.5, PREVIEW), egui::StrokeKind::Middle);
         painter.line_segment([xf.to_screen(head.tip), xf.to_screen(head.point + up)], Stroke::new(1.0, PREVIEW));
     }

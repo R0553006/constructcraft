@@ -149,8 +149,8 @@ pub fn rows(ui: &mut Ui, state: &mut AppState, id: ViewId) {
         }
     }
     let Some(crop) = crop else { return };
-    // The crop turned about its center (an edited shape is turned by its corners).
-    if s.shape.is_none() {
+    // The view turned: the crop turns on the model, the view with it.
+    {
         let mut deg = s.rotation;
         let r = row(ui, &t!("prop-crop-rotation"), |ui| {
             ui.add(egui::DragValue::new(&mut deg).speed(0.5).range(-180.0..=180.0).suffix("°").max_decimals(2))
@@ -170,20 +170,18 @@ pub fn rows(ui: &mut Ui, state: &mut AppState, id: ViewId) {
                 set(state, id, None, |x| {
                     if x.shape.is_none() {
                         x.shape = Some(x.outline(crop));
-                        x.rotation = 0.0;
                     }
                     x.visible = true;
                 });
                 state.crop_selection = Some(id);
                 state.selection.clear();
             }
-            let edited = s.shape.is_some() || s.rotation != 0.0;
-            if ui.add_enabled(edited, egui::Button::new(t!("action-reset-crop"))).clicked() {
-                let bounds = s.bounds(crop);
+            // Back to the rectangle around the shape, as the turned view has it.
+            if ui.add_enabled(s.shape.is_some(), egui::Button::new(t!("action-reset-crop"))).clicked() {
+                let rect = unframed_rect(&s, s.frame_bounds(crop));
                 crate::engine_edit::view(state, id, None, |v| {
-                    v.crop = Some(bounds);
+                    v.crop = Some(rect);
                     v.crop_settings.shape = None;
-                    v.crop_settings.rotation = 0.0;
                 });
             }
             edit
@@ -194,7 +192,7 @@ pub fn rows(ui: &mut Ui, state: &mut AppState, id: ViewId) {
     row(ui, &t!("prop-view-breaks"), |ui| {
         ui.horizontal(|ui| {
             let full = s.breaks.len() >= cc_core::callout::MAX_BREAKS;
-            let bounds = s.bounds(crop);
+            let bounds = s.frame_bounds(crop);
             for (axis, label, tip) in [
                 (BreakAxis::Vertical, t!("action-add-break-vertical"), t!("tip-add-break-vertical")),
                 (BreakAxis::Horizontal, t!("action-add-break-horizontal"), t!("tip-add-break-horizontal")),
@@ -356,19 +354,33 @@ fn strip_side_mid(b: &CropBreak, bounds: CropBox, end: bool) -> DVec2 {
     }
 }
 
-/// The view breaks' strips, shaded with dashed sides.
-fn draw_strips(painter: &Painter, xf: &Xf, breaks: &[CropBreak], bounds: CropBox, stroke: Stroke) {
+/// A rectangle of the turned view (see [`cc_core::CropSettings::frame`])
+/// as the crop rectangle on the model that shows as it.
+fn unframed_rect(s: &cc_core::CropSettings, r: CropBox) -> CropBox {
+    let (c, h) = (s.unframe(r.center()), r.size() * 0.5);
+    CropBox::new(c - h, c + h)
+}
+
+/// The view breaks' strips across `bounds` (both in the turned view),
+/// shaded with dashed sides.
+fn draw_strips(
+    painter: &Painter,
+    xf: &Xf,
+    s: &cc_core::CropSettings,
+    breaks: &[CropBreak],
+    bounds: CropBox,
+    stroke: Stroke,
+) {
+    let at = |p: DVec2| xf.to_screen(s.unframe(p));
     for b in breaks {
-        let r = strip(b, bounds);
-        let rect = egui::Rect::from_two_pos(xf.to_screen(r.min), xf.to_screen(r.max));
-        painter.rect_filled(rect, 0.0, STRIP);
-        let c = r.corners();
+        let c = strip(b, bounds).corners();
+        painter.add(Shape::convex_polygon(c.iter().map(|p| at(*p)).collect(), STRIP, Stroke::NONE));
         let sides = match b.axis {
             BreakAxis::Vertical => [(c[0], c[3]), (c[1], c[2])],
             BreakAxis::Horizontal => [(c[0], c[1]), (c[3], c[2])],
         };
         for (a, e) in sides {
-            painter.extend(Shape::dashed_line(&[xf.to_screen(a), xf.to_screen(e)], stroke, 5.0, 4.0));
+            painter.extend(Shape::dashed_line(&[at(a), at(e)], stroke, 5.0, 4.0));
         }
     }
 }
@@ -401,7 +413,7 @@ pub fn handle(
         && !settings.breaks.is_empty()
         && !matches!(state.interaction.drag, Some(Drag::CropBreak { view: v, .. }) if v == id)
     {
-        draw_strips(painter, xf, &settings.breaks, settings.bounds(rect), Stroke::new(1.0, INK));
+        draw_strips(painter, xf, settings, &settings.breaks, settings.frame_bounds(rect), Stroke::new(1.0, INK));
     }
     let Some(rect) = crop.filter(|_| settings.visible) else {
         if state.crop_selection == Some(id) {
@@ -410,8 +422,9 @@ pub fn handle(
         return false;
     };
     let outline = settings.outline(rect);
-    let bounds = settings.bounds(rect);
-    let annotation = settings.annotation_rect(rect, view.scale);
+    // The crop upright, as the turned view has it.
+    let frame = settings.frame_bounds(rect);
+    let annotation = settings.annotation_region(rect, view.scale);
     let picked = state.crop_selection == Some(id) && state.selection.is_empty();
     let dragging = matches!(
         state.interaction.drag,
@@ -423,7 +436,7 @@ pub fn handle(
         ring(painter, xf, &outline, ink, false);
     }
     if let Some(a) = annotation {
-        ring(painter, xf, &a.corners(), Stroke::new(1.0, if picked { HIGHLIGHT } else { INK }), true);
+        ring(painter, xf, &a, Stroke::new(1.0, if picked { HIGHLIGHT } else { INK }), true);
     }
     if !select {
         return false;
@@ -433,7 +446,7 @@ pub fn handle(
     let idle = state.interaction.drag.is_none();
 
     // The picked region's grips: the sides of a plain rectangle, the
-    // corners of an edited shape (a turned one is turned in its properties),
+    // corners of an edited shape,
     // the sides of the break strips.
     let mut grips: Vec<(Pos2, Grip)> = Vec::new();
     if picked && !dragging {
@@ -443,16 +456,16 @@ pub fn handle(
                 square(painter, at);
                 grips.push((at, Grip::Vertex(i)));
             }
-        } else if settings.rotation == 0.0 {
+        } else {
             for edge in CropEdge::ALL {
-                let at = xf.to_screen(rect.edge_mid(edge));
+                let at = xf.to_screen(settings.unframe(frame.edge_mid(edge)));
                 grip(painter, at, edge);
                 grips.push((at, Grip::Edge(edge)));
             }
         }
         for (i, b) in settings.breaks.iter().enumerate() {
             for end in [false, true] {
-                let at = xf.to_screen(strip_side_mid(b, bounds, end));
+                let at = xf.to_screen(settings.unframe(strip_side_mid(b, frame, end)));
                 square(painter, at);
                 grips.push((at, Grip::Break(i, end)));
             }
@@ -507,15 +520,16 @@ pub fn handle(
         Some(Drag::CropEdge { view: v, edge }) if v == id => {
             let mut moved = None;
             if let Some(raw) = raw.or(state.cursor) {
-                let next = rect.with_edge(edge, snap(raw));
-                ring(painter, xf, &next.corners(), Stroke::new(2.0, PREVIEW), false);
+                let next = frame.with_edge(edge, snap(settings.frame(raw)));
+                let corners = next.corners().map(|p| settings.unframe(p));
+                ring(painter, xf, &corners, Stroke::new(2.0, PREVIEW), false);
                 let size = next.size();
                 crate::tools::label(
                     painter,
                     xf.to_screen(raw),
                     format!("{} × {}", cc_views::format::length(size.x), cc_views::format::length(size.y)),
                 );
-                moved = (next.is_valid() && next != rect).then_some(next);
+                moved = (next.is_valid() && next != frame).then(|| unframed_rect(settings, next));
             }
             if resp.drag_stopped() {
                 state.interaction.drag = None;
@@ -553,7 +567,7 @@ pub fn handle(
             if let Some(raw) = raw.or(state.cursor)
                 && let Some(b) = settings.breaks.get(index).copied()
             {
-                let at = b.along(snap(raw));
+                let at = b.along(snap(settings.frame(raw)));
                 let min = cc_core::callout::MIN_CROP;
                 let next = if end {
                     CropBreak { end: at.max(b.start + min), ..b }
@@ -562,7 +576,7 @@ pub fn handle(
                 };
                 let mut all = settings.breaks.clone();
                 all[index] = next;
-                draw_strips(painter, xf, &all, bounds, Stroke::new(1.5, PREVIEW));
+                draw_strips(painter, xf, settings, &all, frame, Stroke::new(1.5, PREVIEW));
                 crate::tools::label(painter, xf.to_screen(raw), cc_views::format::length(next.end - next.start));
                 moved = (next != b && next.is_valid()).then_some(next);
             }

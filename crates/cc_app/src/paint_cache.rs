@@ -99,6 +99,7 @@ impl PaintCache {
             let shift = shift(&e.reference, &xf);
             std::ptr::addr_eq(e.owner.as_ptr(), Rc::as_ptr(owner))
                 && e.reference.scale == xf.scale
+                && e.reference.turn == xf.turn
                 && e.px_per_mm == px_per_mm
                 && e.pixels_per_point == pixels_per_point
                 && e.vertices <= left
@@ -141,7 +142,7 @@ impl PaintCache {
                         let px = (size * opts.px_per_mm) as f32;
                         let at = painted.to_screen(*pos);
                         if !text_culled(text, px, at, clip) {
-                            paint_text(painter, at, text, px, (*anchor, *angle as f32), *color);
+                            paint_text(painter, at, text, px, (*anchor, (*angle + xf.angle()) as f32), *color);
                         }
                     }
                 }
@@ -371,7 +372,7 @@ mod tests {
         let mut cache = PaintCache::default();
         let none = BTreeSet::new();
         let selected = BTreeSet::from([ElementId(3), ElementId(900)]);
-        let xf = Xf { screen: Pos2::new(300.0, 700.0), origin: DVec2::ZERO, scale: 40.0 };
+        let xf = Xf { screen: Pos2::new(300.0, 700.0), origin: DVec2::ZERO, scale: 40.0, turn: glam::DVec2::X };
         let fresh = |xf: Xf, highlight: &BTreeSet<ElementId>| {
             frame(&ctx, |p| {
                 paint_drawing(p, &d, &xf, &PaintOptions { highlight, px_per_mm: 4.0, mono: None, only: None })
@@ -418,7 +419,12 @@ mod tests {
         let d = Rc::new(d);
         let mut cache = PaintCache::default();
         let none = BTreeSet::new();
-        let at = |x: f64| Xf { screen: Pos2::new(600.0, 450.0), origin: DVec2::new(x, 0.0), scale: 100.0 };
+        let at = |x: f64| Xf {
+            screen: Pos2::new(600.0, 450.0),
+            origin: DVec2::new(x, 0.0),
+            scale: 100.0,
+            turn: glam::DVec2::X,
+        };
         for x in [0.0, 5.0, 1000.0, 1005.0] {
             frame(&ctx, |p| {
                 cache.paint(p, ViewId(1), &d, &d, at(x), &none, 1.0);

@@ -92,6 +92,8 @@ pub struct View2DState {
     /// "Zoom in region" waits for a window; the drag's start once it began.
     pub zoom_region: bool,
     region_start: Option<egui::Pos2>,
+    /// How the view is turned on screen (see [`cc_views::view_turn`]).
+    pub turn: DVec2,
 }
 
 impl Default for View2DState {
@@ -106,13 +108,19 @@ impl Default for View2DState {
             last_wheel: f64::NEG_INFINITY,
             zoom_region: false,
             region_start: None,
+            turn: DVec2::X,
         }
     }
 }
 
 impl View2DState {
     pub fn xf(&self, rect: Rect) -> Xf {
-        Xf { screen: rect.center(), origin: self.center, scale: self.ppm }
+        Xf { screen: rect.center(), origin: self.center, scale: self.ppm, turn: self.turn }
+    }
+
+    /// A drawing point as the turned view shows it (upright on screen).
+    pub fn framed(&self, p: DVec2) -> DVec2 {
+        self.turn.rotate(p)
     }
 
     /// Remember the current pan/zoom before changing it.
@@ -185,12 +193,14 @@ impl View2DState {
         self.fitted = true;
     }
 
+    /// Zoom to the rectangle from `lo` to `hi` as the view shows it (in a
+    /// turned view, turned with it: see [`Self::framed`]).
     pub fn fit(&mut self, (lo, hi): (DVec2, DVec2), rect: Rect) {
         let size = (hi - lo).max(DVec2::splat(1e-3));
         let margin = 0.85;
         self.ppm = (rect.width() as f64 / size.x).min(rect.height() as f64 / size.y) * margin;
         self.ppm = self.ppm.clamp(1e-3, 1e6);
-        self.center = (lo + hi) * 0.5;
+        self.center = DVec2::new(self.turn.x, -self.turn.y).rotate((lo + hi) * 0.5);
         self.fitted = true;
         self.auto_fit = Some((self.center, self.ppm, rect.size()));
     }
@@ -214,7 +224,7 @@ impl View2DState {
                 }
                 self.last_wheel = now;
                 let d = gesture.pan;
-                self.center += DVec2::new(-d.x as f64, d.y as f64) / self.ppm;
+                self.center += self.xf(rect).unturn(DVec2::new(-d.x as f64, d.y as f64)) / self.ppm;
             }
             let factor = gesture.zoom(0.0025);
             if (factor - 1.0).abs() > 1e-6
@@ -236,7 +246,7 @@ impl View2DState {
         }
         if resp.dragged_by(egui::PointerButton::Middle) {
             let d = resp.drag_delta();
-            self.center += DVec2::new(-d.x as f64, d.y as f64) / self.ppm;
+            self.center += self.xf(rect).unturn(DVec2::new(-d.x as f64, d.y as f64)) / self.ppm;
         }
     }
 
@@ -265,7 +275,7 @@ impl View2DState {
             self.region_start = None;
             if window.width() > 4.0 && window.height() > 4.0 {
                 let xf = self.xf(rect);
-                let (p, q) = (xf.to_world(window.min), xf.to_world(window.max));
+                let (p, q) = (self.framed(xf.to_world(window.min)), self.framed(xf.to_world(window.max)));
                 self.remember();
                 self.fit((p.min(q), p.max(q)), rect);
                 // The window fills the view (no fit margin).
@@ -300,6 +310,17 @@ pub fn zoom(state: &mut AppState, view: ViewId, cmd: ZoomCommand, mm_scale: f64)
     }
 }
 
+/// What a view fits to as it shows on screen: the drawing's bounds, or in
+/// a turned view the crop upright (with its annotation crop), as the turned
+/// view has them.
+fn turned_bounds(view: &cc_core::View, bounds: Option<(DVec2, DVec2)>) -> Option<(DVec2, DVec2)> {
+    let rect = view.crop.filter(|_| cc_views::view_turn(view) != DVec2::X);
+    let Some(rect) = rect else { return bounds };
+    let s = &view.crop_settings;
+    let b = s.annotation_rect(rect, view.scale).unwrap_or_else(|| s.frame_bounds(rect));
+    Some((b.min, b.max))
+}
+
 /// Show a graphical 2D view and run the active tool on it.
 pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId) {
     let Some(view) = state.project().view(view_id).cloned() else { return };
@@ -309,8 +330,10 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId) {
     painter.rect_filled(rect, 0.0, PALETTE.paper);
 
     let st = state.view2d.entry(view_id).or_default();
+    // A turned view turns on screen (about the canvas center, which stays).
+    st.turn = cc_views::view_turn(&view);
     if st.needs_fit(rect) {
-        match drawing.fit_bounds() {
+        match turned_bounds(&view, drawing.fit_bounds()) {
             Some(b) if b.1.distance(b.0) > 0.5 => st.fit(b, rect),
             _ => st.start_empty(view.scale, view.is_drafting()),
         }

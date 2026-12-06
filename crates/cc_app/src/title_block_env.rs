@@ -296,7 +296,7 @@ pub fn central(ui: &mut Ui, state: &mut AppState) {
         center -= DVec2::new(f64::from(d.x), -f64::from(d.y)) / scale;
         let factor = gesture.zoom(0.002);
         if (factor - 1.0).abs() > 1e-6 {
-            let xf = Xf { screen: rect.center(), origin: center, scale };
+            let xf = Xf { screen: rect.center(), origin: center, scale, turn: glam::DVec2::X };
             let before = xf.to_world(hover);
             scale = (scale * factor).clamp(50.0, 1.0e6);
             center += before - Xf { scale, ..xf }.to_world(hover);
@@ -312,8 +312,8 @@ pub fn central(ui: &mut Ui, state: &mut AppState) {
     {
         e.camera = Some((center, scale));
     }
-    let xf = Xf { screen: rect.center(), origin: center, scale };
-    let mm = Xf { screen: rect.center(), origin: center * MM, scale: scale / MM };
+    let xf = Xf { screen: rect.center(), origin: center, scale, turn: glam::DVec2::X };
+    let mm = Xf { screen: rect.center(), origin: center * MM, scale: scale / MM, turn: glam::DVec2::X };
 
     // The paper.
     let paper_rect = Rect::from_two_pos(mm.to_screen(DVec2::ZERO), mm.to_screen(paper_mm));
