@@ -546,7 +546,7 @@ fn canvas(ui: &mut Ui, state: &mut AppState, kind: ComponentViewKind) {
         cam = fit(&view, rect);
     }
     env.cameras.insert(key, cam);
-    let xf = Xf { screen: rect.center(), origin: cam.center, scale: cam.scale };
+    let xf = Xf { screen: rect.center(), origin: cam.center, scale: cam.scale, turn: glam::DVec2::X };
     // Text stays readable when zoomed out.
     let px_per_mm = (cam.scale * f64::from(env.scale) / 1000.0).max(4.5);
     let none = Default::default();
@@ -792,7 +792,7 @@ fn canvas(ui: &mut Ui, state: &mut AppState, kind: ComponentViewKind) {
 }
 
 fn to_world(cam: Camera, rect: egui::Rect, p: Pos2) -> DVec2 {
-    Xf { screen: rect.center(), origin: cam.center, scale: cam.scale }.to_world(p)
+    Xf { screen: rect.center(), origin: cam.center, scale: cam.scale, turn: glam::DVec2::X }.to_world(p)
 }
 
 /// The camera that shows the whole view.

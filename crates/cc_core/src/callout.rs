@@ -135,8 +135,11 @@ pub struct CropSettings {
     /// `None` draws all of it. (A section's far clip is its `depth`.)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub far_clip: Option<f64>,
-    /// The crop rectangle turned about its center, degrees counter-clockwise
-    /// (the model stays put; the drawing is clipped to the turned rectangle).
+    /// The view turned, degrees: the crop rectangle is turned this far
+    /// counter-clockwise about its center on the model, and the view is
+    /// drawn turned the other way (on screen, on sheets and in exports), so
+    /// the crop stays upright and the model shows turned. Breaks and the
+    /// annotation crop are measured in the turned view (see [`Self::frame`]).
     #[serde(skip_serializing_if = "is_zero")]
     pub rotation: f64,
     /// Edit Crop: a polygon in the view's coordinates the view is clipped to
@@ -177,7 +180,8 @@ pub enum BreakAxis {
     Horizontal,
 }
 
-/// A view break: the strip from `start` to `end` (view coordinates across
+/// A view break: the strip from `start` to `end` (coordinates of the turned
+/// view, see [`CropSettings::frame`], across
 /// `axis`) is left out on sheets and what lies beyond `end` moves back to
 /// leave [`BREAK_GAP_MM`] on paper.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -323,20 +327,63 @@ impl CropSettings {
         self.region(crop).unwrap_or_else(|| crop.corners().to_vec())
     }
 
-    /// The rectangle around the outline.
+    /// A model point as the turned view has it: turned by -`rotation`
+    /// about the origin (the point itself when the view is not turned).
+    pub fn frame(&self, p: DVec2) -> DVec2 {
+        self.turn().rotate(p)
+    }
+
+    /// A point of the turned view back on the model (see [`Self::frame`]).
+    pub fn unframe(&self, p: DVec2) -> DVec2 {
+        let t = self.turn();
+        DVec2::new(t.x, -t.y).rotate(p)
+    }
+
+    /// The turn from the model to the view, as a unit vector (cos, sin).
+    pub fn turn(&self) -> DVec2 {
+        if self.rotation.is_finite() && self.rotation != 0.0 {
+            DVec2::from_angle(-self.rotation.to_radians())
+        } else {
+            DVec2::X
+        }
+    }
+
+    /// Whether the view is turned.
+    pub fn is_turned(&self) -> bool {
+        self.turn() != DVec2::X
+    }
+
+    /// The rectangle around what the view shows, in the turned view: the
+    /// crop rectangle itself, upright (the shape's bounds with Edit Crop).
+    pub fn frame_bounds(&self, crop: CropBox) -> CropBox {
+        if let Some(s) = self.shape.as_ref().filter(|s| is_simple_polygon(s)) {
+            let f: Vec<DVec2> = s.iter().map(|p| self.frame(*p)).collect();
+            let (lo, hi) = f.iter().fold((f[0], f[0]), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+            return CropBox { min: lo, max: hi };
+        }
+        let (c, h) = (self.frame(crop.center()), crop.size() * 0.5);
+        CropBox { min: c - h, max: c + h }
+    }
+
+    /// The rectangle around the outline, on the model.
     pub fn bounds(&self, crop: CropBox) -> CropBox {
         let o = self.outline(crop);
         let (lo, hi) = o.iter().fold((o[0], o[0]), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
         CropBox { min: lo, max: hi }
     }
 
-    /// The annotation crop around `crop` in a view at 1:`scale` (meters on
-    /// the view), when the annotation crop is on.
+    /// The annotation crop on the model: [`Self::annotation_rect`]'s corners.
+    pub fn annotation_region(&self, crop: CropBox, scale: u32) -> Option<Vec<DVec2>> {
+        self.annotation_rect(crop, scale).map(|a| a.corners().map(|p| self.unframe(p)).to_vec())
+    }
+
+    /// The annotation crop around `crop` in a view at 1:`scale` (meters, in
+    /// the turned view), when the annotation crop is on.
     pub fn annotation_rect(&self, crop: CropBox, scale: u32) -> Option<CropBox> {
         if !self.annotation {
             return None;
         }
-        let crop = self.bounds(crop);
+        let crop = self.frame_bounds(crop);
         let k = f64::from(scale.max(1)) / 1000.0;
         let o = self.offsets;
         let grow = |v: f64| if v.is_finite() { v.clamp(0.0, MAX_ANNOTATION_OFFSET) * k } else { 0.0 };
@@ -555,6 +602,13 @@ mod tests {
         s.rotation = 90.0;
         let b = s.bounds(rect);
         assert!((b.size() - DVec2::new(2.0, 4.0)).abs().max_element() < 1e-9, "{b:?}");
+        // In the turned view the crop is upright again, the model turned the other way.
+        let f = s.frame_bounds(rect);
+        assert!((f.size() - rect.size()).abs().max_element() < 1e-9, "{f:?}");
+        assert!(s.frame(DVec2::X).distance(DVec2::new(0.0, -1.0)) < 1e-12);
+        assert!(s.unframe(s.frame(DVec2::new(3.0, 1.0))).distance(DVec2::new(3.0, 1.0)) < 1e-12);
+        let outline: Vec<DVec2> = s.outline(rect).iter().map(|p| s.frame(*p)).collect();
+        assert!(outline.iter().all(|p| (p.x - f.min.x).abs() < 1e-9 || (p.x - f.max.x).abs() < 1e-9));
         // A bow tie is no shape; a triangle is.
         s.shape = Some(vec![DVec2::ZERO, DVec2::new(1.0, 1.0), DVec2::new(1.0, 0.0), DVec2::new(0.0, 1.0)]);
         assert!(!s.is_valid());

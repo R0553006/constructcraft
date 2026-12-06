@@ -985,7 +985,9 @@ pub(crate) fn snap_on_level(
 ) -> Snap {
     let on = state.prefs.snaps.effective();
     let model = model_snaps_cached(state, level);
-    let s = snap_with(&model, raw, anchor, extra, &state.interaction.tracked, scale, ortho, cad, &on);
+    // A turned view guides along the screen (see `cc_views::view_turn`).
+    let turn = state.active_view.and_then(|v| state.project().view(v)).map_or(DVec2::X, cc_views::view_turn);
+    let s = snap_with(&model, raw, anchor, extra, &state.interaction.tracked, scale, ortho, turn, cad, &on);
     if matches!(s.kind, SnapKind::Endpoint | SnapKind::Midpoint | SnapKind::Center) {
         let tracked = &mut state.interaction.tracked;
         tracked.retain(|p| p.distance(s.point) > 1e-9);
@@ -1135,7 +1137,7 @@ fn snap(
 ) -> Snap {
     let cad = cc_core::cad::CadSnap::default();
     let on = crate::snaps::SnapSettings::default();
-    snap_with(&model_snaps(project, geom, level), raw, anchor, extra, tracked, scale, ortho, &cad, &on)
+    snap_with(&model_snaps(project, geom, level), raw, anchor, extra, tracked, scale, ortho, DVec2::X, &cad, &on)
 }
 
 /// The model's snap candidates on a level: element ends, midpoints, lines and arcs, outlines,
@@ -1302,10 +1304,13 @@ fn snap_with(
     tracked: &[DVec2],
     scale: f64,
     ortho: bool,
+    turn: DVec2,
     cad: &cc_core::cad::CadSnap,
     on: &crate::snaps::SnapSettings,
 ) -> Snap {
     let r = SNAP_PX / scale;
+    // The screen's axes on the model: `turn` takes the model to the screen.
+    let unturn = |v: DVec2| DVec2::new(turn.x, -turn.y).rotate(v);
     // In the order they always had: the extra points (the tool's own, always
     // on), the drawings', then the model's.
     let found = cad.ends.iter().chain(&model.ends).filter(|_| on.endpoint);
@@ -1354,12 +1359,13 @@ fn snap_with(
     origins.dedup_by(|a, b| a.distance(*b) < 1e-9);
     let mut guides: Vec<(DVec2, DVec2)> = Vec::new();
     for o in &origins {
-        guides.push((*o, DVec2::X));
-        guides.push((*o, DVec2::Y));
+        guides.push((*o, unturn(DVec2::X)));
+        guides.push((*o, unturn(DVec2::Y)));
         for (a, b) in &lines {
             if a.distance(*o) < 1e-9 || b.distance(*o) < 1e-9 {
                 let d = (*b - *a).normalize_or_zero();
-                if d.x.abs() > 1e-6 && d.y.abs() > 1e-6 {
+                let s = turn.rotate(d);
+                if s.x.abs() > 1e-6 && s.y.abs() > 1e-6 {
                     guides.push((*o, d));
                 }
             }
@@ -1393,13 +1399,19 @@ fn snap_with(
     if let Some(a) = anchor {
         let v = raw - a;
         let mut dir = v.normalize_or_zero();
+        // Square to the screen, and angles measured on it.
+        let s = turn.rotate(v);
         if ortho {
-            dir = if v.x.abs() >= v.y.abs() { DVec2::new(v.x.signum(), 0.0) } else { DVec2::new(0.0, v.y.signum()) };
+            dir = unturn(if s.x.abs() >= s.y.abs() {
+                DVec2::new(s.x.signum(), 0.0)
+            } else {
+                DVec2::new(0.0, s.y.signum())
+            });
         } else {
-            let ang = v.y.atan2(v.x).to_degrees();
+            let ang = s.y.atan2(s.x).to_degrees();
             let snapped = (ang / 15.0).round() * 15.0;
             if (ang - snapped).abs() < 3.0 {
-                dir = DVec2::from_angle(snapped.to_radians());
+                dir = unturn(DVec2::from_angle(snapped.to_radians()));
             }
         }
         let len = (v.dot(dir) / step).round() * step;
@@ -1436,7 +1448,7 @@ fn snap_with(
         let q = g.0 + g.1 * t;
         return Snap { point: q, kind: SnapKind::Alignment, guides: [Some((g.0, q)), None] };
     }
-    Snap::at((raw / step).round() * step, SnapKind::Free)
+    Snap::at(unturn((turn.rotate(raw) / step).round() * step), SnapKind::Free)
 }
 
 fn on_lines(lines: &[(DVec2, DVec2)], raw: DVec2, r: f64) -> Option<DVec2> {
@@ -4615,7 +4627,10 @@ fn annotation_handles(
         Some(Drag::Mark { mark, start }) => {
             if let Some(raw) = raw {
                 let c = mark.center + (raw - start);
-                let rect = egui::Rect::from_two_pos(xf.to_screen(c - mark.half), xf.to_screen(c + mark.half));
+                let rect = egui::Rect::from_center_size(
+                    xf.to_screen(c),
+                    (mark.half * 2.0 * xf.scale).as_vec2().to_array().into(),
+                );
                 painter.rect_stroke(rect, 2.0, Stroke::new(1.5, PREVIEW), egui::StrokeKind::Middle);
             }
             if stopped {
@@ -5137,7 +5152,13 @@ fn select(
             Some(Drag::Box { start }) => {
                 let end = resp.interact_pointer_pos().or(resp.hover_pos()).unwrap_or(start);
                 let (a, b) = (xf.to_world(start), xf.to_world(end));
-                let ids = drawing.elements_in(a.min(b), a.max(b), end.x >= start.x);
+                // A turned view picks in its drawing turned as it shows.
+                let ids = if xf.upright() {
+                    drawing.elements_in(a.min(b), a.max(b), end.x >= start.x)
+                } else {
+                    let (a, b) = (xf.turn.rotate(a), xf.turn.rotate(b));
+                    cc_views::turned(drawing, xf.turn).elements_in(a.min(b), a.max(b), end.x >= start.x)
+                };
                 if !ctrl {
                     state.selection.clear();
                 }
@@ -5573,6 +5594,27 @@ mod tests {
     }
 
     #[test]
+    fn a_turned_view_guides_and_squares_along_the_screen() {
+        let (p, level) = empty();
+        let model = model_snaps(&p, &ModelGeometry::default(), Some(level));
+        let (cad, on) = (cc_core::cad::CadSnap::default(), crate::snaps::SnapSettings::default());
+        // The view turned 30°: the screen's x axis runs at 30° on the model.
+        let turn = DVec2::from_angle(-30f64.to_radians());
+        let across = DVec2::from_angle(30f64.to_radians());
+        let snap = |raw: DVec2, anchor: Option<DVec2>, tracked: &[DVec2], ortho: bool| {
+            snap_with(&model, raw, anchor, &[], tracked, SCALE, ortho, turn, &cad, &on)
+        };
+        // Ortho from the origin squares to the screen, not to the model.
+        let s = snap(across * 4.0 + across.perp() * 0.4, Some(DVec2::ZERO), &[], true);
+        assert!(s.point.perp_dot(across).abs() < 1e-9, "{}", s.point);
+        // A point's guides run along the screen: two of them cross square to it.
+        let (a, b) = (DVec2::ZERO, across * 5.0 + across.perp() * 3.0);
+        let s = snap(across * 5.0 + DVec2::splat(0.02), None, &[a, b], false);
+        assert_eq!(s.kind, SnapKind::Intersection);
+        assert!(s.point.distance(across * 5.0) < 1e-9, "{}", s.point);
+    }
+
+    #[test]
     fn the_drawing_direction_meets_a_guide() {
         let (p, level) = empty();
         // Drawing from (0, 0) at 30°: the line meets the vertical guide of (4, 9) at x = 4.
@@ -5853,7 +5895,7 @@ mod tests {
         };
         let cad = cc_core::cad::CadSnap::default();
         let kind = |on: &SnapSettings, p: DVec2, extra: &[DVec2]| {
-            snap_with(&model, p + DVec2::new(0.003, 0.004), None, extra, &[], SCALE, false, &cad, on).kind
+            snap_with(&model, p + DVec2::new(0.003, 0.004), None, extra, &[], SCALE, false, DVec2::X, &cad, on).kind
         };
         let all = SnapSettings::default();
         let without = |o: SnapOption| {
@@ -5875,8 +5917,19 @@ mod tests {
         }
         // Guides from an acquired point.
         let guided = |on: &SnapSettings| {
-            snap_with(&model, DVec2::new(20.0, 30.004), None, &[], &[DVec2::new(15.0, 30.0)], SCALE, false, &cad, on)
-                .kind
+            snap_with(
+                &model,
+                DVec2::new(20.0, 30.004),
+                None,
+                &[],
+                &[DVec2::new(15.0, 30.0)],
+                SCALE,
+                false,
+                DVec2::X,
+                &cad,
+                on,
+            )
+            .kind
         };
         assert_eq!(guided(&all), SnapKind::Alignment);
         assert_eq!(guided(&without(SnapOption::Alignment)), SnapKind::Free);

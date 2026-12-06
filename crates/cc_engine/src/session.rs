@@ -336,7 +336,8 @@ impl Session {
     }
 
     /// Drawing of a view as printed: without temporary hiding or isolation,
-    /// and without its underlay unless the view prints it.
+    /// and without its underlay unless the view prints it; a turned view
+    /// turned (see [`cc_views::view_turn`]).
     pub fn printed_drawing(&mut self, view: ViewId) -> Option<Rc<Drawing2D>> {
         let d = if self.temporary.contains_key(&view) {
             self.sync_units();
@@ -346,8 +347,11 @@ impl Session {
         } else {
             self.drawing(view)?
         };
-        let printed = self.doc.project.view(view).and_then(|v| v.kind.underlay()).is_some_and(|u| u.printed);
-        Some(if d.underlay > 0 && !printed { Rc::new(d.without_underlay()) } else { d })
+        let v = self.doc.project.view(view)?;
+        let printed = v.kind.underlay().is_some_and(|u| u.printed);
+        let d = if d.underlay > 0 && !printed { Rc::new(d.without_underlay()) } else { d };
+        let turn = cc_views::view_turn(v);
+        Some(if turn == glam::DVec2::X { d } else { Rc::new(cc_views::turned(&d, turn)) })
     }
 
     /// What is temporarily hidden or isolated in `view`.

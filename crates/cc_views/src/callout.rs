@@ -134,10 +134,25 @@ impl Clip {
         Clip::Poly { pts, parts, bounds: CropBox { min: lo, max: hi } }
     }
 
+    /// The annotation crop of a view with `settings` and crop `rect` at
+    /// 1:`scale`, when it has one (turned with the view).
+    pub(crate) fn annotation(settings: &cc_core::CropSettings, rect: CropBox, scale: u32) -> Option<Clip> {
+        let a = settings.annotation_rect(rect, scale)?;
+        Some(if settings.is_turned() { Clip::new(a, settings.annotation_region(rect, scale)) } else { Clip::Rect(a) })
+    }
+
     pub(crate) fn contains(&self, p: DVec2) -> bool {
         match self {
             Clip::Rect(r) => r.contains(p),
             Clip::Poly { pts, .. } => cc_geom::polygon::contains(pts, p),
+        }
+    }
+
+    /// Whether `p` lies in it, its sides included.
+    fn holds(&self, p: DVec2) -> bool {
+        match self {
+            Clip::Rect(r) => within(*r, p),
+            Clip::Poly { .. } => self.contains(p),
         }
     }
 
@@ -203,27 +218,35 @@ fn is_convex(pts: &[DVec2]) -> bool {
     (0..n).all(|i| (pts[(i + 1) % n] - pts[i]).perp_dot(pts[(i + 2) % n] - pts[(i + 1) % n]) >= -1e-12)
 }
 
-/// Crop the drawing of `view` to `clip`: lines and fills of the model (and
-/// of anything not owned by the view) are clipped to it, texts and pictures
-/// outside it dropped; what the view owns (detail lines, regions, notes,
-/// dimensions…) is kept whole.
+/// Crop the drawing of `view` to `clip`: lines and fills of the model, and
+/// the detail items the view owns (detail lines, filled and masking
+/// regions, detail components, imported CAD), are clipped to it, texts and
+/// pictures outside it dropped; the annotations the view owns (notes,
+/// dimensions, level marks, bar tags) are kept whole.
 ///
-/// With an annotation crop `annotation` (a rectangle around the crop), the
+/// With an annotation crop `annotation` (a rectangle around the crop, turned
+/// with the view), the
 /// annotations are measured against it instead: texts and annotation lines
-/// (marks, leaders, level lines) are clipped to it, what the view owns is
-/// kept whole when it lies within it and dropped whole otherwise, and tags,
-/// marks, bubbles and level heads are kept within it. The model is still
-/// clipped at the crop.
-pub(crate) fn crop(d: &mut Drawing2D, project: &Project, view: ViewId, clip: &Clip, annotation: Option<CropBox>) {
-    let owned: BTreeSet<ElementId> =
-        project.elements.values().filter(|e| e.owner_view() == Some(view)).map(|e| e.id).collect();
+/// (marks, leaders, level lines) are clipped to it, the annotations the
+/// view owns are kept whole when they lie within it and dropped whole
+/// otherwise, and tags, marks, bubbles and level heads are kept within it.
+/// The model and the detail items are still clipped at the crop.
+pub(crate) fn crop(d: &mut Drawing2D, project: &Project, view: ViewId, clip: &Clip, annotation: Option<&Clip>) {
+    let (mut owned, mut detail) = (BTreeSet::new(), BTreeSet::new());
+    for e in project.elements.values().filter(|e| e.owner_view() == Some(view)) {
+        if is_detail_item(e) {
+            detail.insert(e.id);
+        } else {
+            owned.insert(e.id);
+        }
+    }
     // With an annotation crop: the owned elements that reach outside it.
     let outside: BTreeSet<ElementId> = match annotation {
         Some(a) => d
             .prims
             .iter()
             .filter_map(|p| p.element().filter(|e| owned.contains(e)).map(|e| (e, p)))
-            .filter(|(_, p)| !prim_points(p).iter().all(|q| within(a, *q)))
+            .filter(|(_, p)| !prim_points(p).iter().all(|q| a.holds(*q)))
             .map(|(e, _)| e)
             .collect(),
         None => BTreeSet::new(),
@@ -232,7 +255,9 @@ pub(crate) fn crop(d: &mut Drawing2D, project: &Project, view: ViewId, clip: &Cl
     let mut out = Vec::with_capacity(d.prims.len());
     for (i, prim) in std::mem::take(&mut d.prims).into_iter().enumerate() {
         let own = prim.element().filter(|e| owned.contains(e));
+        let is_detail = prim.element().is_some_and(|e| detail.contains(&e));
         let kept = match (own, annotation) {
+            _ if is_detail => clip.clip(prim, &mut out),
             (Some(e), Some(_)) => {
                 if outside.contains(&e) {
                     0
@@ -245,7 +270,7 @@ pub(crate) fn crop(d: &mut Drawing2D, project: &Project, view: ViewId, clip: &Cl
                 out.push(prim);
                 1
             }
-            (None, Some(a)) if is_annotation(&prim) => Clip::Rect(a).clip(prim, &mut out),
+            (None, Some(a)) if is_annotation(&prim) => a.clip(prim, &mut out),
             (None, _) => clip.clip(prim, &mut out),
         };
         if i < d.underlay {
@@ -255,7 +280,7 @@ pub(crate) fn crop(d: &mut Drawing2D, project: &Project, view: ViewId, clip: &Cl
     d.prims = out;
     d.underlay = under;
     let keep = |p: DVec2| annotation.map_or_else(|| clip.contains(p), |a| a.contains(p));
-    let span = annotation.unwrap_or_else(|| clip.bounds());
+    let span = annotation.map_or_else(|| clip.bounds(), Clip::bounds);
     d.tags.retain(|t| keep(t.center));
     d.fitting_tags.retain(|t| keep(t.tag.center));
     d.marks.retain(|m| keep(m.center));
@@ -273,10 +298,10 @@ const BOUNDARY_PEN_MM: f64 = 0.25;
 
 /// The crop's boundary as lines of the drawing (for sheets and exports that
 /// ask for it): the crop solid, the annotation crop dashed outside it.
-pub(crate) fn boundary(d: &mut Drawing2D, outline: &[DVec2], annotation: Option<CropBox>) {
+pub(crate) fn boundary(d: &mut Drawing2D, outline: &[DVec2], annotation: Option<&Clip>) {
     let solid = Pen { weight: Some(BOUNDARY_PEN_MM), ..Default::default() };
     let dashed = Pen { pattern: Some(cc_core::LinePattern::Dash), ..solid };
-    let rect = annotation.map(|a| a.corners().to_vec());
+    let rect = annotation.map(Clip::outline);
     for (c, pen) in [(Some(outline.to_vec()), solid), (rect, dashed)] {
         let Some(c) = c else { continue };
         for i in 0..c.len() {
@@ -289,6 +314,16 @@ pub(crate) fn boundary(d: &mut Drawing2D, outline: &[DVec2], annotation: Option<
             });
         }
     }
+}
+
+/// A detail item: drawn in the view like the model is, so the crop clips it
+/// (as opposed to the view's annotations).
+fn is_detail_item(e: &cc_core::Element) -> bool {
+    use cc_core::ElementKind as K;
+    matches!(
+        e.kind,
+        K::DetailLine(_) | K::FilledRegion(_) | K::MaskingRegion(_) | K::DetailComponent(_) | K::CadImport(_)
+    )
 }
 
 /// Whether a primitive not owned by the view is an annotation the
@@ -445,7 +480,7 @@ mod tests {
         let p = Project::empty();
         let mut d = edge_drawing();
         let annotation = CropBox::new(DVec2::splat(-0.5), DVec2::splat(1.5));
-        crop(&mut d, &p, ViewId(1), &Clip::Rect(unit()), Some(annotation));
+        crop(&mut d, &p, ViewId(1), &Clip::Rect(unit()), Some(&Clip::Rect(annotation)));
         // The model still stops at the crop...
         assert!((line_extent(&d, LineStyle::Cut) - 1.0).abs() < 1e-12);
         // ...while the annotations near its edge stay.
@@ -454,7 +489,7 @@ mod tests {
         // Beyond the annotation crop they go too.
         let mut far = edge_drawing();
         let tight = CropBox::new(DVec2::splat(-0.1), DVec2::splat(1.05));
-        crop(&mut far, &p, ViewId(1), &Clip::Rect(unit()), Some(tight));
+        crop(&mut far, &p, ViewId(1), &Clip::Rect(unit()), Some(&Clip::Rect(tight)));
         assert!((line_extent(&far, LineStyle::Annotation) - 1.05).abs() < 1e-12);
         assert!(!far.prims.iter().any(|p| matches!(p, Prim::Text { .. })));
     }
@@ -464,7 +499,7 @@ mod tests {
         let mut d = Drawing2D::default();
         boundary(&mut d, &unit().corners(), None);
         assert_eq!(d.prims.len(), 4);
-        boundary(&mut d, &unit().corners(), Some(CropBox::new(DVec2::splat(-1.0), DVec2::splat(2.0))));
+        boundary(&mut d, &unit().corners(), Some(&Clip::Rect(CropBox::new(DVec2::splat(-1.0), DVec2::splat(2.0)))));
         let dashed = d
             .prims
             .iter()

@@ -82,7 +82,8 @@ pub struct Sheet {
     pub viewports: Vec<PlacedViewport>,
 }
 
-/// Compose `sheet`; `drawing_of` returns the drawing of a placed view.
+/// Compose `sheet`; `drawing_of` returns the drawing of a placed view as
+/// printed, a turned view turned (see [`crate::turned`]).
 pub fn compose(
     project: &Project,
     sheet: &View,
@@ -147,12 +148,14 @@ pub fn compose(
                     });
                 }
             };
-            ring(&settings.outline(rect), solid);
+            // In the turned view, as the drawing is.
+            let framed: Vec<DVec2> = settings.outline(rect).iter().map(|p| settings.frame(*p)).collect();
+            ring(&framed, solid);
             if let Some(a) = settings.annotation_rect(rect, view.scale) {
                 ring(&a.corners(), dashed);
             }
             // Each part of a broken view is closed at its strip's sides.
-            for (a, b) in crate::breaks::strip_sides(breaks, settings.bounds(rect)) {
+            for (a, b) in crate::breaks::strip_sides(breaks, settings.frame_bounds(rect)) {
                 outline.prims.push(Prim::Line { a, b, style: LineStyle::Annotation, element: None, pen: Some(solid) });
             }
             let outline = if breaks.is_empty() { outline } else { crate::breaks::apply(&outline, breaks, view.scale) };

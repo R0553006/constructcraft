@@ -380,13 +380,16 @@ pub struct ViewSet {
     /// (Annotation Crop: annotations are kept within a second boundary
     /// `offsets` outside the crop, and dropped whole beyond it, instead of
     /// being cut at the crop), `offsets` (`left`, `bottom`, `right`, `top`,
-    /// paper millimeters, 0 to 200; default 10), `printed`, `rotation` (the
-    /// crop turned about its center, degrees, -180 to 180), `shape` (Edit
+    /// paper millimeters, 0 to 200; default 10), `printed`, `rotation` (turns
+    /// the view: the crop turns this far counter-clockwise about its center
+    /// on the model and the view is drawn turned back, so the crop stays
+    /// upright and the model shows turned; degrees, -180 to 180; its breaks
+    /// stay where they were on the crop), `shape` (Edit
     /// Crop: a simple polygon `[[x, y], …]` of 3 to 256 points the view is
     /// clipped to instead, its bounds becoming the crop; `null` goes back to
     /// the rectangle; moving the crop moves it, resizing it drops it),
     /// `breaks` (view breaks, at most 8: `{"axis": "vertical" | "horizontal",
-    /// "start", "end"}` in view meters, strips left out where the view is
+    /// "start", "end"}` in meters of the turned view, strips left out where the view is
     /// placed on sheets, the parts on either side drawn 6 mm apart) and
     /// `far_clip` (elevations: nothing farther than this from the marker in
     /// plan, meters, 0.1 to 10000; `null` draws all). None of it moves
@@ -465,18 +468,27 @@ pub(crate) fn apply_render(current: Option<&RenderSettings>, patch: &Value) -> R
     Ok(settings)
 }
 
-/// The crop settings `patch` makes of `current`: a merge patch over their
-/// serde form, refused when it names an unknown field or leaves an offset out of range.
-pub(crate) fn apply_crop_settings(current: &CropSettings, patch: &Value) -> Result<CropSettings> {
-    let mut value = serde_json::to_value(current).map_err(|e| EngineError::invalid(e.to_string()))?;
-    // Fields left out of the stored form while at their default.
+/// Crop settings as `view_set` takes them, every field written out (those
+/// the saved form leaves out at their default too), so that as a patch
+/// they also set a rotation back to 0 or take away a shape, far clip or
+/// the last break.
+pub fn crop_settings_arg(settings: &CropSettings) -> Value {
+    let mut value = serde_json::to_value(settings).unwrap_or_default();
     if let Value::Object(map) = &mut value {
         for (key, empty) in [("far_clip", Value::Null), ("rotation", 0.0.into()), ("shape", Value::Null)] {
             map.entry(key).or_insert(empty);
         }
         map.entry("breaks").or_insert_with(|| Value::Array(Vec::new()));
     }
+    value
+}
+
+/// The crop settings `patch` makes of `current`: a merge patch over their
+/// serde form, refused when it names an unknown field or leaves an offset out of range.
+pub(crate) fn apply_crop_settings(current: &CropSettings, patch: &Value) -> Result<CropSettings> {
+    let value = crop_settings_arg(current);
     known_fields(&value, patch, "crop_settings")?;
+    let mut value = value;
     merge(&mut value, patch);
     let settings: CropSettings =
         serde_json::from_value(value).map_err(|e| EngineError::invalid(format!("crop_settings: {e}")))?;
@@ -682,7 +694,18 @@ impl Command for ViewSet {
                 None => {}
             }
             if let Some(settings) = crop_settings {
-                v.crop_settings = settings;
+                // Turning the view keeps its breaks where they were on the
+                // crop (they are measured in the turned view).
+                let breaks_set = self.crop_settings.as_ref().is_some_and(|p| p.get("breaks").is_some());
+                let old = std::mem::replace(&mut v.crop_settings, settings);
+                if let Some(rect) = v.crop.filter(|_| !breaks_set && old.rotation != v.crop_settings.rotation) {
+                    let d = v.crop_settings.frame_bounds(rect).center() - old.frame_bounds(rect).center();
+                    for b in &mut v.crop_settings.breaks {
+                        let shift = b.along(d);
+                        b.start += shift;
+                        b.end += shift;
+                    }
+                }
             }
             // An edited crop shape: moved with its rectangle; a rectangle
             // resized or removed goes back to a rectangle; and the crop is

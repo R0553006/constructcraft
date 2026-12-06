@@ -639,7 +639,12 @@ fn detail_line_tool_draws_polygons_and_splines() {
     let mut harness = themed_harness(state, egui::vec2(600.0, 400.0), egui::Theme::Light, |ui, state| {
         crate::app::shortcuts(ui.ctx(), state);
         let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::click());
-        let xf = crate::paint::Xf { screen: resp.rect.center(), origin: glam::DVec2::ZERO, scale: 20.0 };
+        let xf = crate::paint::Xf {
+            screen: resp.rect.center(),
+            origin: glam::DVec2::ZERO,
+            scale: 20.0,
+            turn: glam::DVec2::X,
+        };
         let Some(view) = state.active_view.and_then(|v| state.project().view(v).cloned()) else { return };
         crate::detail_ui::tool(ui, &resp, &painter, state, &view, &xf);
     });
@@ -2725,7 +2730,12 @@ fn sketches_take_typed_lengths() {
     let mut harness = themed_harness(state, egui::vec2(600.0, 400.0), egui::Theme::Light, |ui, state| {
         crate::app::shortcuts(ui.ctx(), state);
         let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::click());
-        let xf = crate::paint::Xf { screen: resp.rect.center(), origin: glam::DVec2::ZERO, scale: 20.0 };
+        let xf = crate::paint::Xf {
+            screen: resp.rect.center(),
+            origin: glam::DVec2::ZERO,
+            scale: 20.0,
+            turn: glam::DVec2::X,
+        };
         let raw = resp.hover_pos().map(|p| xf.to_world(p));
         let snapped = raw.map(|r| crate::tools::Snap::plain(r, false));
         let Some(mut s) = state.sketch.take() else { return };
@@ -3813,7 +3823,7 @@ fn pick_harness_at(state: AppState, origin: glam::DVec2) -> Harness<'static, App
         state.hint.begin_frame();
         crate::app::shortcuts(ui.ctx(), state);
         let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::click_and_drag());
-        let xf = crate::paint::Xf { screen: resp.rect.center(), origin, scale: PICK_SCALE };
+        let xf = crate::paint::Xf { screen: resp.rect.center(), origin, scale: PICK_SCALE, turn: glam::DVec2::X };
         if let Some(view) = state.active_view.and_then(|v| state.project().view(v).cloned())
             && let Some(drawing) = state.drawing(view.id)
         {
@@ -3832,7 +3842,7 @@ fn click_plan(harness: &mut Harness<'static, AppState>, p: [f64; 2]) {
 /// A click at the drawing point `p` of a pick harness centered on `origin`.
 fn click_at(harness: &mut Harness<'static, AppState>, origin: glam::DVec2, p: [f64; 2]) {
     let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, PICK_SIZE);
-    let xf = crate::paint::Xf { screen: rect.center(), origin, scale: PICK_SCALE };
+    let xf = crate::paint::Xf { screen: rect.center(), origin, scale: PICK_SCALE, turn: glam::DVec2::X };
     let pos = xf.to_screen(glam::DVec2::from(p));
     harness.input_mut().events.push(egui::Event::PointerMoved(pos));
     harness.run();
@@ -3936,7 +3946,7 @@ fn pipe_tags_and_fitting_labels_are_dragged_in_a_plumbing_plan() {
     let mut harness = pick_harness(state);
     harness.run();
     let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, PICK_SIZE);
-    let xf = crate::paint::Xf { screen: rect.center(), origin: PICK_ORIGIN, scale: PICK_SCALE };
+    let xf = crate::paint::Xf { screen: rect.center(), origin: PICK_ORIGIN, scale: PICK_SCALE, turn: glam::DVec2::X };
     let drag = |h: &mut Harness<'static, AppState>, from: egui::Pos2, by: egui::Vec2| {
         let button = egui::PointerButton::Primary;
         h.input_mut().events.push(egui::Event::PointerMoved(from));
@@ -4769,7 +4779,12 @@ fn section_marks_are_picked_flipped_and_moved() {
     let mut harness = themed_harness(state, egui::vec2(600.0, 400.0), egui::Theme::Light, |ui, state| {
         crate::app::shortcuts(ui.ctx(), state);
         let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::click_and_drag());
-        let xf = crate::paint::Xf { screen: resp.rect.center(), origin: glam::DVec2::ZERO, scale: 20.0 };
+        let xf = crate::paint::Xf {
+            screen: resp.rect.center(),
+            origin: glam::DVec2::ZERO,
+            scale: 20.0,
+            turn: glam::DVec2::X,
+        };
         if let Some(drawing) = state.active_view.and_then(|plan| state.drawing(plan)) {
             crate::section_mark::select(ui, &resp, &painter, state, &xf, &drawing);
         }
@@ -4926,7 +4941,12 @@ fn callouts_are_drawn_resized_and_opened() {
     state.set_tool(crate::tools::Tool::Callout);
     let mut harness = themed_harness(state, egui::vec2(600.0, 400.0), egui::Theme::Light, |ui, state| {
         let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::click_and_drag());
-        let xf = crate::paint::Xf { screen: resp.rect.center(), origin: glam::DVec2::ZERO, scale: 20.0 };
+        let xf = crate::paint::Xf {
+            screen: resp.rect.center(),
+            origin: glam::DVec2::ZERO,
+            scale: 20.0,
+            turn: glam::DVec2::X,
+        };
         let Some(view) = state.active_view.and_then(|v| state.project().view(v).cloned()) else { return };
         if state.tool == crate::tools::Tool::Callout {
             crate::callout_ui::tool(ui, &resp, &painter, state, &view, &xf);
@@ -4995,7 +5015,12 @@ fn double_clicking_section_and_elevation_marks_opens_their_views() {
     let mark = *drawing.marks.first().expect("an elevation marker in the sample's plan");
     let mut harness = themed_harness(state, egui::vec2(800.0, 600.0), egui::Theme::Light, |ui, state| {
         let (resp, _) = ui.allocate_painter(ui.available_size(), egui::Sense::click_and_drag());
-        let xf = crate::paint::Xf { screen: resp.rect.center(), origin: glam::DVec2::ZERO, scale: 20.0 };
+        let xf = crate::paint::Xf {
+            screen: resp.rect.center(),
+            origin: glam::DVec2::ZERO,
+            scale: 20.0,
+            turn: glam::DVec2::X,
+        };
         if let Some(drawing) = state.active_view.and_then(|v| state.drawing(v)) {
             crate::section_mark::open(&resp, state, &xf, &drawing);
         }
@@ -5732,7 +5757,12 @@ fn detail_lines_take_typed_lengths() {
     let mut harness = themed_harness(state, egui::vec2(600.0, 400.0), egui::Theme::Light, |ui, state| {
         crate::app::shortcuts(ui.ctx(), state);
         let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::click());
-        let xf = crate::paint::Xf { screen: resp.rect.center(), origin: glam::DVec2::ZERO, scale: 20.0 };
+        let xf = crate::paint::Xf {
+            screen: resp.rect.center(),
+            origin: glam::DVec2::ZERO,
+            scale: 20.0,
+            turn: glam::DVec2::X,
+        };
         let Some(view) = state.active_view.and_then(|v| state.project().view(v).cloned()) else { return };
         crate::detail_ui::tool(ui, &resp, &painter, state, &view, &xf);
     });
@@ -7613,7 +7643,7 @@ fn tab_cycles_the_preselection_on_the_canvas() {
         state.hint.begin_frame();
         let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::click_and_drag());
         let Some(origin) = ORIGIN.get().copied() else { return };
-        let xf = crate::paint::Xf { screen: resp.rect.center(), origin, scale: 20.0 };
+        let xf = crate::paint::Xf { screen: resp.rect.center(), origin, scale: 20.0, turn: glam::DVec2::X };
         let Some(view) = state.active_view.and_then(|v| state.project().view(v).cloned()) else { return };
         let Some(drawing) = state.drawing(view.id) else { return };
         crate::tools::handle(ui, &resp, &painter, state, &view, &xf, &drawing);
@@ -7713,7 +7743,7 @@ fn tags_and_bubbles_are_dragged_turned_and_hidden_on_the_canvas() {
                 _ => None,
             })
             .unwrap_or_default();
-        crate::paint::Xf { screen: rect.center(), origin, scale: 20.0 }
+        crate::paint::Xf { screen: rect.center(), origin, scale: 20.0, turn: glam::DVec2::X }
     }
     let mut harness = themed_harness(state, egui::vec2(600.0, 400.0), egui::Theme::Light, |ui, state| {
         let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::click_and_drag());
@@ -7994,7 +8024,8 @@ fn spline_canvas(state: AppState, theme: egui::Theme) -> Harness<'static, AppSta
     themed_harness(state, egui::vec2(600.0, 400.0), theme, |ui, state| {
         crate::app::shortcuts(ui.ctx(), state);
         let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::click_and_drag());
-        let xf = crate::paint::Xf { screen: resp.rect.center(), origin: SPLINE_ORIGIN, scale: 100.0 };
+        let xf =
+            crate::paint::Xf { screen: resp.rect.center(), origin: SPLINE_ORIGIN, scale: 100.0, turn: glam::DVec2::X };
         let Some(view) = state.active_view.and_then(|v| state.project().view(v).cloned()) else { return };
         let Some(drawing) = state.drawing(view.id) else { return };
         crate::tools::handle(ui, &resp, &painter, state, &view, &xf, &drawing);
@@ -8003,7 +8034,12 @@ fn spline_canvas(state: AppState, theme: egui::Theme) -> Harness<'static, AppSta
 
 /// The screen point of `p` (meters from [`SPLINE_ORIGIN`]) in [`spline_canvas`].
 fn spline_screen(p: [f64; 2]) -> egui::Pos2 {
-    let xf = crate::paint::Xf { screen: egui::pos2(300.0, 200.0), origin: SPLINE_ORIGIN, scale: 100.0 };
+    let xf = crate::paint::Xf {
+        screen: egui::pos2(300.0, 200.0),
+        origin: SPLINE_ORIGIN,
+        scale: 100.0,
+        turn: glam::DVec2::X,
+    };
     xf.to_screen(SPLINE_ORIGIN + glam::DVec2::from(p))
 }
 
@@ -8701,7 +8737,7 @@ fn level_heads_are_dragged_and_hidden_in_elevations() {
         let d = state.drawing(view).unwrap();
         let level = state.project().levels[0].id;
         let origin = d.levels.iter().find(|l| l.level == level).map(|l| l.b).unwrap_or_default();
-        crate::paint::Xf { screen: rect.center(), origin, scale: 20.0 }
+        crate::paint::Xf { screen: rect.center(), origin, scale: 20.0, turn: glam::DVec2::X }
     }
     let mut harness = themed_harness(state, egui::vec2(600.0, 400.0), egui::Theme::Light, |ui, state| {
         let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::click_and_drag());
@@ -8983,7 +9019,12 @@ fn right_click_menu_cancels_the_active_tool() {
     let mut harness = themed_harness(state, egui::vec2(600.0, 400.0), egui::Theme::Light, |ui, state| {
         let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::click_and_drag());
         // Far from the model, so nothing snaps.
-        let xf = crate::paint::Xf { screen: resp.rect.center(), origin: glam::DVec2::new(-60.0, -60.0), scale: 20.0 };
+        let xf = crate::paint::Xf {
+            screen: resp.rect.center(),
+            origin: glam::DVec2::new(-60.0, -60.0),
+            scale: 20.0,
+            turn: glam::DVec2::X,
+        };
         let Some(view) = state.active_view.and_then(|v| state.project().view(v).cloned()) else { return };
         let Some(drawing) = state.drawing(view.id) else { return };
         crate::tools::handle(ui, &resp, &painter, state, &view, &xf, &drawing);
@@ -9053,7 +9094,7 @@ fn right_click_opens_the_selection_menu() {
     let mut harness = themed_harness(state, egui::vec2(600.0, 400.0), egui::Theme::Light, |ui, state| {
         let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::click_and_drag());
         let Some(origin) = ORIGIN.get().copied() else { return };
-        let xf = crate::paint::Xf { screen: resp.rect.center(), origin, scale: 20.0 };
+        let xf = crate::paint::Xf { screen: resp.rect.center(), origin, scale: 20.0, turn: glam::DVec2::X };
         let Some(view) = state.active_view.and_then(|v| state.project().view(v).cloned()) else { return };
         let Some(drawing) = state.drawing(view.id) else { return };
         crate::tools::handle(ui, &resp, &painter, state, &view, &xf, &drawing);
@@ -9378,7 +9419,7 @@ fn interior_canvas(state: AppState, origin: glam::DVec2) -> Harness<'static, App
     themed_harness(state, egui::vec2(600.0, 400.0), egui::Theme::Light, move |ui, state| {
         crate::app::shortcuts(ui.ctx(), state);
         let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::click_and_drag());
-        let xf = crate::paint::Xf { screen: resp.rect.center(), origin, scale: 100.0 };
+        let xf = crate::paint::Xf { screen: resp.rect.center(), origin, scale: 100.0, turn: glam::DVec2::X };
         let Some(view) = state.active_view.and_then(|v| state.project().view(v).cloned()) else { return };
         let Some(drawing) = state.drawing(view.id) else { return };
         crate::tools::handle(ui, &resp, &painter, state, &view, &xf, &drawing);
@@ -9436,7 +9477,7 @@ fn the_interior_elevation_tool_places_a_marker_and_its_arrows_open_views() {
     canvas.state_mut().set_tool(crate::tools::Tool::Select);
     let arrow =
         canvas.state_mut().drawing(plan).unwrap().interior_arrows.iter().find(|a| a.view == east).copied().unwrap();
-    let xf = crate::paint::Xf { screen: egui::pos2(300.0, 200.0), origin: at, scale: 100.0 };
+    let xf = crate::paint::Xf { screen: egui::pos2(300.0, 200.0), origin: at, scale: 100.0, turn: glam::DVec2::X };
     // The harness clock runs faster than a hand, so allow a slow double click.
     canvas.ctx.options_mut(|o| o.input_options.max_double_click_delay = 60.0);
     interior_click(&mut canvas, xf.to_screen(arrow.center), 2);

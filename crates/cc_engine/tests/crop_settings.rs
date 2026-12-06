@@ -224,3 +224,82 @@ fn far_clipping_measures_from_the_elevation_marker() {
     assert!(all && !clipped && moved && shows_far(&mut s), "far wall: {all} {clipped} {moved}");
     assert!(s.execute("view_set", json!({"view": south.0, "crop_settings": {"far_clip": 0.0}})).is_err());
 }
+
+#[test]
+fn detail_items_clip_at_the_crop_and_notes_stay_whole() {
+    let (mut s, plan) = cropped_plan();
+    // The crop runs to x = 4: a detail line to x = 8 is cut there, a note past it stays.
+    let line = run(
+        &mut s,
+        "detail_line_create",
+        json!({"view": plan.0, "curves": [{"kind": "line", "start": [0.0, 1.0], "end": [8.0, 1.0]}]}),
+    );
+    let line = line["created"][0].as_u64().unwrap();
+    run(&mut s, "text_create", json!({"view": plan.0, "position": [6.0, 1.5], "text": "NOTE"}));
+    let d = s.drawing(plan).unwrap();
+    let reach = d
+        .prims
+        .iter()
+        .filter_map(|p| match p {
+            Prim::Line { a, b, element: Some(e), .. } if e.0 == line => Some(a.x.max(b.x)),
+            _ => None,
+        })
+        .fold(f64::NEG_INFINITY, f64::max);
+    assert!((reach - 4.0).abs() < 1e-9, "{reach}");
+    assert!(d.prims.iter().any(|p| matches!(p, Prim::Text { text, .. } if text == "NOTE")), "the note is kept");
+    // Crop View off: the line runs its whole length.
+    run(&mut s, "view_set", json!({"view": plan.0, "crop_settings": {"active": false}}));
+    let d = s.drawing(plan).unwrap();
+    assert!(d.prims.iter().any(|p| matches!(p, Prim::Line { b, element: Some(e), .. } if e.0 == line && b.x > 7.9)));
+}
+
+#[test]
+fn a_turned_view_turns_on_its_sheet_and_keeps_its_breaks_on_the_crop() {
+    let mut s = Session::default();
+    let plan = first_plan(&mut s);
+    run(&mut s, "wall_create", json!({"start": [0.0, 0.0], "end": [20.0, 0.0]}));
+    // A square crop: turned, it still takes in the whole wall.
+    let crop = json!([[-1.0, -11.0], [21.0, 11.0]]);
+    run(&mut s, "view_set", json!({"view": plan.0, "scale": 100, "crop": crop}));
+    let sheet = run(&mut s, "view_create", json!({"kind": "sheet"}))["id"].as_u64().unwrap();
+    run(&mut s, "sheet_place_view", json!({"sheet": sheet, "view": plan.0, "move_from_sheet": true}));
+    let size = |s: &mut Session| s.sheet(ViewId(sheet)).unwrap().viewports[0].half * 2.0;
+    let flat = size(&mut s);
+    assert!(flat.x > 200.0 && flat.y < 50.0, "{flat}");
+    // A quarter turn: the wall runs up the sheet.
+    run(&mut s, "view_set", json!({"view": plan.0, "crop_settings": {"rotation": 90.0}}));
+    let turned = size(&mut s);
+    assert!((turned - DVec2::new(flat.y, flat.x)).abs().max_element() < 0.5, "{flat} -> {turned}");
+    let printed = s.printed_drawing(plan).unwrap();
+    let (lo, hi) = printed.bounds().unwrap();
+    assert!(hi.y - lo.y > 19.0 && hi.x - lo.x < 4.0, "{lo} {hi}");
+    // The view itself keeps the model where it is (picking and editing on screen).
+    assert!(rightmost(&mut s, plan) > 19.0);
+    // A break 6 m in from the crop's left side stays there as the view turns.
+    let breaks = json!([{"axis": "vertical", "start": 5.0, "end": 15.0}]);
+    run(&mut s, "view_set", json!({"view": plan.0, "crop_settings": {"rotation": 0.0, "breaks": breaks}}));
+    run(&mut s, "view_set", json!({"view": plan.0, "crop_settings": {"rotation": 90.0}}));
+    let out = run(&mut s, "view_get", json!({"view": plan.0}));
+    let b = &out["crop_settings"]["breaks"][0];
+    let rect = cc_core::CropBox::new(DVec2::new(-1.0, -11.0), DVec2::new(21.0, 11.0));
+    let left = cc_core::CropSettings { rotation: 90.0, ..Default::default() }.frame_bounds(rect).min.x;
+    assert!((b["start"].as_f64().unwrap() - (left + 6.0)).abs() < 1e-9, "{b} {left}");
+}
+
+#[test]
+fn settings_written_out_whole_go_back_to_no_turn_and_no_breaks() {
+    let (mut s, plan) = cropped_plan();
+    let breaks = json!([{"axis": "vertical", "start": 1.0, "end": 2.0}]);
+    run(&mut s, "view_set", json!({"view": plan.0, "crop_settings": {"rotation": 30.0, "breaks": breaks}}));
+    // As the app sends them: the whole settings, a rotation of 0 and no breaks.
+    let plain = cc_engine::commands::views::crop_settings_arg(&cc_core::CropSettings::default());
+    assert_eq!(plain["rotation"], json!(0.0));
+    run(&mut s, "view_set", json!({"view": plan.0, "crop_settings": plain}));
+    let out = run(&mut s, "view_get", json!({"view": plan.0}));
+    assert_eq!(out["crop_settings"]["rotation"], json!(0.0));
+    assert_eq!(out["crop_settings"]["breaks"], json!([]));
+    // What view_get gives, view_set takes back unchanged.
+    let got = out["crop_settings"].clone();
+    run(&mut s, "view_set", json!({"view": plan.0, "crop_settings": got.clone()}));
+    assert_eq!(run(&mut s, "view_get", json!({"view": plan.0}))["crop_settings"], got);
+}
