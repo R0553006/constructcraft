@@ -3023,6 +3023,12 @@ prop-annotation-offset-right = 注釈トリミング（右）
 prop-annotation-offset-top = 注釈トリミング（上）
 prop-crop-printed = トリミング境界を印刷
 tip-crop-printed = シート、印刷、書き出しにもトリミング境界を描きます（オフ：画面のみ）。
+section-viewport-title = ビュー タイトル
+prop-title-line = タイトル線の長さ
+prop-title-line-auto = 自動
+prop-title-reset = タイトル位置をリセット
+prop-viewport-show-crop = トリミング境界を表示
+tip-viewport-show-crop = このビューポートの周りにビューのトリミング境界をシート、印刷、書き出しで描きます。
 ## Site location
 dlg-site-location = 敷地の位置
 cmd-desc-site-location = プロジェクトを地図上に配置します：住所、緯度、経度、標高、真北。OpenStreetMap から周辺環境を取り込みます。

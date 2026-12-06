@@ -3023,6 +3023,12 @@ prop-annotation-offset-right = Ritaglio annotazioni a destra
 prop-annotation-offset-top = Ritaglio annotazioni in alto
 prop-crop-printed = Stampa limite di ritaglio
 tip-crop-printed = Disegna il limite di ritaglio anche su tavole, stampe ed esportazioni (disattivato: solo a schermo).
+section-viewport-title = Titolo della vista
+prop-title-line = Lunghezza linea del titolo
+prop-title-line-auto = Automatica
+prop-title-reset = Ripristina posizione del titolo
+prop-viewport-show-crop = Mostra limite di ritaglio
+tip-viewport-show-crop = Disegna il limite di ritaglio della vista attorno a questa finestra sulla tavola, nelle stampe e nelle esportazioni.
 ## Site location
 dlg-site-location = Posizione del sito
 cmd-desc-site-location = Colloca il progetto sulla mappa: indirizzo, latitudine, longitudine, quota e nord geografico; importa i dintorni da OpenStreetMap.

@@ -3023,6 +3023,12 @@ prop-annotation-offset-right = Annotation Crop Right
 prop-annotation-offset-top = Annotation Crop Top
 prop-crop-printed = Print Crop Boundary
 tip-crop-printed = Draw the crop boundary on sheets, prints and exports too (off: it shows on screen only).
+section-viewport-title = View Title
+prop-title-line = Title Line Length
+prop-title-line-auto = Auto
+prop-title-reset = Reset Title Position
+prop-viewport-show-crop = Show Crop Boundary
+tip-viewport-show-crop = Draw the view's crop boundary around this viewport on the sheet, its prints and exports.
 ## Site location
 dlg-site-location = Site Location
 cmd-desc-site-location = Place the project on the map: address, latitude, longitude, elevation and true north; bring in the surroundings from OpenStreetMap.

@@ -492,7 +492,7 @@ impl Project {
                 title_block: None,
                 fields: Default::default(),
                 issue_date: String::new(),
-                viewports: vec![Viewport { view: plan, center: plan_at }, Viewport { view: threed, center: threed_at }],
+                viewports: vec![Viewport::new(plan, plan_at), Viewport::new(threed, threed_at)],
             },
         );
         let tb = p.add_standard_title_block(&n);

@@ -3025,6 +3025,12 @@ prop-annotation-offset-right = ຕັດຄຳອະທິບາຍ ຂວາ
 prop-annotation-offset-top = ຕັດຄຳອະທິບາຍ ເທິງ
 prop-crop-printed = ພິມຂອບການຕັດ
 tip-crop-printed = ແຕ້ມຂອບການຕັດໃນແຜ່ນງານ, ການພິມ ແລະ ການສົ່ງອອກນຳ (ປິດ: ສະແດງເທິງໜ້າຈໍເທົ່ານັ້ນ).
+section-viewport-title = ຫົວຂໍ້ມຸມມອງ
+prop-title-line = ຄວາມຍາວເສັ້ນຫົວຂໍ້
+prop-title-line-auto = ອັດຕະໂນມັດ
+prop-title-reset = ຕັ້ງຕຳແໜ່ງຫົວຂໍ້ຄືນໃໝ່
+prop-viewport-show-crop = ສະແດງຂອບການຕັດ
+tip-viewport-show-crop = ແຕ້ມຂອບການຕັດຂອງມຸມມອງອ້ອມຊ່ອງມຸມມອງນີ້ໃນແຜ່ນງານ, ການພິມ ແລະ ການສົ່ງອອກ.
 ## Site location
 dlg-site-location = ທີ່ຕັ້ງສະຖານທີ່
 cmd-desc-site-location = ວາງໂຄງການໃສ່ແຜນທີ່: ທີ່ຢູ່, ເສັ້ນຂະໜານ, ເສັ້ນແວງ, ລະດັບຄວາມສູງ ແລະ ທິດເໜືອແທ້; ນຳເອົາສະພາບອ້ອມຂ້າງຈາກ OpenStreetMap.

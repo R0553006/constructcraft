@@ -3023,6 +3023,12 @@ prop-annotation-offset-right = 注释裁剪（右）
 prop-annotation-offset-top = 注释裁剪（上）
 prop-crop-printed = 打印裁剪边界
 tip-crop-printed = 在图纸、打印和导出中也绘制裁剪边界（关闭：仅在屏幕上显示）。
+section-viewport-title = 视图标题
+prop-title-line = 标题线长度
+prop-title-line-auto = 自动
+prop-title-reset = 重置标题位置
+prop-viewport-show-crop = 显示裁剪边界
+tip-viewport-show-crop = 在图纸、打印和导出中围绕此视口绘制视图的裁剪边界。
 ## Site location
 dlg-site-location = 场地位置
 cmd-desc-site-location = 在地图上定位项目：地址、纬度、经度、高程和真北；从 OpenStreetMap 导入周边环境。

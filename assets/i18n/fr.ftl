@@ -3023,6 +3023,12 @@ prop-annotation-offset-right = Cadrage des annotations à droite
 prop-annotation-offset-top = Cadrage des annotations en haut
 prop-crop-printed = Imprimer la limite de cadrage
 tip-crop-printed = Dessine la limite de cadrage aussi sur les feuilles, impressions et exports (désactivé : seulement à l’écran).
+section-viewport-title = Titre de la vue
+prop-title-line = Longueur de la ligne de titre
+prop-title-line-auto = Automatique
+prop-title-reset = Réinitialiser la position du titre
+prop-viewport-show-crop = Afficher la limite de cadrage
+tip-viewport-show-crop = Dessine la limite de cadrage de la vue autour de cette fenêtre sur la feuille, ses impressions et exports.
 ## Site location
 dlg-site-location = Localisation du site
 cmd-desc-site-location = Place le projet sur la carte : adresse, latitude, longitude, altitude et nord géographique ; importe les environs depuis OpenStreetMap.

@@ -3024,6 +3024,12 @@ prop-annotation-offset-right = Обрізка анотацій праворуч
 prop-annotation-offset-top = Обрізка анотацій зверху
 prop-crop-printed = Друкувати межу обрізки
 tip-crop-printed = Малює межу обрізки й на аркушах, під час друку та експорту (вимкнено: лише на екрані).
+section-viewport-title = Заголовок виду
+prop-title-line = Довжина лінії заголовка
+prop-title-line-auto = Авто
+prop-title-reset = Скинути положення заголовка
+prop-viewport-show-crop = Показати межу обрізки
+tip-viewport-show-crop = Малює межу обрізки виду навколо цього видового екрана на аркуші, під час друку та експорту.
 ## Site location
 dlg-site-location = Розташування ділянки
 cmd-desc-site-location = Розмістіть проєкт на мапі: адреса, широта, довгота, висота та справжня північ; імпортуйте оточення з OpenStreetMap.

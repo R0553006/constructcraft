@@ -525,6 +525,17 @@ impl Command for ViewSet {
         {
             return Err(EngineError::invalid("the name is empty"));
         }
+        // A sheet's viewport titles within their limits.
+        if let Some(ViewKind::Sheet { viewports, .. }) = &kind
+            && viewports.iter().any(|vp| !vp.is_valid())
+        {
+            return Err(EngineError::invalid(format!(
+                "a viewport's title_offset is at most {} mm each way and its title_line {}–{} mm",
+                cc_core::MAX_TITLE_OFFSET,
+                cc_core::MIN_TITLE_LINE,
+                cc_core::MAX_TITLE_LINE
+            )));
+        }
         // A schedule's definition within its limits.
         if let Some(ViewKind::Schedule { def, .. }) = &kind
             && let Some(message) = def.check()
@@ -825,7 +836,7 @@ impl Command for SheetPlaceView {
             }
             if let Some(ViewKind::Sheet { viewports, .. }) = e.view_mut(sheet_id).map(|v| &mut v.kind) {
                 let center = center.unwrap_or(paper * glam::DVec2::new(0.4, 0.55));
-                viewports.push(Viewport { view, center });
+                viewports.push(Viewport::new(view, center));
             }
             Ok(())
         })?;

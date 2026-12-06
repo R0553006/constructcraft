@@ -3023,6 +3023,12 @@ prop-annotation-offset-right = Beschriftungszuschnitt rechts
 prop-annotation-offset-top = Beschriftungszuschnitt oben
 prop-crop-printed = Zuschnittgrenze drucken
 tip-crop-printed = Zeichnet die Zuschnittgrenze auch auf Plänen, Ausdrucken und Exporten (aus: nur auf dem Bildschirm).
+section-viewport-title = Ansichtstitel
+prop-title-line = Länge der Titellinie
+prop-title-line-auto = Automatisch
+prop-title-reset = Titelposition zurücksetzen
+prop-viewport-show-crop = Zuschnittgrenze zeigen
+tip-viewport-show-crop = Zeichnet die Zuschnittgrenze der Ansicht um dieses Ansichtsfenster auf dem Plan, beim Drucken und Exportieren.
 ## Site location
 dlg-site-location = Standort
 cmd-desc-site-location = Das Projekt auf der Karte verorten: Adresse, Breite, Länge, Höhe und geografisch Nord; die Umgebung aus OpenStreetMap übernehmen.

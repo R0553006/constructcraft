@@ -336,6 +336,9 @@ impl Project {
         let mut repairs = 0;
         for view in self.views.values_mut() {
             repairs += view.crop_settings.repair();
+            if let ViewKind::Sheet { viewports, .. } = &mut view.kind {
+                repairs += viewports.iter_mut().map(crate::Viewport::repair).sum::<usize>();
+            }
             if view.crop.is_some_and(|c| !c.is_valid() || !view.kind.croppable()) {
                 view.crop = None;
                 repairs += 1;
