@@ -226,15 +226,7 @@ pub(crate) fn plan_drawing(
         draw_columns(&mut d, project, level, (cut_z, spacing, detail), structural);
     }
 
-    if !ceiling && let Some((lo, hi)) = geom.bounds() {
-        // Markers stay outside the grid lines too, which usually extend past the model.
-        let grid_ends = project.elements.values().filter_map(|e| match &e.kind {
-            ElementKind::Grid(g) => Some([g.start, g.end]),
-            _ => None,
-        });
-        let (lo, hi) = grid_ends
-            .flatten()
-            .fold((DVec2::new(lo.x, lo.y), DVec2::new(hi.x, hi.y)), |(lo, hi), p| (lo.min(p), hi.max(p)));
+    if !ceiling && let Some((lo, hi)) = marker_extents(project, geom) {
         for v in project.views.values() {
             // A detail view of an elevation is drawn as a callout in it, not here.
             if let ViewKind::Elevation { direction } = v.kind
@@ -250,6 +242,49 @@ pub(crate) fn plan_drawing(
         crate::interior::marks(&mut d, project, geom, level, scale);
     }
     d
+}
+
+/// The extents elevation markers stand outside of: the model's, and the
+/// grid lines', which usually extend past it.
+fn marker_extents(project: &Project, geom: &ModelGeometry) -> Option<(DVec2, DVec2)> {
+    let (lo, hi) = geom.bounds()?;
+    let grid_ends = project.elements.values().filter_map(|e| match &e.kind {
+        ElementKind::Grid(g) => Some([g.start, g.end]),
+        _ => None,
+    });
+    Some(
+        grid_ends
+            .flatten()
+            .fold((DVec2::new(lo.x, lo.y), DVec2::new(hi.x, hi.y)), |(lo, hi), p| (lo.min(p), hi.max(p))),
+    )
+}
+
+/// Where an elevation marker looking along `look` stands outside the
+/// extents `(lo, hi)`, moved by `offset` in a plan.
+fn marker_at((lo, hi): (DVec2, DVec2), look: DVec2, offset: DVec2) -> DVec2 {
+    let center = (lo + hi) * 0.5;
+    let half = (hi - lo) * 0.5;
+    let reach = (half.x * look.x.abs() + half.y * look.y.abs()) + ELEVATION_MARK_OFFSET;
+    center - look * reach + offset
+}
+
+/// Where elevation `view`'s marker stands in plan: as the lowest floor plan
+/// that moved it shows it, else where every plan draws it (its far clip is
+/// measured from here).
+pub fn elevation_marker(project: &Project, geom: &ModelGeometry, view: &cc_core::View) -> Option<DVec2> {
+    let ViewKind::Elevation { direction } = view.kind else { return None };
+    let extents = marker_extents(project, geom)?;
+    let offset = project
+        .views
+        .values()
+        .filter(|p| matches!(p.kind, ViewKind::FloorPlan { .. }))
+        .filter_map(|p| {
+            let o = p.mark_offsets.get(&view.id).copied().filter(|o| o.is_finite())?;
+            Some((p.level().map_or(0.0, |l| project.level_elevation(l)), p.id, o))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+        .map_or(DVec2::ZERO, |(_, _, o)| o);
+    Some(marker_at(extents, direction.look(), offset))
 }
 
 /// Distance from the model extents to elevation markers, in meters.
@@ -270,10 +305,7 @@ fn elevation_mark(
     (scale, offset): (u32, DVec2),
 ) {
     let Some(style) = project.mark_style(view) else { return };
-    let center = (lo + hi) * 0.5;
-    let half = (hi - lo) * 0.5;
-    let reach = (half.x * look.x.abs() + half.y * look.y.abs()) + ELEVATION_MARK_OFFSET;
-    let c = center - look * reach + offset;
+    let c = marker_at((lo, hi), look, offset);
     let r = head_radius(&style, scale);
     let fields = MarkFields::of(project, view);
     draw_head(d, project, &style, &fields, (c, look, r), (24, scale));

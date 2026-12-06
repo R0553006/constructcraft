@@ -3044,7 +3044,7 @@ break-horizontal = horizontal
 prop-view-break = Break
 tip-remove-break = Remove this break.
 prop-far-clipping = Far Clipping
-tip-far-clipping = Draw nothing farther than the Far Clip Offset from the front of the model.
+tip-far-clipping = Draw nothing farther than the Far Clip Offset from the elevation's marker in plan.
 ## Site location
 dlg-site-location = Site Location
 cmd-desc-site-location = Place the project on the map: address, latitude, longitude, elevation and true north; bring in the surroundings from OpenStreetMap.

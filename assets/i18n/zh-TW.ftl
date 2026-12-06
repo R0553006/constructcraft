@@ -3044,7 +3044,7 @@ break-horizontal = 水平
 prop-view-break = 斷開
 tip-remove-break = 刪除此斷開。
 prop-far-clipping = 遠端裁剪
-tip-far-clipping = 不繪製距模型前方超過偏移的任何內容。
+tip-far-clipping = 不繪製距平面圖中立面標記超過偏移的任何內容。
 ## Site location
 dlg-site-location = 基地位置
 cmd-desc-site-location = 在地圖上定位專案：地址、緯度、經度、高程與真北；從 OpenStreetMap 帶入周邊環境。

@@ -1051,36 +1051,24 @@ pub fn view_frame(view: &cc_core::View) -> Option<Frame> {
     }
 }
 
+/// An elevation looking along `direction`; with `far`, nothing deeper than
+/// that (along the view, from the plan's origin) is drawn.
 pub fn elevation(
     project: &Project,
     geom: &ModelGeometry,
     direction: Direction,
-    far_clip: Option<f64>,
+    far: Option<f64>,
     look: Look<'_>,
 ) -> Drawing2D {
     let mut frame = elevation_frame(direction);
-    if let Some(far) = far_clip.filter(|f| f.is_finite() && *f > 0.0)
-        && let Some(front) = model_front(geom, &frame)
-    {
-        frame.far = Some(front + far);
-    }
+    frame.far = far.filter(|f| f.is_finite());
     render(geom, &frame, None, look, &project.fill_patterns)
 }
 
-/// How deep the model's side nearest the viewer lies in `frame` (where an
-/// elevation's far clip offset is measured from).
-pub fn model_front(geom: &ModelGeometry, frame: &Frame) -> Option<f64> {
-    let (lo, hi) = geom.bounds()?;
-    (0..8)
-        .map(|i| {
-            let c = DVec3::new(
-                if i & 1 == 0 { lo.x } else { hi.x },
-                if i & 2 == 0 { lo.y } else { hi.y },
-                if i & 4 == 0 { lo.z } else { hi.z },
-            );
-            (c - frame.origin).dot(frame.forward)
-        })
-        .reduce(f64::min)
+/// How deep `p` (in plan) lies along an elevation looking along `direction`.
+pub fn elevation_depth(direction: Direction, p: DVec2) -> f64 {
+    let frame = elevation_frame(direction);
+    frame.depth(DVec3::new(p.x, p.y, 0.0))
 }
 
 pub fn section(

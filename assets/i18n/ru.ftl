@@ -3044,7 +3044,7 @@ break-horizontal = горизонтальный
 prop-view-break = Разрыв
 tip-remove-break = Удалить этот разрыв.
 prop-far-clipping = Дальняя подрезка
-tip-far-clipping = Не рисует ничего дальше смещения от передней стороны модели.
+tip-far-clipping = Не рисует ничего дальше смещения от марки фасада на плане.
 ## Site location
 dlg-site-location = Расположение участка
 cmd-desc-site-location = Поместить проект на карту: адрес, широта, долгота, отметка и истинный север; загрузить окружение из OpenStreetMap.

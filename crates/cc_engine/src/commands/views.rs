@@ -388,8 +388,8 @@ pub struct ViewSet {
     /// `breaks` (view breaks, at most 8: `{"axis": "vertical" | "horizontal",
     /// "start", "end"}` in view meters, strips left out where the view is
     /// placed on sheets, the parts on either side drawn 6 mm apart) and
-    /// `far_clip` (elevations: nothing farther than this from the front of
-    /// the model, meters, 0.1 to 10000; `null` draws all). None of it moves
+    /// `far_clip` (elevations: nothing farther than this from the marker in
+    /// plan, meters, 0.1 to 10000; `null` draws all). None of it moves
     /// the view's marks in other views.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crop_settings: Option<Value>,

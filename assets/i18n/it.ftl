@@ -3044,7 +3044,7 @@ break-horizontal = orizzontale
 prop-view-break = Interruzione
 tip-remove-break = Rimuove questa interruzione.
 prop-far-clipping = Ritaglio posteriore
-tip-far-clipping = Non disegna nulla oltre l’offset dal fronte del modello.
+tip-far-clipping = Non disegna nulla oltre l’offset dal simbolo del prospetto in pianta.
 ## Site location
 dlg-site-location = Posizione del sito
 cmd-desc-site-location = Colloca il progetto sulla mappa: indirizzo, latitudine, longitudine, quota e nord geografico; importa i dintorni da OpenStreetMap.

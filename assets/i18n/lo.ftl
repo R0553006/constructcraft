@@ -3046,7 +3046,7 @@ break-horizontal = ນອນ
 prop-view-break = ການແຍກ
 tip-remove-break = ລຶບການແຍກນີ້.
 prop-far-clipping = ການຕັດດ້ານໄກ
-tip-far-clipping = ບໍ່ແຕ້ມຫຍັງທີ່ໄກກວ່າໄລຍະຈາກດ້ານໜ້າຂອງແບບຈຳລອງ.
+tip-far-clipping = ບໍ່ແຕ້ມຫຍັງທີ່ໄກກວ່າໄລຍະຈາກເຄື່ອງໝາຍລະດັບໜ້າໃນແຜນຜັງ.
 ## Site location
 dlg-site-location = ທີ່ຕັ້ງສະຖານທີ່
 cmd-desc-site-location = ວາງໂຄງການໃສ່ແຜນທີ່: ທີ່ຢູ່, ເສັ້ນຂະໜານ, ເສັ້ນແວງ, ລະດັບຄວາມສູງ ແລະ ທິດເໜືອແທ້; ນຳເອົາສະພາບອ້ອມຂ້າງຈາກ OpenStreetMap.

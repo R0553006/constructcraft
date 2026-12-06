@@ -193,7 +193,7 @@ fn view_breaks_close_up_the_view_on_its_sheet() {
 }
 
 #[test]
-fn far_clipping_leaves_out_what_lies_behind_in_an_elevation() {
+fn far_clipping_measures_from_the_elevation_marker() {
     let mut s = Session::default();
     run(&mut s, "wall_create", json!({"start": [0.0, 0.0], "end": [10.0, 0.0]}));
     let far = run(&mut s, "wall_create", json!({"start": [0.0, 20.0], "end": [10.0, 20.0]}));
@@ -211,9 +211,16 @@ fn far_clipping_leaves_out_what_lies_behind_in_an_elevation() {
         d.prims.iter().any(|p| p.element().is_some_and(|e| e.0 == far))
     };
     let all = shows_far(&mut s);
+    // The marker stands 1.2 m outside the model: 5 m from it leaves out the wall 20 m behind.
     run(&mut s, "view_set", json!({"view": south.0, "crop_settings": {"far_clip": 5.0}}));
     let clipped = shows_far(&mut s);
+    // Moved 18 m in toward the model in the lowest plan, the marker reaches it again.
+    let plan = first_plan(&mut s);
+    run(&mut s, "mark_move", json!({"plan": plan.0, "view": south.0, "offset": [0.0, 18.0]}));
+    let moved = shows_far(&mut s);
+    run(&mut s, "mark_move", json!({"plan": plan.0, "view": south.0, "reset": true}));
+    assert!(!shows_far(&mut s));
     run(&mut s, "view_set", json!({"view": south.0, "crop_settings": {"far_clip": null}}));
-    assert!(all && !clipped && shows_far(&mut s), "the wall 20 m behind goes and comes back: {all} {clipped}");
+    assert!(all && !clipped && moved && shows_far(&mut s), "far wall: {all} {clipped} {moved}");
     assert!(s.execute("view_set", json!({"view": south.0, "crop_settings": {"far_clip": 0.0}})).is_err());
 }

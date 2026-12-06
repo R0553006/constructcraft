@@ -3044,7 +3044,7 @@ break-horizontal = 横
 prop-view-break = 分割
 tip-remove-break = この分割を削除します。
 prop-far-clipping = 遠方クリップ
-tip-far-clipping = モデルの手前からオフセットより遠いものは描きません。
+tip-far-clipping = 平面図の立面記号からオフセットより遠いものは描きません。
 ## Site location
 dlg-site-location = 敷地の位置
 cmd-desc-site-location = プロジェクトを地図上に配置します：住所、緯度、経度、標高、真北。OpenStreetMap から周辺環境を取り込みます。

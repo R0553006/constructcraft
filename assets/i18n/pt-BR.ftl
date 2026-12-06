@@ -3044,7 +3044,7 @@ break-horizontal = horizontal
 prop-view-break = Quebra
 tip-remove-break = Remove esta quebra.
 prop-far-clipping = Recorte distante
-tip-far-clipping = Não desenha nada além da profundidade a partir da frente do modelo.
+tip-far-clipping = Não desenha nada além da profundidade a partir do símbolo da elevação na planta.
 ## Site location
 dlg-site-location = Localização do terreno
 cmd-desc-site-location = Localiza o projeto no mapa: endereço, latitude, longitude, elevação e norte verdadeiro; traz o entorno do OpenStreetMap.

@@ -130,8 +130,8 @@ pub struct CropSettings {
     /// Draw the boundary on sheets, prints and exports too (by default it is
     /// left off them, even while it shows on screen).
     pub printed: bool,
-    /// Far Clipping of an elevation: nothing farther than this from the
-    /// front of the model (its side nearest the viewer), meters, is drawn;
+    /// Far Clipping of an elevation: nothing farther than this from its
+    /// marker in plan (as the lowest floor plan that moved it shows it), meters, is drawn;
     /// `None` draws all of it. (A section's far clip is its `depth`.)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub far_clip: Option<f64>,
