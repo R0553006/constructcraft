@@ -3014,6 +3014,15 @@ prop-crop = Crop
 callout-open = Open View
 callout-remove = Remove Callout
 crop-clear = Clear Crop
+prop-crop-view = Crop View
+prop-crop-region-visible = Crop Region Visible
+prop-annotation-crop = Annotation Crop
+prop-annotation-offset-left = Annotation Crop Left
+prop-annotation-offset-bottom = Annotation Crop Bottom
+prop-annotation-offset-right = Annotation Crop Right
+prop-annotation-offset-top = Annotation Crop Top
+prop-crop-printed = Print Crop Boundary
+tip-crop-printed = Draw the crop boundary on sheets, prints and exports too (off: it shows on screen only).
 ## Site location
 dlg-site-location = Site Location
 cmd-desc-site-location = Place the project on the map: address, latitude, longitude, elevation and true north; bring in the surroundings from OpenStreetMap.

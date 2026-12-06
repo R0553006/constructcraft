@@ -24,6 +24,7 @@ mod component_env;
 mod component_script;
 mod concrete_walls;
 mod connections;
+mod crop_settings;
 mod curtain;
 mod design_options;
 mod detail;

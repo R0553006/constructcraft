@@ -237,7 +237,17 @@ pub fn generate_temporary(
     graphics::apply(&mut d, &mut resolver, view.scale);
     underlay(&mut d, project, geom, view);
     if let Some(rect) = crop.filter(|r| r.is_valid() && view.kind.croppable()) {
-        callout::crop(&mut d, project, view.id, rect);
+        let settings = view.crop_settings;
+        let annotation = settings.annotation_rect(rect, view.scale);
+        // Crop View off keeps the crop (it may still show) but clips nothing.
+        if settings.active {
+            callout::crop(&mut d, project, view.id, rect, annotation);
+        }
+        // The boundary goes on paper only when asked: on screen the
+        // application draws it over the view (see `Crop Region Visible`).
+        if settings.visible && settings.printed {
+            callout::boundary(&mut d, rect, annotation);
+        }
     }
     // The floor and the ceiling of an interior elevation's space, as cut
     // lines over what the crop left (they are the crop's own bottom and top).

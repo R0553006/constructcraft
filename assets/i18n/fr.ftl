@@ -3014,6 +3014,15 @@ prop-crop = Cadrage
 callout-open = Ouvrir la vue
 callout-remove = Supprimer le renvoi
 crop-clear = Supprimer le cadrage
+prop-crop-view = Cadrer la vue
+prop-crop-region-visible = Zone cadrée visible
+prop-annotation-crop = Cadrage des annotations
+prop-annotation-offset-left = Cadrage des annotations à gauche
+prop-annotation-offset-bottom = Cadrage des annotations en bas
+prop-annotation-offset-right = Cadrage des annotations à droite
+prop-annotation-offset-top = Cadrage des annotations en haut
+prop-crop-printed = Imprimer la limite de cadrage
+tip-crop-printed = Dessine la limite de cadrage aussi sur les feuilles, impressions et exports (désactivé : seulement à l’écran).
 ## Site location
 dlg-site-location = Localisation du site
 cmd-desc-site-location = Place le projet sur la carte : adresse, latitude, longitude, altitude et nord géographique ; importe les environs depuis OpenStreetMap.

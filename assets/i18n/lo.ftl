@@ -3016,6 +3016,15 @@ prop-crop = ຕັດຂອບ
 callout-open = ເປີດມຸມມອງ
 callout-remove = ລຶບເຄື່ອງໝາຍ
 crop-clear = ລຶບການຕັດຂອບ
+prop-crop-view = ຕັດມຸມມອງ
+prop-crop-region-visible = ສະແດງຂອບເຂດການຕັດ
+prop-annotation-crop = ຕັດຄຳອະທິບາຍ
+prop-annotation-offset-left = ຕັດຄຳອະທິບາຍ ຊ້າຍ
+prop-annotation-offset-bottom = ຕັດຄຳອະທິບາຍ ລຸ່ມ
+prop-annotation-offset-right = ຕັດຄຳອະທິບາຍ ຂວາ
+prop-annotation-offset-top = ຕັດຄຳອະທິບາຍ ເທິງ
+prop-crop-printed = ພິມຂອບການຕັດ
+tip-crop-printed = ແຕ້ມຂອບການຕັດໃນແຜ່ນງານ, ການພິມ ແລະ ການສົ່ງອອກນຳ (ປິດ: ສະແດງເທິງໜ້າຈໍເທົ່ານັ້ນ).
 ## Site location
 dlg-site-location = ທີ່ຕັ້ງສະຖານທີ່
 cmd-desc-site-location = ວາງໂຄງການໃສ່ແຜນທີ່: ທີ່ຢູ່, ເສັ້ນຂະໜານ, ເສັ້ນແວງ, ລະດັບຄວາມສູງ ແລະ ທິດເໜືອແທ້; ນຳເອົາສະພາບອ້ອມຂ້າງຈາກ OpenStreetMap.

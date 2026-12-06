@@ -3014,6 +3014,15 @@ prop-crop = Recorte
 callout-open = Abrir vista
 callout-remove = Remover chamada
 crop-clear = Remover recorte
+prop-crop-view = Recortar vista
+prop-crop-region-visible = Região de recorte visível
+prop-annotation-crop = Recorte de anotação
+prop-annotation-offset-left = Recorte de anotação à esquerda
+prop-annotation-offset-bottom = Recorte de anotação embaixo
+prop-annotation-offset-right = Recorte de anotação à direita
+prop-annotation-offset-top = Recorte de anotação em cima
+prop-crop-printed = Imprimir limite do recorte
+tip-crop-printed = Desenha o limite do recorte também nas folhas, impressões e exportações (desligado: só aparece na tela).
 ## Site location
 dlg-site-location = Localização do terreno
 cmd-desc-site-location = Localiza o projeto no mapa: endereço, latitude, longitude, elevação e norte verdadeiro; traz o entorno do OpenStreetMap.

@@ -593,6 +593,11 @@ pub enum Drag {
         part: crate::callout_ui::Part,
         start: DVec2,
     },
+    /// An edge grip of a view's crop region (see [`crate::crop_ui`]).
+    CropEdge {
+        view: ViewId,
+        edge: cc_core::CropEdge,
+    },
     /// A hotspot of a scripted component, at elevation `z` (absolute).
     Hotspot {
         id: ElementId,
@@ -1736,6 +1741,10 @@ pub fn handle(
 ) {
     let is_plan = matches!(view.kind, ViewKind::FloorPlan { .. } | ViewKind::CeilingPlan { .. });
     let tool = state.tool.clone();
+    // The crop region shows with any tool and is picked with the Select tool.
+    if crate::crop_ui::handle(ui, resp, painter, state, view, xf, tool == Tool::Select) {
+        return;
+    }
     match (&tool, view.level()) {
         (Tool::Select, _) => select(ui, resp, painter, state, is_plan, xf, drawing, Some(view.id)),
         // Matching types works in any 2D view.
@@ -5104,6 +5113,7 @@ fn select(
                 | Drag::Hotspot { .. }
                 | Drag::Section { .. }
                 | Drag::Callout { .. }
+                | Drag::CropEdge { .. }
                 | Drag::Tag { .. }
                 | Drag::TagRotate { .. }
                 | Drag::FittingTag { .. }

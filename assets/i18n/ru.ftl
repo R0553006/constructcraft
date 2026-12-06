@@ -3014,6 +3014,15 @@ prop-crop = Область обрезки
 callout-open = Открыть вид
 callout-remove = Удалить выносной элемент
 crop-clear = Сбросить обрезку
+prop-crop-view = Обрезать вид
+prop-crop-region-visible = Область обрезки видна
+prop-annotation-crop = Обрезка аннотаций
+prop-annotation-offset-left = Обрезка аннотаций слева
+prop-annotation-offset-bottom = Обрезка аннотаций снизу
+prop-annotation-offset-right = Обрезка аннотаций справа
+prop-annotation-offset-top = Обрезка аннотаций сверху
+prop-crop-printed = Печатать границу обрезки
+tip-crop-printed = Рисует границу обрезки и на листах, при печати и экспорте (выключено: только на экране).
 ## Site location
 dlg-site-location = Расположение участка
 cmd-desc-site-location = Поместить проект на карту: адрес, широта, долгота, отметка и истинный север; загрузить окружение из OpenStreetMap.

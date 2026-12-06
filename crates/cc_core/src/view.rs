@@ -536,6 +536,10 @@ pub struct View {
     /// drawn (plans, sections and elevations; see [`crate::callout`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crop: Option<crate::callout::CropBox>,
+    /// Whether the crop clips the model, shows its boundary, and clips
+    /// annotations at a second boundary (see [`crate::callout::CropSettings`]).
+    #[serde(default, skip_serializing_if = "crate::callout::CropSettings::is_default")]
+    pub crop_settings: crate::callout::CropSettings,
     /// The callout standing for this view in another one: a detail view
     /// of the model (cropped to it) or a drafting view it points to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -971,6 +975,7 @@ impl View {
             detail: DetailLevel::Medium,
             visual_style: None,
             crop: None,
+            crop_settings: Default::default(),
             callout: None,
             sun: None,
             render: None,

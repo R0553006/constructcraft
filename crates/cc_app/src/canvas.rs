@@ -382,6 +382,8 @@ pub struct ViewBar {
     pub scale: Option<u32>,
     pub detail: Option<cc_core::DetailLevel>,
     pub style: Option<cc_core::VisualStyle>,
+    /// Crop View and Crop Region Visible, for views that can be cropped.
+    pub crop: Option<(bool, bool)>,
 }
 
 impl ViewBar {
@@ -396,6 +398,7 @@ impl ViewBar {
             scale: (graphical && !three_d).then_some(view.scale),
             detail: (model || view.is_drafting()).then_some(view.detail),
             style: model.then(|| view.style()),
+            crop: crate::crop_ui::bar_state(view),
         }
     }
 }
@@ -425,7 +428,9 @@ pub fn view_toolbar(
         .map(|t| painter.layout_no_wrap(t.clone(), font.clone(), PALETTE.text_muted).size().x)
         .unwrap_or(0.0);
     let scale_w = if text.is_some() { (text_width + 20.0).max(54.0) } else { 0.0 };
-    let icon_count = [bar_of.detail.is_some(), bar_of.style.is_some()].into_iter().filter(|b| *b).count() as f32;
+    let crop_icons = if bar_of.crop.is_some() { 2.0 } else { 0.0 };
+    let icon_count =
+        [bar_of.detail.is_some(), bar_of.style.is_some()].into_iter().filter(|b| *b).count() as f32 + crop_icons;
     let size = egui::vec2(scale_w + icon_count * ICON_W + 52.0, 28.0);
     let bar = Rect::from_min_size(rect.right_bottom() - size - egui::vec2(12.0, 12.0), size);
     painter.rect_filled(bar.translate(egui::vec2(0.0, 1.0)), 7.0, egui::Color32::from_black_alpha(18));
@@ -531,6 +536,32 @@ pub fn view_toolbar(
         });
         if picked != style {
             crate::engine_edit::view(state, view_id, None, |v| v.visual_style = Some(picked));
+        }
+    }
+
+    // Crop View and Crop Region Visible: toggles, lit while on (the same
+    // switches as the view's Graphics properties).
+    if let Some((crop_on, region_on)) = bar_of.crop {
+        for (what, icon, on, name) in [
+            ("crop_view", Icon::CropView, crop_on, crate::t!("prop-crop-view")),
+            ("crop_region", Icon::CropRegion, region_on, crate::t!("prop-crop-region-visible")),
+        ] {
+            let area = Rect::from_center_size(egui::pos2(x + ICON_W / 2.0, bar.center().y), egui::vec2(24.0, 22.0));
+            x += ICON_W;
+            let r = ui.interact(area, egui::Id::new(("view-bar", what, view_id.0)), Sense::click());
+            if on {
+                painter.rect_filled(area, theme::RADIUS as f32, PALETTE.accent.gamma_multiply(0.18));
+            }
+            hover(area, &r);
+            r.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, on, &name));
+            let color = if on { PALETTE.accent } else { PALETTE.text_muted };
+            icons::paint(&painter, area.shrink(4.0), icon, color);
+            if r.on_hover_text(&name).clicked() {
+                crate::crop_ui::set(state, view_id, None, |s| match what {
+                    "crop_view" => s.active = !on,
+                    _ => s.visible = !on,
+                });
+            }
         }
     }
 
