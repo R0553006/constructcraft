@@ -3726,11 +3726,10 @@ fn view_sections(ui: &mut Ui, state: &mut AppState, id: ViewId) {
         ViewKind::Sheet { .. } => {
             section(ui, "sheet", t!("section-graphics"), |ui| crate::sheet_props::rows(ui, state, id));
         }
-        ViewKind::ThreeD { .. }
-        | ViewKind::Legend { .. }
-        | ViewKind::Drafting { .. }
-        | ViewKind::Elevation { .. }
-        | ViewKind::Diagram { .. } => {}
+        ViewKind::Elevation { .. } => {
+            section(ui, "extents", t!("section-extents"), |ui| crate::crop_ui::far_clip_rows(ui, state, id));
+        }
+        ViewKind::ThreeD { .. } | ViewKind::Legend { .. } | ViewKind::Drafting { .. } | ViewKind::Diagram { .. } => {}
         ViewKind::InteriorElevation { .. } => crate::interior_ui::view_rows(ui, state, id),
     }
     // The tag types of plans, the mark type of sections and elevations.

@@ -113,6 +113,11 @@ pub fn compose(
     for (index, vp) in viewports.iter().enumerate() {
         let Some(view) = project.view(vp.view) else { continue };
         let Some(drawing) = drawing_of(vp.view) else { continue };
+        // View breaks leave their strips out here.
+        let breaks: &[cc_core::CropBreak] =
+            if view.kind.croppable() && view.crop.is_some() { &view.crop_settings.breaks } else { &[] };
+        let drawing =
+            if breaks.is_empty() { drawing } else { Rc::new(crate::breaks::apply(&drawing, breaks, view.scale)) };
         let (lo, hi) = drawing.bounds().unwrap_or((DVec2::ZERO, DVec2::ONE));
         let k = 1000.0 / view.scale.max(1) as f64;
         let anchor = (lo + hi) * 0.5;
@@ -121,7 +126,7 @@ pub fn compose(
         let half = (hi - lo) * 0.5 * k;
         // The view's crop, when this sheet shows it (and the view's own
         // drawing does not carry it already).
-        let settings = view.crop_settings;
+        let settings = &view.crop_settings;
         if vp.show_crop
             && !(settings.visible && settings.printed)
             && view.kind.croppable()
@@ -129,14 +134,29 @@ pub fn compose(
         {
             let solid = crate::Pen { weight: Some(SHEET_CROP_PEN_MM), ..Default::default() };
             let dashed = crate::Pen { pattern: Some(cc_core::LinePattern::Dash), ..solid };
-            for (r, pen) in [(Some(rect), solid), (settings.annotation_rect(rect, view.scale), dashed)] {
-                let Some(r) = r else { continue };
-                let c = r.corners().map(map);
-                for i in 0..4 {
-                    let (a, b) = (c[i], c[(i + 1) % 4]);
-                    d.prims.push(Prim::Line { a, b, style: LineStyle::Annotation, element: None, pen: Some(pen) });
+            let mut outline = Drawing2D::default();
+            let mut ring = |c: &[DVec2], pen: crate::Pen| {
+                for i in 0..c.len() {
+                    let (a, b) = (c[i], c[(i + 1) % c.len()]);
+                    outline.prims.push(Prim::Line {
+                        a,
+                        b,
+                        style: LineStyle::Annotation,
+                        element: None,
+                        pen: Some(pen),
+                    });
                 }
+            };
+            ring(&settings.outline(rect), solid);
+            if let Some(a) = settings.annotation_rect(rect, view.scale) {
+                ring(&a.corners(), dashed);
             }
+            // Each part of a broken view is closed at its strip's sides.
+            for (a, b) in crate::breaks::strip_sides(breaks, settings.bounds(rect)) {
+                outline.prims.push(Prim::Line { a, b, style: LineStyle::Annotation, element: None, pen: Some(solid) });
+            }
+            let outline = if breaks.is_empty() { outline } else { crate::breaks::apply(&outline, breaks, view.scale) };
+            d.prims.extend(outline.prims.iter().map(|prim| prim.mapped(map)));
         }
         // A schedule's title is in its first row.
         if matches!(view.kind, ViewKind::Schedule { .. }) {

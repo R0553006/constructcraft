@@ -380,8 +380,17 @@ pub struct ViewSet {
     /// (Annotation Crop: annotations are kept within a second boundary
     /// `offsets` outside the crop, and dropped whole beyond it, instead of
     /// being cut at the crop), `offsets` (`left`, `bottom`, `right`, `top`,
-    /// paper millimeters, 0 to 200; default 10) and `printed`. None of it
-    /// moves the view's marks in other views.
+    /// paper millimeters, 0 to 200; default 10), `printed`, `rotation` (the
+    /// crop turned about its center, degrees, -180 to 180), `shape` (Edit
+    /// Crop: a simple polygon `[[x, y], …]` of 3 to 256 points the view is
+    /// clipped to instead, its bounds becoming the crop; `null` goes back to
+    /// the rectangle; moving the crop moves it, resizing it drops it),
+    /// `breaks` (view breaks, at most 8: `{"axis": "vertical" | "horizontal",
+    /// "start", "end"}` in view meters, strips left out where the view is
+    /// placed on sheets, the parts on either side drawn 6 mm apart) and
+    /// `far_clip` (elevations: nothing farther than this from the front of
+    /// the model, meters, 0.1 to 10000; `null` draws all). None of it moves
+    /// the view's marks in other views.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crop_settings: Option<Value>,
     /// The view's sun (plans, ceiling plans, 3D views, elevations and
@@ -460,14 +469,27 @@ pub(crate) fn apply_render(current: Option<&RenderSettings>, patch: &Value) -> R
 /// serde form, refused when it names an unknown field or leaves an offset out of range.
 pub(crate) fn apply_crop_settings(current: &CropSettings, patch: &Value) -> Result<CropSettings> {
     let mut value = serde_json::to_value(current).map_err(|e| EngineError::invalid(e.to_string()))?;
+    // Fields left out of the stored form while at their default.
+    if let Value::Object(map) = &mut value {
+        for (key, empty) in [("far_clip", Value::Null), ("rotation", 0.0.into()), ("shape", Value::Null)] {
+            map.entry(key).or_insert(empty);
+        }
+        map.entry("breaks").or_insert_with(|| Value::Array(Vec::new()));
+    }
     known_fields(&value, patch, "crop_settings")?;
     merge(&mut value, patch);
     let settings: CropSettings =
         serde_json::from_value(value).map_err(|e| EngineError::invalid(format!("crop_settings: {e}")))?;
     if !settings.is_valid() {
         return Err(EngineError::invalid(format!(
-            "crop_settings: offsets run from 0 to {} mm",
-            cc_core::callout::MAX_ANNOTATION_OFFSET
+            "crop_settings: offsets run from 0 to {} mm, far_clip from {} to {} m, rotation from -180 to 180 \
+             degrees; a shape is a simple polygon of 3 to {} points; at most {} breaks, each from start to a \
+             larger end",
+            cc_core::callout::MAX_ANNOTATION_OFFSET,
+            cc_core::callout::MIN_FAR_CLIP,
+            cc_core::callout::MAX_FAR_CLIP,
+            cc_core::callout::MAX_SHAPE_POINTS,
+            cc_core::callout::MAX_BREAKS,
         )));
     }
     Ok(settings)
@@ -651,6 +673,7 @@ impl Command for ViewSet {
             if let Some(f) = phase_filter {
                 v.phase_filter = f;
             }
+            let old_crop = v.crop;
             match crop {
                 Some(Some(rect)) if callout_of_drafting => {
                     v.set_callout_rect(rect);
@@ -660,6 +683,25 @@ impl Command for ViewSet {
             }
             if let Some(settings) = crop_settings {
                 v.crop_settings = settings;
+            }
+            // An edited crop shape: moved with its rectangle; a rectangle
+            // resized or removed goes back to a rectangle; and the crop is
+            // the rectangle around the shape.
+            let shape_set = self.crop_settings.as_ref().is_some_and(|p| p.get("shape").is_some());
+            if crop.is_some() && !shape_set && v.crop_settings.shape.is_some() {
+                match (old_crop, v.crop) {
+                    (Some(a), Some(b)) if (a.size() - b.size()).abs().max_element() < 1e-9 => {
+                        let d = b.min - a.min;
+                        if let Some(s) = &mut v.crop_settings.shape {
+                            s.iter_mut().for_each(|p| *p += d);
+                        }
+                    }
+                    _ => v.crop_settings.shape = None,
+                }
+            }
+            if let Some(s) = &v.crop_settings.shape {
+                let (lo, hi) = s.iter().fold((s[0], s[0]), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+                v.crop = Some(cc_core::CropBox::new(lo, hi));
             }
             if let Some(sun) = sun {
                 v.sun = sun;

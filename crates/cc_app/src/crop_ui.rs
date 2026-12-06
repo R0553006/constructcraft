@@ -9,22 +9,31 @@
 //! side each, square to itself (`view_set`). None of it moves the view's
 //! marks in other views: a section's line, an elevation's marker or a
 //! callout follow the view's own definition.
+//!
+//! The crop can also be turned (Crop Rotation) or edited into any simple
+//! polygon (Edit Crop: its corners are dragged, a double click on a side
+//! adds one, on a corner takes it away; Reset Crop goes back to the
+//! rectangle). View breaks leave strips of the view out where it is placed
+//! on sheets: they show here as shaded strips whose sides are dragged.
+//! An elevation's Far Clipping sits with its extents.
 
 use crate::paint::{HIGHLIGHT, PREVIEW, Xf};
 use crate::state::AppState;
 use crate::t;
 use crate::table::row;
 use crate::tools::Drag;
-use cc_core::{CropBox, CropEdge, CropSettings, View, ViewId};
+use cc_core::{BreakAxis, CropBox, CropBreak, CropEdge, CropSettings, View, ViewId, ViewKind};
 use egui::{Color32, Painter, Pos2, Response, Shape, Stroke, Ui};
 use glam::DVec2;
 
-/// Screen distance at which an edge grip is grabbed, points.
+/// Screen distance at which a grip is grabbed, points.
 const GRIP_PX: f32 = 8.0;
 /// Screen distance at which the boundary is picked, points.
 const PICK_PX: f64 = 5.0;
 /// The boundary's ink on screen.
 const INK: Color32 = Color32::from_gray(70);
+/// The shade of a view break's strip.
+const STRIP: Color32 = Color32::from_rgba_premultiplied(40, 70, 120, 40);
 
 /// One side's offset of the annotation crop in a copy of the settings.
 type OffsetOf = fn(&mut CropSettings) -> &mut f64;
@@ -61,7 +70,7 @@ pub fn set(state: &mut AppState, id: ViewId, key: Option<u64>, f: impl FnOnce(&m
     if !view.kind.croppable() {
         return false;
     }
-    let mut settings = view.crop_settings;
+    let mut settings = view.crop_settings.clone();
     let fresh = crop_of(&view).is_none();
     if fresh {
         // A crop that does not clip yet: what `f` asks decides.
@@ -86,7 +95,7 @@ pub fn rows(ui: &mut Ui, state: &mut AppState, id: ViewId) {
     if !view.kind.croppable() {
         return;
     }
-    let s = view.crop_settings;
+    let s = view.crop_settings.clone();
     let mut active = crop_view_on(&view);
     if row(ui, &t!("prop-crop-view"), |ui| crate::table::checkbox(ui, &mut active)).changed() {
         set(state, id, None, |x| x.active = active);
@@ -95,7 +104,8 @@ pub fn rows(ui: &mut Ui, state: &mut AppState, id: ViewId) {
     if row(ui, &t!("prop-crop-region-visible"), |ui| crate::table::checkbox(ui, &mut visible)).changed() {
         set(state, id, None, |x| x.visible = visible);
     }
-    let has_crop = crop_of(&view).is_some();
+    let crop = crop_of(&view);
+    let has_crop = crop.is_some();
     let mut annotation = has_crop && s.annotation;
     let r = row(ui, &t!("prop-annotation-crop"), |ui| {
         ui.add_enabled(has_crop, crate::table::boxed(egui::Checkbox::without_text(&mut annotation)))
@@ -111,7 +121,7 @@ pub fn rows(ui: &mut Ui, state: &mut AppState, id: ViewId) {
             (t!("prop-annotation-offset-top"), |x| &mut x.offsets.top),
         ];
         for (i, (label, side)) in sides.into_iter().enumerate() {
-            let mut copy = s;
+            let mut copy = s.clone();
             let mut v = *side(&mut copy);
             let r = row(ui, &label, |ui| {
                 ui.add(
@@ -138,32 +148,174 @@ pub fn rows(ui: &mut Ui, state: &mut AppState, id: ViewId) {
             set(state, id, None, |x| x.printed = printed);
         }
     }
-}
-
-/// Outline of `rect` on screen, solid or dashed.
-fn outline(painter: &Painter, xf: &Xf, rect: CropBox, stroke: Stroke, dashed: bool) {
-    let c = rect.corners();
-    let mut pts: Vec<Pos2> = c.iter().map(|p| xf.to_screen(*p)).collect();
-    pts.push(pts[0]);
-    if dashed {
-        painter.extend(Shape::dashed_line(&pts, stroke, 6.0, 4.0));
-    } else {
-        painter.add(Shape::line(pts, stroke));
+    let Some(crop) = crop else { return };
+    // The crop turned about its center (an edited shape is turned by its corners).
+    if s.shape.is_none() {
+        let mut deg = s.rotation;
+        let r = row(ui, &t!("prop-crop-rotation"), |ui| {
+            ui.add(egui::DragValue::new(&mut deg).speed(0.5).range(-180.0..=180.0).suffix("°").max_decimals(2))
+        });
+        if r.changed() {
+            set(state, id, Some(crate::properties::key((id, "crop-rotation"))), |x| x.rotation = deg);
+        }
+        if r.drag_stopped() || r.lost_focus() {
+            state.session.doc.break_merge();
+        }
+    }
+    // Edit Crop: the outline becomes corners to drag; Reset Crop, the rectangle again.
+    row(ui, "", |ui| {
+        ui.horizontal(|ui| {
+            let edit = ui.button(t!("action-edit-crop")).on_hover_text(t!("tip-edit-crop"));
+            if edit.clicked() {
+                set(state, id, None, |x| {
+                    if x.shape.is_none() {
+                        x.shape = Some(x.outline(crop));
+                        x.rotation = 0.0;
+                    }
+                    x.visible = true;
+                });
+                state.crop_selection = Some(id);
+                state.selection.clear();
+            }
+            let edited = s.shape.is_some() || s.rotation != 0.0;
+            if ui.add_enabled(edited, egui::Button::new(t!("action-reset-crop"))).clicked() {
+                let bounds = s.bounds(crop);
+                crate::engine_edit::view(state, id, None, |v| {
+                    v.crop = Some(bounds);
+                    v.crop_settings.shape = None;
+                    v.crop_settings.rotation = 0.0;
+                });
+            }
+            edit
+        })
+        .inner
+    });
+    // View breaks: strips left out on sheets.
+    row(ui, &t!("prop-view-breaks"), |ui| {
+        ui.horizontal(|ui| {
+            let full = s.breaks.len() >= cc_core::callout::MAX_BREAKS;
+            let bounds = s.bounds(crop);
+            for (axis, label, tip) in [
+                (BreakAxis::Vertical, t!("action-add-break-vertical"), t!("tip-add-break-vertical")),
+                (BreakAxis::Horizontal, t!("action-add-break-horizontal"), t!("tip-add-break-horizontal")),
+            ] {
+                if ui.add_enabled(!full, egui::Button::new(label).small()).on_hover_text(tip).clicked() {
+                    let (c, size) = (bounds.center(), bounds.size());
+                    let (mid, w) = match axis {
+                        BreakAxis::Vertical => (c.x, size.x),
+                        BreakAxis::Horizontal => (c.y, size.y),
+                    };
+                    let half = (w * 0.1).max(cc_core::callout::MIN_CROP);
+                    set(state, id, None, |x| {
+                        x.breaks.push(CropBreak { axis, start: mid - half, end: mid + half });
+                        x.visible = true;
+                    });
+                    state.crop_selection = Some(id);
+                    state.selection.clear();
+                }
+            }
+        })
+        .response
+    })
+    .on_hover_text(t!("tip-view-breaks"));
+    for (i, b) in s.breaks.iter().copied().enumerate() {
+        let axis = match b.axis {
+            BreakAxis::Vertical => t!("break-vertical"),
+            BreakAxis::Horizontal => t!("break-horizontal"),
+        };
+        let label = format!("{} {} ({axis})", t!("prop-view-break"), i + 1);
+        let remove = row(ui, &label, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(format!(
+                    "{} – {}",
+                    cc_views::format::length(
+                        b.start
+                            - match b.axis {
+                                BreakAxis::Vertical => crop.min.x,
+                                BreakAxis::Horizontal => crop.min.y,
+                            }
+                    ),
+                    cc_views::format::length(b.end - b.start)
+                ));
+                ui.small_button(t!("action-remove")).on_hover_text(t!("tip-remove-break"))
+            })
+            .inner
+        });
+        if remove.clicked() {
+            set(state, id, None, |x| {
+                if i < x.breaks.len() {
+                    x.breaks.remove(i);
+                }
+            });
+        }
     }
 }
 
-/// Whether `p` lies within `tol` of the rectangle's sides.
-fn on_boundary(rect: CropBox, p: DVec2, tol: f64) -> bool {
-    let c = rect.corners();
-    (0..4).any(|i| cc_geom::polygon::closest_on_segment(c[i], c[(i + 1) % 4], p).0.distance(p) <= tol)
+/// An elevation's Far Clipping (nothing farther than the offset from the
+/// front of the model is drawn) for its Extents section.
+pub fn far_clip_rows(ui: &mut Ui, state: &mut AppState, id: ViewId) {
+    let Some(view) = state.project().view(id) else { return };
+    if !matches!(view.kind, ViewKind::Elevation { .. }) {
+        return;
+    }
+    let far = view.crop_settings.far_clip;
+    let mut on = far.is_some();
+    let r = row(ui, &t!("prop-far-clipping"), |ui| crate::table::checkbox(ui, &mut on))
+        .on_hover_text(t!("tip-far-clipping"));
+    if r.changed() {
+        crate::engine_edit::view(state, id, None, |v| {
+            v.crop_settings.far_clip = on.then_some(10.0);
+        });
+    }
+    if let Some(mut f) = far {
+        let r = row(ui, &t!("prop-depth"), |ui| {
+            ui.add(
+                crate::properties::length_drag(&mut f)
+                    .speed(0.05)
+                    .range(cc_core::callout::MIN_FAR_CLIP..=cc_core::callout::MAX_FAR_CLIP),
+            )
+        });
+        if r.changed() {
+            crate::engine_edit::view(state, id, Some(crate::properties::key((id, "far-clip"))), |v| {
+                v.crop_settings.far_clip = Some(f);
+            });
+        }
+        if r.drag_stopped() || r.lost_focus() {
+            state.session.doc.break_merge();
+        }
+    }
+}
+
+/// A closed outline on screen, solid or dashed.
+fn ring(painter: &Painter, xf: &Xf, pts: &[DVec2], stroke: Stroke, dashed: bool) {
+    let mut s: Vec<Pos2> = pts.iter().map(|p| xf.to_screen(*p)).collect();
+    if let Some(first) = s.first().copied() {
+        s.push(first);
+    }
+    if dashed {
+        painter.extend(Shape::dashed_line(&s, stroke, 6.0, 4.0));
+    } else {
+        painter.add(Shape::line(s, stroke));
+    }
+}
+
+/// The closest side of `pts` to `p` within `tol`: its index and the point on it.
+fn side_near(pts: &[DVec2], p: DVec2, tol: f64) -> Option<(usize, DVec2)> {
+    let n = pts.len();
+    (0..n)
+        .map(|i| {
+            let (q, _) = cc_geom::polygon::closest_on_segment(pts[i], pts[(i + 1) % n], p);
+            (i, q, q.distance(p))
+        })
+        .filter(|(_, _, d)| *d <= tol)
+        .min_by(|a, b| a.2.total_cmp(&b.2))
+        .map(|(i, q, _)| (i, q))
 }
 
 /// An edge grip: a small square on the side's midpoint, with a notch
 /// pointing outward (the way it moves).
 fn grip(painter: &Painter, at: Pos2, edge: CropEdge) {
-    let r = egui::Rect::from_center_size(at, egui::vec2(9.0, 9.0));
-    painter.rect_filled(r, 1.5, Color32::WHITE);
-    painter.rect_stroke(r, 1.5, Stroke::new(1.5, HIGHLIGHT), egui::StrokeKind::Middle);
+    square(painter, at);
     let out = match edge {
         CropEdge::Left => egui::vec2(-1.0, 0.0),
         CropEdge::Right => egui::vec2(1.0, 0.0),
@@ -179,6 +331,56 @@ fn grip(painter: &Painter, at: Pos2, edge: CropEdge) {
     ));
 }
 
+/// A plain grip square.
+fn square(painter: &Painter, at: Pos2) {
+    let r = egui::Rect::from_center_size(at, egui::vec2(9.0, 9.0));
+    painter.rect_filled(r, 1.5, Color32::WHITE);
+    painter.rect_stroke(r, 1.5, Stroke::new(1.5, HIGHLIGHT), egui::StrokeKind::Middle);
+}
+
+/// A view break's strip across `bounds`, as a rectangle on the view.
+fn strip(b: &CropBreak, bounds: CropBox) -> CropBox {
+    match b.axis {
+        BreakAxis::Vertical => CropBox::new(DVec2::new(b.start, bounds.min.y), DVec2::new(b.end, bounds.max.y)),
+        BreakAxis::Horizontal => CropBox::new(DVec2::new(bounds.min.x, b.start), DVec2::new(bounds.max.x, b.end)),
+    }
+}
+
+/// The midpoint of a strip's side: its start, or its end with `end`.
+fn strip_side_mid(b: &CropBreak, bounds: CropBox, end: bool) -> DVec2 {
+    let v = if end { b.end } else { b.start };
+    let c = bounds.center();
+    match b.axis {
+        BreakAxis::Vertical => DVec2::new(v, c.y),
+        BreakAxis::Horizontal => DVec2::new(c.x, v),
+    }
+}
+
+/// The view breaks' strips, shaded with dashed sides.
+fn draw_strips(painter: &Painter, xf: &Xf, breaks: &[CropBreak], bounds: CropBox, stroke: Stroke) {
+    for b in breaks {
+        let r = strip(b, bounds);
+        let rect = egui::Rect::from_two_pos(xf.to_screen(r.min), xf.to_screen(r.max));
+        painter.rect_filled(rect, 0.0, STRIP);
+        let c = r.corners();
+        let sides = match b.axis {
+            BreakAxis::Vertical => [(c[0], c[3]), (c[1], c[2])],
+            BreakAxis::Horizontal => [(c[0], c[1]), (c[3], c[2])],
+        };
+        for (a, e) in sides {
+            painter.extend(Shape::dashed_line(&[xf.to_screen(a), xf.to_screen(e)], stroke, 5.0, 4.0));
+        }
+    }
+}
+
+/// What a grip under the pointer moves.
+#[derive(Clone, Copy)]
+enum Grip {
+    Edge(CropEdge),
+    Vertex(usize),
+    Break(usize, bool),
+}
+
 /// The crop region of the active 2D view: drawn when visible (with any
 /// tool), and picked and resized with the Select tool (`select`). Returns
 /// `true` when it took the pointer this frame.
@@ -191,21 +393,37 @@ pub fn handle(
     xf: &Xf,
     select: bool,
 ) -> bool {
-    let Some(rect) = crop_of(view).filter(|_| view.crop_settings.visible) else {
-        if state.crop_selection == Some(view.id) {
+    let id = view.id;
+    let settings = &view.crop_settings;
+    let crop = crop_of(view);
+    // Break strips show whenever the view has a crop to break.
+    if let Some(rect) = crop
+        && !settings.breaks.is_empty()
+        && !matches!(state.interaction.drag, Some(Drag::CropBreak { view: v, .. }) if v == id)
+    {
+        draw_strips(painter, xf, &settings.breaks, settings.bounds(rect), Stroke::new(1.0, INK));
+    }
+    let Some(rect) = crop.filter(|_| settings.visible) else {
+        if state.crop_selection == Some(id) {
             state.crop_selection = None;
         }
         return false;
     };
-    let id = view.id;
-    let annotation = view.crop_settings.annotation_rect(rect, view.scale);
+    let outline = settings.outline(rect);
+    let bounds = settings.bounds(rect);
+    let annotation = settings.annotation_rect(rect, view.scale);
     let picked = state.crop_selection == Some(id) && state.selection.is_empty();
-    let dragging = matches!(state.interaction.drag, Some(Drag::CropEdge { view: v, .. }) if v == id);
+    let dragging = matches!(
+        state.interaction.drag,
+        Some(Drag::CropEdge { view: v, .. } | Drag::CropVertex { view: v, .. } | Drag::CropBreak { view: v, .. }) if v == id
+    );
     // The region: a thin line, the annotation crop dashed outside it.
     let ink = if picked { Stroke::new(2.0, HIGHLIGHT) } else { Stroke::new(1.0, INK) };
-    outline(painter, xf, rect, ink, false);
+    if !dragging {
+        ring(painter, xf, &outline, ink, false);
+    }
     if let Some(a) = annotation {
-        outline(painter, xf, a, Stroke::new(1.0, if picked { HIGHLIGHT } else { INK }), true);
+        ring(painter, xf, &a.corners(), Stroke::new(1.0, if picked { HIGHLIGHT } else { INK }), true);
     }
     if !select {
         return false;
@@ -214,59 +432,172 @@ pub fn handle(
     let tol = PICK_PX / xf.scale;
     let idle = state.interaction.drag.is_none();
 
-    // The picked region's edge grips.
-    let mut grips: Vec<(Pos2, CropEdge)> = Vec::new();
+    // The picked region's grips: the sides of a plain rectangle, the
+    // corners of an edited shape (a turned one is turned in its properties),
+    // the sides of the break strips.
+    let mut grips: Vec<(Pos2, Grip)> = Vec::new();
     if picked && !dragging {
-        for edge in CropEdge::ALL {
-            let at = xf.to_screen(rect.edge_mid(edge));
-            grip(painter, at, edge);
-            grips.push((at, edge));
+        if let Some(shape) = &settings.shape {
+            for (i, p) in shape.iter().enumerate() {
+                let at = xf.to_screen(*p);
+                square(painter, at);
+                grips.push((at, Grip::Vertex(i)));
+            }
+        } else if settings.rotation == 0.0 {
+            for edge in CropEdge::ALL {
+                let at = xf.to_screen(rect.edge_mid(edge));
+                grip(painter, at, edge);
+                grips.push((at, Grip::Edge(edge)));
+            }
+        }
+        for (i, b) in settings.breaks.iter().enumerate() {
+            for end in [false, true] {
+                let at = xf.to_screen(strip_side_mid(b, bounds, end));
+                square(painter, at);
+                grips.push((at, Grip::Break(i, end)));
+            }
         }
     }
-    let grip_at = |p: Pos2| grips.iter().find(|(at, _)| at.distance(p) <= GRIP_PX).map(|(_, e)| *e);
-    let hovering_boundary = raw.is_some_and(|p| on_boundary(rect, p, tol));
+    let grip_at = |p: Pos2| {
+        grips
+            .iter()
+            .map(|(at, g)| (at.distance(p), *g))
+            .filter(|(d, _)| *d <= GRIP_PX)
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, g)| g)
+    };
+    let hovering_boundary = raw.is_some_and(|p| side_near(&outline, p, tol).is_some());
     if idle {
-        if let Some(edge) = resp.hover_pos().and_then(grip_at) {
-            let icon = match edge {
-                CropEdge::Left | CropEdge::Right => egui::CursorIcon::ResizeHorizontal,
-                CropEdge::Bottom | CropEdge::Top => egui::CursorIcon::ResizeVertical,
-            };
+        let across = |axis: BreakAxis| match axis {
+            BreakAxis::Vertical => egui::CursorIcon::ResizeHorizontal,
+            BreakAxis::Horizontal => egui::CursorIcon::ResizeVertical,
+        };
+        let icon = match resp.hover_pos().and_then(grip_at) {
+            Some(Grip::Edge(CropEdge::Left | CropEdge::Right)) => Some(egui::CursorIcon::ResizeHorizontal),
+            Some(Grip::Edge(CropEdge::Bottom | CropEdge::Top)) => Some(egui::CursorIcon::ResizeVertical),
+            Some(Grip::Break(i, _)) => settings.breaks.get(i).map(|b| across(b.axis)),
+            Some(Grip::Vertex(_)) => Some(egui::CursorIcon::Move),
+            None => {
+                if hovering_boundary && !picked {
+                    ring(painter, xf, &outline, Stroke::new(2.0, HIGHLIGHT.gamma_multiply(0.7)), false);
+                }
+                None
+            }
+        };
+        if let Some(icon) = icon {
             ui.ctx().set_cursor_icon(icon);
-        } else if hovering_boundary && !picked {
-            outline(painter, xf, rect, Stroke::new(2.0, HIGHLIGHT.gamma_multiply(0.7)), false);
         }
     }
 
     if resp.drag_started_by(egui::PointerButton::Primary) {
         let origin = ui.input(|i| i.pointer.press_origin()).unwrap_or_default();
-        if let Some(edge) = grip_at(origin) {
-            state.interaction.drag = Some(Drag::CropEdge { view: id, edge });
-            return true;
-        }
-        return false;
+        let drag = match grip_at(origin) {
+            Some(Grip::Edge(edge)) => Drag::CropEdge { view: id, edge },
+            Some(Grip::Vertex(index)) => Drag::CropVertex { view: id, index },
+            Some(Grip::Break(index, end)) => Drag::CropBreak { view: id, index, end },
+            None => return false,
+        };
+        state.interaction.drag = Some(drag);
+        return true;
     }
 
-    if let Some(Drag::CropEdge { view: v, edge }) = state.interaction.drag.clone()
-        && v == id
-    {
-        let mut moved = None;
-        if let Some(raw) = raw.or(state.cursor) {
-            let step = crate::tools::round_step(xf.scale);
-            let next = rect.with_edge(edge, (raw / step).round() * step);
-            outline(painter, xf, next, Stroke::new(2.0, PREVIEW), false);
-            let size = next.size();
-            crate::tools::label(
-                painter,
-                xf.to_screen(raw),
-                format!("{} × {}", cc_views::format::length(size.x), cc_views::format::length(size.y)),
-            );
-            moved = (next.is_valid() && next != rect).then_some(next);
-        }
-        if resp.drag_stopped() {
-            state.interaction.drag = None;
-            if let Some(next) = moved {
-                crate::engine_edit::view(state, id, None, |x| x.crop = Some(next));
+    let step = crate::tools::round_step(xf.scale);
+    let snap = |p: DVec2| (p / step).round() * step;
+    match state.interaction.drag.clone() {
+        Some(Drag::CropEdge { view: v, edge }) if v == id => {
+            let mut moved = None;
+            if let Some(raw) = raw.or(state.cursor) {
+                let next = rect.with_edge(edge, snap(raw));
+                ring(painter, xf, &next.corners(), Stroke::new(2.0, PREVIEW), false);
+                let size = next.size();
+                crate::tools::label(
+                    painter,
+                    xf.to_screen(raw),
+                    format!("{} × {}", cc_views::format::length(size.x), cc_views::format::length(size.y)),
+                );
+                moved = (next.is_valid() && next != rect).then_some(next);
             }
+            if resp.drag_stopped() {
+                state.interaction.drag = None;
+                if let Some(next) = moved {
+                    crate::engine_edit::view(state, id, None, |x| x.crop = Some(next));
+                }
+            }
+            return true;
+        }
+        Some(Drag::CropVertex { view: v, index }) if v == id => {
+            let Some(shape) = settings.shape.clone() else {
+                state.interaction.drag = None;
+                return true;
+            };
+            let mut moved = None;
+            if let Some(raw) = raw.or(state.cursor)
+                && index < shape.len()
+            {
+                let mut next = shape.clone();
+                next[index] = snap(raw);
+                let ok = cc_core::callout::is_simple_polygon(&next);
+                ring(painter, xf, &next, Stroke::new(2.0, if ok { PREVIEW } else { Color32::RED }), false);
+                moved = (ok && next != shape).then_some(next);
+            }
+            if resp.drag_stopped() {
+                state.interaction.drag = None;
+                if let Some(next) = moved {
+                    set(state, id, None, |x| x.shape = Some(next));
+                }
+            }
+            return true;
+        }
+        Some(Drag::CropBreak { view: v, index, end }) if v == id => {
+            let mut moved = None;
+            if let Some(raw) = raw.or(state.cursor)
+                && let Some(b) = settings.breaks.get(index).copied()
+            {
+                let at = b.along(snap(raw));
+                let min = cc_core::callout::MIN_CROP;
+                let next = if end {
+                    CropBreak { end: at.max(b.start + min), ..b }
+                } else {
+                    CropBreak { start: at.min(b.end - min), ..b }
+                };
+                let mut all = settings.breaks.clone();
+                all[index] = next;
+                draw_strips(painter, xf, &all, bounds, Stroke::new(1.5, PREVIEW));
+                crate::tools::label(painter, xf.to_screen(raw), cc_views::format::length(next.end - next.start));
+                moved = (next != b && next.is_valid()).then_some(next);
+            }
+            if resp.drag_stopped() {
+                state.interaction.drag = None;
+                if let Some(next) = moved {
+                    set(state, id, None, |x| {
+                        if let Some(slot) = x.breaks.get_mut(index) {
+                            *slot = next;
+                        }
+                    });
+                }
+            }
+            return true;
+        }
+        _ => {}
+    }
+
+    // Edit Crop: a double click on a side adds a corner there, on a corner
+    // takes it away (a shape keeps three).
+    if picked
+        && resp.double_clicked()
+        && let Some(shape) = settings.shape.clone()
+        && let Some(p) = resp.interact_pointer_pos()
+    {
+        let mut next = shape.clone();
+        if let Some(Grip::Vertex(i)) = grip_at(p) {
+            if next.len() > 3 {
+                next.remove(i);
+            }
+        } else if let Some((i, q)) = side_near(&shape, xf.to_world(p), tol) {
+            next.insert(i + 1, q);
+        }
+        if next != shape && cc_core::callout::is_simple_polygon(&next) {
+            set(state, id, None, |x| x.shape = Some(next));
         }
         return true;
     }
