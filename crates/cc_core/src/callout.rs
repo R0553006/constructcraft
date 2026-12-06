@@ -97,6 +97,16 @@ impl CropOffsets {
         [&mut self.left, &mut self.bottom, &mut self.right, &mut self.top]
     }
 
+    /// The offset of one side, paper millimeters.
+    pub fn side_mut(&mut self, edge: CropEdge) -> &mut f64 {
+        match edge {
+            CropEdge::Left => &mut self.left,
+            CropEdge::Bottom => &mut self.bottom,
+            CropEdge::Right => &mut self.right,
+            CropEdge::Top => &mut self.top,
+        }
+    }
+
     /// Every side a number from 0 to [`MAX_ANNOTATION_OFFSET`].
     pub fn is_valid(&self) -> bool {
         [self.left, self.bottom, self.right, self.top].iter().all(|v| (0.0..=MAX_ANNOTATION_OFFSET).contains(v))
@@ -372,6 +382,21 @@ impl CropSettings {
         CropBox { min: lo, max: hi }
     }
 
+    /// The annotation crop's offset on `edge` (paper millimeters) that puts
+    /// that side through `p` (in the turned view), at 1:`scale`: how far `p`
+    /// lies outside the crop's side, from 0 to [`MAX_ANNOTATION_OFFSET`].
+    pub fn offset_through(&self, crop: CropBox, edge: CropEdge, p: DVec2, scale: u32) -> f64 {
+        let f = self.frame_bounds(crop);
+        let out = match edge {
+            CropEdge::Left => f.min.x - p.x,
+            CropEdge::Bottom => f.min.y - p.y,
+            CropEdge::Right => p.x - f.max.x,
+            CropEdge::Top => p.y - f.max.y,
+        };
+        let mm = out * 1000.0 / f64::from(scale.max(1));
+        if mm.is_finite() { mm.clamp(0.0, MAX_ANNOTATION_OFFSET) } else { 0.0 }
+    }
+
     /// The annotation crop on the model: [`Self::annotation_rect`]'s corners.
     pub fn annotation_region(&self, crop: CropBox, scale: u32) -> Option<Vec<DVec2>> {
         self.annotation_rect(crop, scale).map(|a| a.corners().map(|p| self.unframe(p)).to_vec())
@@ -458,9 +483,9 @@ pub struct Callout {
 }
 
 impl ViewKind {
-    /// Whether views of this kind can be cropped and hold callouts: floor
-    /// and ceiling plans, sections and elevations.
-    pub fn croppable(&self) -> bool {
+    /// Whether views of this kind hold callouts: floor and ceiling plans,
+    /// sections and elevations.
+    pub fn holds_callouts(&self) -> bool {
         matches!(
             self,
             ViewKind::FloorPlan { .. }
@@ -470,6 +495,47 @@ impl ViewKind {
                 | ViewKind::InteriorElevation { .. }
         )
     }
+
+    /// Whether views of this kind can be cropped: those that hold callouts,
+    /// and 3D views (whose crop goes with the camera, see [`View::drawn_crop`]).
+    pub fn croppable(&self) -> bool {
+        self.holds_callouts() || matches!(self, ViewKind::ThreeD { .. })
+    }
+}
+
+/// A 3D view's crop turns with nothing but its camera: no rotation, edited
+/// shape or breaks.
+pub fn crop_settings_fit_3d(s: &CropSettings) -> bool {
+    s.rotation == 0.0 && s.shape.is_none() && s.breaks.is_empty()
+}
+
+impl View {
+    /// Where the view's crop lies on its drawing. A 3D view keeps its crop
+    /// with its camera, about the target as the camera sees it (meters
+    /// across and up the screen), so it stays where it is on screen as the
+    /// camera orbits and pans; its drawing has the model projected along
+    /// the camera about the origin, where the crop moves to here.
+    pub fn drawn_crop(&self) -> Option<CropBox> {
+        let crop = self.crop?;
+        match &self.kind {
+            ViewKind::ThreeD { camera, .. } => Some(crop.translated(camera_screen_origin(camera))),
+            _ => Some(crop),
+        }
+    }
+}
+
+/// The camera's screen axes on the model, right and up (as 3D views
+/// draw: see `cc_views::projected`).
+pub fn camera_axes(camera: &crate::CameraState) -> (glam::DVec3, glam::DVec3) {
+    let forward = camera.forward().normalize();
+    let right = forward.cross(glam::DVec3::Z).try_normalize().unwrap_or(glam::DVec3::X);
+    (right, right.cross(forward))
+}
+
+/// Where a 3D view's target lies on its drawing.
+pub fn camera_screen_origin(camera: &crate::CameraState) -> DVec2 {
+    let (right, up) = camera_axes(camera);
+    DVec2::new(camera.target.dot(right), camera.target.dot(up))
 }
 
 impl View {
@@ -569,7 +635,7 @@ impl Project {
                 repairs += 1;
             }
             let Some(c) = view.callout else { continue };
-            let parent = kinds.get(&c.parent).filter(|k| k.croppable() && c.parent != view.id);
+            let parent = kinds.get(&c.parent).filter(|k| k.holds_callouts() && c.parent != view.id);
             let ok = match parent {
                 None => false,
                 Some(_) if view.is_drafting() => c.rect.is_some_and(|r| r.is_valid()),
@@ -592,6 +658,19 @@ impl Project {
 mod tests {
     use super::*;
     use crate::LevelId;
+
+    #[test]
+    fn an_annotation_side_dragged_to_a_point_sets_its_offset_on_paper() {
+        let rect = CropBox::new(DVec2::ZERO, DVec2::new(4.0, 2.0));
+        let s = CropSettings { annotation: true, ..Default::default() };
+        // 1 m left of the crop at 1:100 is 10 mm on paper; inside it, none.
+        assert!((s.offset_through(rect, CropEdge::Left, DVec2::new(-1.0, 1.0), 100) - 10.0).abs() < 1e-9);
+        assert_eq!(s.offset_through(rect, CropEdge::Top, DVec2::new(2.0, 1.0), 100), 0.0);
+        assert_eq!(s.offset_through(rect, CropEdge::Right, DVec2::new(1e6, 1.0), 100), MAX_ANNOTATION_OFFSET);
+        let mut o = s.offsets;
+        *o.side_mut(CropEdge::Bottom) = 25.0;
+        assert_eq!((o.bottom, o.left), (25.0, DEFAULT_ANNOTATION_OFFSET));
+    }
 
     #[test]
     fn crop_settings_take_a_shape_a_turn_breaks_and_a_far_clip() {

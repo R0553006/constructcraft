@@ -367,7 +367,9 @@ pub struct ViewSet {
     pub phase_filter: Option<Option<Ref>>,
     /// Crop rectangle: two opposite corners in the view's drawing
     /// coordinates (plans, sections and elevations draw nothing of the model
-    /// outside it), or `null` to show everything. For a detail view this is
+    /// outside it), or `null` to show everything. A 3D view's crop goes with
+    /// its camera: meters across and up the screen about the camera's target,
+    /// so it stays put as the view orbits and pans. For a detail view this is
     /// its callout in the parent; for a drafting view a callout points to,
     /// it moves that callout.
     #[serde(default, deserialize_with = "refs::nullable", skip_serializing_if = "Option::is_none")]
@@ -605,7 +607,15 @@ impl Command for ViewSet {
         }
         let crop_settings = match &self.crop_settings {
             Some(_) if !view.kind.croppable() => return Err(EngineError::invalid("this view cannot be cropped")),
-            Some(patch) => Some(apply_crop_settings(&view.crop_settings, patch)?),
+            Some(patch) => {
+                let s = apply_crop_settings(&view.crop_settings, patch)?;
+                if matches!(view.kind, ViewKind::ThreeD { .. }) && !cc_core::callout::crop_settings_fit_3d(&s) {
+                    return Err(EngineError::invalid(
+                        "a 3D view's crop turns with its camera: it takes no rotation, shape or breaks",
+                    ));
+                }
+                Some(s)
+            }
             None => None,
         };
         let sun = match &self.sun {

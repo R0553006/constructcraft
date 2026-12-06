@@ -131,7 +131,7 @@ pub fn compose(
         if vp.show_crop
             && !(settings.visible && settings.printed)
             && view.kind.croppable()
-            && let Some(rect) = view.crop.filter(cc_core::CropBox::is_valid)
+            && let Some(rect) = view.drawn_crop().filter(cc_core::CropBox::is_valid)
         {
             let solid = crate::Pen { weight: Some(SHEET_CROP_PEN_MM), ..Default::default() };
             let dashed = crate::Pen { pattern: Some(cc_core::LinePattern::Dash), ..solid };

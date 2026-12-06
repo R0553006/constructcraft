@@ -106,7 +106,7 @@ pub fn generate_temporary(
         .map(|skip| Indoors::of(project, geom, Some(skip), view.detail));
     let look = Look::of(project, geom, view, skip.as_ref(), indoors.as_ref());
     // The crop of the drawing: the view's own, or an interior elevation's space.
-    let mut crop = view.crop;
+    let mut crop = view.drawn_crop();
     // The space an interior elevation is fitted to, whose floor and ceiling it draws.
     let mut space = None;
     let mut d = match &view.kind {
@@ -271,9 +271,10 @@ pub fn generate_temporary(
 
 /// How `view` is turned on screen, on sheets and in exports (see
 /// [`cc_core::CropSettings::frame`]): its crop's turn, as a unit vector
-/// (cos, sin); `DVec2::X` for a view without a crop.
+/// (cos, sin); `DVec2::X` for a view without a crop, and for 3D views
+/// (which turn with their camera).
 pub fn view_turn(view: &View) -> glam::DVec2 {
-    if view.kind.croppable() && view.crop.is_some_and(|r| r.is_valid()) {
+    if view.kind.holds_callouts() && view.crop.is_some_and(|r| r.is_valid()) {
         view.crop_settings.turn()
     } else {
         glam::DVec2::X

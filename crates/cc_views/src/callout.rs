@@ -42,7 +42,7 @@ impl CalloutHandle {
 /// The marks of the callouts drawn in `view`, each listed in `d.callouts`;
 /// those the view's graphics hide are left out.
 pub(crate) fn marks(d: &mut Drawing2D, project: &Project, view: &View) {
-    if !view.kind.croppable() {
+    if !view.kind.holds_callouts() {
         return;
     }
     let k = f64::from(view.scale.max(1)) / 1000.0;
