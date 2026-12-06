@@ -59,7 +59,7 @@ pub use plan::{is_structural, plan, plan_of, section_pieces};
 pub use projected::{Frame, Look, axonometric, elevation, section, view_frame};
 pub use schedule::{Cell, Row, Table, field_value, schedule, schedule_where, to_csv, totaled_by_default};
 pub use shadow::{Catch as ShadowCatch, Indoors, Shadows, Skip as ShadowSkip, Storey};
-pub use sheet::{MARGIN, PlacedViewport, Sheet, SheetEnv, compose as compose_sheet, title_block_drawing};
+pub use sheet::{MARGIN, PlacedTitle, PlacedViewport, Sheet, SheetEnv, compose as compose_sheet, title_block_drawing};
 pub use sun_path::{SunDiagram, SunLabel, SunLabelKind, SunLine, SunLineKind, SunText, diagram as sun_diagram};
 
 use cc_core::{Project, View, ViewKind};

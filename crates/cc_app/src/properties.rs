@@ -3824,6 +3824,64 @@ fn viewport_props(ui: &mut Ui, state: &mut AppState, sheet: ViewId, index: usize
             finish(state, &r);
         }
     });
+    let set_vp = |state: &mut AppState, k: Option<u64>, f: &dyn Fn(&mut cc_core::Viewport)| {
+        crate::engine_edit::view(state, sheet, k, |x| {
+            if let ViewKind::Sheet { viewports, .. } = &mut x.kind
+                && let Some(vp) = viewports.get_mut(index)
+            {
+                f(vp);
+            }
+        });
+    };
+    // The title: its line's length (by default half the drawing's width, at
+    // most 60 mm), where it is, and whether the view's crop shows here.
+    let placed = state.sheet(sheet).and_then(|s| s.viewports.iter().find(|p| p.index == index).cloned());
+    let has_title = placed.as_ref().is_none_or(|p| p.title.is_some());
+    section(ui, "viewport-title", t!("section-viewport-title"), |ui| {
+        if has_title {
+            let auto = placed.as_ref().map_or(60.0, |p| p.half.x.min(60.0));
+            let mut line = vp.title_line.unwrap_or(auto);
+            let mut reset = false;
+            let r = row(ui, &t!("prop-title-line"), |ui| {
+                ui.horizontal(|ui| {
+                    let r = ui.add(
+                        paper_drag(&mut line)
+                            .speed(0.5)
+                            .range(cc_core::MIN_TITLE_LINE..=cc_core::MAX_TITLE_LINE)
+                            .fixed_decimals(1),
+                    );
+                    if vp.title_line.is_some() && ui.small_button(t!("prop-title-line-auto")).clicked() {
+                        reset = true;
+                    }
+                    r
+                })
+                .inner
+            });
+            if reset {
+                set_vp(state, None, &|vp| vp.title_line = None);
+            } else if r.changed() {
+                set_vp(state, Some(key((sheet, index, "title-line"))), &|vp| vp.title_line = Some(line));
+            }
+            finish(state, &r);
+        }
+        let mut show = vp.show_crop;
+        let croppable = state.project().view(vp.view).is_some_and(|v| v.kind.croppable() && v.crop.is_some());
+        let r = row(ui, &t!("prop-viewport-show-crop"), |ui| {
+            ui.add_enabled(croppable, crate::table::boxed(egui::Checkbox::without_text(&mut show)))
+        })
+        .on_hover_text(t!("tip-viewport-show-crop"));
+        if r.changed() {
+            set_vp(state, None, &|vp| vp.show_crop = show);
+        }
+        if has_title {
+            padded(ui, |ui| {
+                let moved = vp.title_offset != glam::DVec2::ZERO;
+                if ui.add_enabled(moved, egui::Button::new(t!("prop-title-reset"))).clicked() {
+                    set_vp(state, None, &|vp| vp.title_offset = glam::DVec2::ZERO);
+                }
+            });
+        }
+    });
     padded(ui, |ui| {
         ui.horizontal(|ui| {
             if ui.button(t!("browser-open")).clicked() {

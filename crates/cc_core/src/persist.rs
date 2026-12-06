@@ -24,7 +24,9 @@ use std::path::Path;
 /// 40: slanted walls (`Wall::cross_section`, `slant_angle`), which older builds would drop.
 /// 41: a group's `source` (the group it was placed as a copy of), which older builds would drop.
 /// 42: a view's crop settings (`View::crop_settings`: crop view, crop
-/// region visible, annotation crop), which older builds would drop.
+/// region visible, annotation crop) and a viewport's title placement and
+/// crop on the sheet (`Viewport::title_offset`, `title_line`, `show_crop`),
+/// which older builds would drop.
 pub const FORMAT_VERSION: u32 = 42;
 
 /// Largest project file read, bytes (pictures and textures are kept in it).

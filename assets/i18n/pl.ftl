@@ -3042,6 +3042,12 @@ prop-annotation-offset-right = Przycięcie opisów z prawej
 prop-annotation-offset-top = Przycięcie opisów od góry
 prop-crop-printed = Drukuj granicę przycięcia
 tip-crop-printed = Rysuje granicę przycięcia także na arkuszach, wydrukach i w eksporcie (wyłączone: tylko na ekranie).
+section-viewport-title = Tytuł widoku
+prop-title-line = Długość linii tytułu
+prop-title-line-auto = Automatyczna
+prop-title-reset = Przywróć położenie tytułu
+prop-viewport-show-crop = Pokaż granicę przycięcia
+tip-viewport-show-crop = Rysuje granicę przycięcia widoku wokół tej rzutni na arkuszu, wydrukach i w eksporcie.
 ## Site location
 dlg-site-location = Lokalizacja działki
 cmd-desc-site-location = Umieść projekt na mapie: adres, szerokość, długość, wysokość i północ geograficzna; wczytaj otoczenie z OpenStreetMap.

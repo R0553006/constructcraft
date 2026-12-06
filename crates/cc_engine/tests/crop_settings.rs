@@ -115,3 +115,36 @@ fn a_section_crop_does_not_move_its_line_in_the_plan() {
     }
     assert!(before.0.distance(DVec2::new(2.0, -3.0)) < 1e-9 || before.1.distance(DVec2::new(2.0, -3.0)) < 1e-9);
 }
+
+#[test]
+fn a_viewport_title_moves_and_stretches_and_its_crop_shows_on_request() {
+    let mut s = Session::default();
+    let plan = first_plan(&mut s);
+    let sheet = run(&mut s, "view_create", json!({"kind": "sheet"}));
+    let sheet = sheet["id"].as_u64().unwrap();
+    run(
+        &mut s,
+        "sheet_place_view",
+        json!({"sheet": sheet, "view": plan.0, "center": [200.0, 150.0], "move_from_sheet": true}),
+    );
+    let viewport = |s: &mut Session| run(s, "view_get", json!({"view": sheet}))["params"]["viewports"][0].clone();
+    let mut vp = viewport(&mut s);
+    assert!(vp.get("title_offset").is_none() && vp.get("show_crop").is_none(), "defaults are not written: {vp}");
+    vp["title_offset"] = json!([12.0, -8.0]);
+    vp["title_line"] = json!(45.0);
+    vp["show_crop"] = json!(true);
+    run(&mut s, "view_set", json!({"view": sheet, "params": {"viewports": [vp]}}));
+    let got = viewport(&mut s);
+    assert_eq!(got["title_offset"], json!([12.0, -8.0]));
+    assert_eq!(got["title_line"], 45.0);
+    assert_eq!(got["show_crop"], true);
+    assert_eq!(got["center"], json!([200.0, 150.0]), "the viewport stays put");
+    // Out of limits.
+    for (field, bad) in [("title_line", json!(1.0)), ("title_line", json!(1e6)), ("title_offset", json!([1e7, 0.0]))] {
+        let mut wrong = got.clone();
+        wrong[field] = bad;
+        assert!(s.execute("view_set", json!({"view": sheet, "params": {"viewports": [wrong]}})).is_err(), "{field}");
+    }
+    run(&mut s, "undo", json!({}));
+    assert!(viewport(&mut s).get("title_offset").is_none());
+}
