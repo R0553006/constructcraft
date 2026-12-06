@@ -1704,7 +1704,7 @@ impl UiCommand {
             Dimension(_) if Tool::for_category(project, Category::Dimension).is_none() => Some(t!("msg-no-type")),
             Text if Tool::for_category(project, Category::Text).is_none() => Some(t!("msg-no-type")),
             LevelMarkPlan if !active_view_is(state, cc_core::View::is_plan) => Some(t!("msg-open-plan")),
-            Callout if !active_view_is(state, |v| v.kind.croppable()) => Some(t!("why-callout-view")),
+            Callout if !active_view_is(state, |v| v.kind.holds_callouts()) => Some(t!("why-callout-view")),
             InteriorElevation if !active_view_is(state, |v| matches!(v.kind, cc_core::ViewKind::FloorPlan { .. })) => {
                 Some(t!("msg-open-plan"))
             }

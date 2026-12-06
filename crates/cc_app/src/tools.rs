@@ -623,6 +623,11 @@ pub enum Drag {
         index: usize,
         end: bool,
     },
+    /// A side grip of a view's annotation crop: sets that side's offset.
+    CropAnnotation {
+        view: ViewId,
+        edge: cc_core::CropEdge,
+    },
     /// A hotspot of a scripted component, at elevation `z` (absolute).
     Hotspot {
         id: ElementId,
@@ -1833,7 +1838,7 @@ pub fn handle(
             crate::text_tool::add_leader_tool(ui, resp, painter, state, view, *id, xf, px_per_mm)
         }
         // Callouts go in plans, ceiling plans, sections and elevations.
-        (Tool::Callout, _) if view.kind.croppable() => crate::callout_ui::tool(ui, resp, painter, state, view, xf),
+        (Tool::Callout, _) if view.kind.holds_callouts() => crate::callout_ui::tool(ui, resp, painter, state, view, xf),
         // Regions are sketched in any view that holds drawings, in its coordinates.
         (Tool::Sketch { category: Category::FilledRegion | Category::MaskingRegion, .. }, level)
             if cc_views::hosts_cad(&view.kind) =>
@@ -5255,6 +5260,7 @@ fn select(
                 | Drag::CropEdge { .. }
                 | Drag::CropVertex { .. }
                 | Drag::CropBreak { .. }
+                | Drag::CropAnnotation { .. }
                 | Drag::Tag { .. }
                 | Drag::TagRotate { .. }
                 | Drag::FittingTag { .. }

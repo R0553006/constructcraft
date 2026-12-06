@@ -470,6 +470,10 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId, render_state: Op
     let (resp, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
     let rect = resp.rect;
     let aspect = rect.width() / rect.height().max(1.0);
+    // The crop region: its view, whether it is picked, and the Select tool to pick it.
+    let crop_view = state.project().view(view_id).cloned();
+    let crop_picked = state.crop_selection == Some(view_id) && state.selection.is_empty();
+    let select_tool = state.tool == crate::tools::Tool::Select;
     let Some(rs) = render_state else {
         painter.text(
             rect.center(),
@@ -525,6 +529,12 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId, render_state: Op
         ui.ctx().request_repaint();
     }
     let zooming = v3.region(ui, &resp, &painter, rect);
+    // A crop grip being dragged takes the pointer as the zoom window does.
+    let crop_in = match &crop_view {
+        Some(v) => crate::crop3d::input(ui, &resp, v, &v3.camera, rect, crop_picked, select_tool),
+        None => crate::crop3d::Input::default(),
+    };
+    let zooming = zooming || crop_in.taking;
     if resp.dragged() {
         v3.anim = None;
     }
@@ -601,6 +611,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId, render_state: Op
     let menu_click = resp.secondary_clicked() && state.tool == crate::tools::Tool::Select;
     if (resp.clicked() || menu_click)
         && !zooming
+        && !crop_in.took_click
         && !modifying
         && !held
         && let Some(pos) = resp.interact_pointer_pos()
@@ -696,6 +707,9 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId, render_state: Op
     }
     // The sun path over the image, under the selection box, the cube and the tools.
     v3.sun.paint(&painter, &crate::modify3d::Frame::new(rect, v3.camera));
+    if let Some(v) = &crop_view {
+        crate::crop3d::paint(&painter, v, &v3.camera, rect, crop_picked, &crop_in);
+    }
     if let Some(start) = v3.select_start {
         let cur = resp.interact_pointer_pos().or(resp.hover_pos()).unwrap_or(start);
         crate::tools::select_box(&painter, start, cur);
@@ -808,6 +822,21 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId, render_state: Op
     if let Some(cmd) = crate::canvas::view_toolbar(ui, state, rect, view_id, nav) {
         crate::canvas::zoom(state, view_id, cmd, 1.0);
         ui.ctx().request_repaint();
+    }
+    // The crop picked, let go of or resized.
+    match crop_in.pick {
+        Some(true) => {
+            state.crop_selection = Some(view_id);
+            state.selection.clear();
+        }
+        Some(false) => state.crop_selection = None,
+        None => {}
+    }
+    if let Some(crop) = crop_in.set {
+        crate::engine_edit::view(state, view_id, None, |v| v.crop = Some(crop));
+    }
+    if let Some((edge, mm)) = crop_in.offset {
+        crate::crop_ui::set(state, view_id, None, |s| *s.offsets.side_mut(edge) = mm);
     }
     let Some(v3) = state.view3d.get_mut(&view_id) else { return };
 

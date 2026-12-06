@@ -6,7 +6,7 @@
 // Test helpers outside #[test] functions may fail loudly.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use cc_core::ViewId;
+use cc_core::{ViewId, ViewKind};
 use cc_engine::Session;
 use cc_views::{LineStyle, Prim};
 use glam::DVec2;
@@ -88,10 +88,9 @@ fn settings_are_checked() {
     assert_eq!(out["crop_settings"]["offsets"]["left"], 25.0);
     assert_eq!(out["crop_settings"]["offsets"]["top"], 10.0, "other sides keep theirs");
     // Views that cannot be cropped take none.
-    let views = run(&mut s, "views_list", json!({"category": "three_d"}));
-    let three_d = views[0]["id"].as_u64().unwrap();
-    assert!(s.execute("view_set", json!({"view": three_d, "crop_settings": {"visible": true}})).is_err());
-    assert!(run(&mut s, "view_get", json!({"view": three_d}))["crop_settings"].is_null());
+    let legend = run(&mut s, "view_create", json!({"kind": "legend"}))["id"].as_u64().unwrap();
+    assert!(s.execute("view_set", json!({"view": legend, "crop_settings": {"visible": true}})).is_err());
+    assert!(run(&mut s, "view_get", json!({"view": legend}))["crop_settings"].is_null());
 }
 
 #[test]
@@ -302,4 +301,28 @@ fn settings_written_out_whole_go_back_to_no_turn_and_no_breaks() {
     let got = out["crop_settings"].clone();
     run(&mut s, "view_set", json!({"view": plan.0, "crop_settings": got.clone()}));
     assert_eq!(run(&mut s, "view_get", json!({"view": plan.0}))["crop_settings"], got);
+}
+
+#[test]
+fn a_3d_view_crops_about_its_camera() {
+    let mut s = Session::default();
+    run(&mut s, "wall_create", json!({"start": [0.0, 0.0], "end": [10.0, 0.0]}));
+    let three_d = ViewId(run(&mut s, "views_list", json!({"category": "three_d"}))[0]["id"].as_u64().unwrap());
+    let whole = s.drawing(three_d).unwrap().bounds().unwrap();
+    // A 2 m square about the camera's target, as the camera sees it.
+    run(&mut s, "view_set", json!({"view": three_d.0, "crop": [[-1.0, -1.0], [1.0, 1.0]]}));
+    let view = s.project().view(three_d).unwrap().clone();
+    let rect = view.drawn_crop().unwrap();
+    let ViewKind::ThreeD { camera, .. } = &view.kind else { panic!("3D view") };
+    assert!(rect.center().distance(cc_core::callout::camera_screen_origin(camera)) < 1e-9);
+    let (lo, hi) = s.drawing(three_d).unwrap().bounds().unwrap();
+    assert!(lo.cmpge(rect.min - DVec2::splat(1e-6)).all() && hi.cmple(rect.max + DVec2::splat(1e-6)).all());
+    assert!((hi - lo).length() < (whole.1 - whole.0).length(), "the crop leaves part of the model out");
+    // It turns only with its camera.
+    assert!(s.execute("view_set", json!({"view": three_d.0, "crop_settings": {"rotation": 10.0}})).is_err());
+    let breaks = json!([{"axis": "vertical", "start": 0.0, "end": 0.5}]);
+    assert!(s.execute("view_set", json!({"view": three_d.0, "crop_settings": {"breaks": breaks}})).is_err());
+    // And holds no callouts.
+    let callout = json!({"parent": three_d.0, "rect": [[-0.5, -0.5], [0.5, 0.5]]});
+    assert!(s.execute("callout_create", callout).is_err());
 }

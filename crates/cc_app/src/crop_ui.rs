@@ -31,7 +31,7 @@ const GRIP_PX: f32 = 8.0;
 /// Screen distance at which the boundary is picked, points.
 const PICK_PX: f64 = 5.0;
 /// The boundary's ink on screen.
-const INK: Color32 = Color32::from_gray(70);
+pub(crate) const INK: Color32 = Color32::from_gray(70);
 /// The shade of a view break's strip.
 const STRIP: Color32 = Color32::from_rgba_premultiplied(40, 70, 120, 40);
 
@@ -57,6 +57,13 @@ pub fn region_visible(view: &View) -> bool {
 /// A crop around everything the view draws now, a little larger, for a view
 /// that gets its first crop (as Revit's crop region starts at the extents).
 fn extents_crop(state: &mut AppState, id: ViewId) -> Option<CropBox> {
+    // A 3D view: what shows of it now, a little inside the screen's edges.
+    if let Some(v3) = state.view3d.get(&id) {
+        let [w, h] = v3.pixel_size.unwrap_or([4, 3]);
+        let tall = v3.camera.view_height(crate::view3d::HALF_FOV_DEG * 2.0) * 0.45;
+        let half = DVec2::new(tall * f64::from(w.max(1)) / f64::from(h.max(1)), tall);
+        return Some(CropBox::new(-half, half)).filter(CropBox::is_valid);
+    }
     let (lo, hi) = state.drawing(id)?.bounds()?;
     let pad = ((hi - lo).max_element() * 0.02).max(0.5);
     Some(CropBox::new(lo - DVec2::splat(pad), hi + DVec2::splat(pad))).filter(CropBox::is_valid)
@@ -149,6 +156,10 @@ pub fn rows(ui: &mut Ui, state: &mut AppState, id: ViewId) {
         }
     }
     let Some(crop) = crop else { return };
+    // A 3D view's crop turns with its camera: no rotation, shape or breaks.
+    if matches!(view.kind, cc_core::ViewKind::ThreeD { .. }) {
+        return;
+    }
     // The view turned: the crop turns on the model, the view with it.
     {
         let mut deg = s.rotation;
@@ -312,7 +323,7 @@ fn side_near(pts: &[DVec2], p: DVec2, tol: f64) -> Option<(usize, DVec2)> {
 
 /// An edge grip: a small square on the side's midpoint, with a notch
 /// pointing outward (the way it moves).
-fn grip(painter: &Painter, at: Pos2, edge: CropEdge) {
+pub(crate) fn grip(painter: &Painter, at: Pos2, edge: CropEdge) {
     square(painter, at);
     let out = match edge {
         CropEdge::Left => egui::vec2(-1.0, 0.0),
@@ -385,12 +396,20 @@ fn draw_strips(
     }
 }
 
+/// The annotation crop's offset on `edge` through `p` (in the turned view),
+/// paper millimeters to the half millimeter.
+pub(crate) fn annotation_offset(s: &CropSettings, crop: CropBox, edge: CropEdge, p: DVec2, scale: u32) -> f64 {
+    (s.offset_through(crop, edge, p, scale) * 2.0).round() / 2.0
+}
+
 /// What a grip under the pointer moves.
 #[derive(Clone, Copy)]
 enum Grip {
     Edge(CropEdge),
     Vertex(usize),
     Break(usize, bool),
+    /// A side of the annotation crop.
+    Annotation(CropEdge),
 }
 
 /// The crop region of the active 2D view: drawn when visible (with any
@@ -428,15 +447,21 @@ pub fn handle(
     let picked = state.crop_selection == Some(id) && state.selection.is_empty();
     let dragging = matches!(
         state.interaction.drag,
-        Some(Drag::CropEdge { view: v, .. } | Drag::CropVertex { view: v, .. } | Drag::CropBreak { view: v, .. }) if v == id
+        Some(
+            Drag::CropEdge { view: v, .. }
+                | Drag::CropVertex { view: v, .. }
+                | Drag::CropBreak { view: v, .. }
+                | Drag::CropAnnotation { view: v, .. }
+        ) if v == id
     );
+    let sizing_annotation = matches!(state.interaction.drag, Some(Drag::CropAnnotation { view: v, .. }) if v == id);
     // The region: a thin line, the annotation crop dashed outside it.
     let ink = if picked { Stroke::new(2.0, HIGHLIGHT) } else { Stroke::new(1.0, INK) };
-    if !dragging {
+    if !dragging || sizing_annotation {
         ring(painter, xf, &outline, ink, false);
     }
-    if let Some(a) = annotation {
-        ring(painter, xf, &a, Stroke::new(1.0, if picked { HIGHLIGHT } else { INK }), true);
+    if let Some(a) = annotation.as_ref().filter(|_| !sizing_annotation) {
+        ring(painter, xf, a, Stroke::new(1.0, if picked { HIGHLIGHT } else { INK }), true);
     }
     if !select {
         return false;
@@ -446,8 +471,8 @@ pub fn handle(
     let idle = state.interaction.drag.is_none();
 
     // The picked region's grips: the sides of a plain rectangle, the
-    // corners of an edited shape,
-    // the sides of the break strips.
+    // corners of an edited shape, the sides of the break strips and of the
+    // annotation crop.
     let mut grips: Vec<(Pos2, Grip)> = Vec::new();
     if picked && !dragging {
         if let Some(shape) = &settings.shape {
@@ -470,6 +495,13 @@ pub fn handle(
                 grips.push((at, Grip::Break(i, end)));
             }
         }
+        if let Some(a) = settings.annotation_rect(rect, view.scale) {
+            for edge in CropEdge::ALL {
+                let at = xf.to_screen(settings.unframe(a.edge_mid(edge)));
+                grip(painter, at, edge);
+                grips.push((at, Grip::Annotation(edge)));
+            }
+        }
     }
     let grip_at = |p: Pos2| {
         grips
@@ -486,8 +518,12 @@ pub fn handle(
             BreakAxis::Horizontal => egui::CursorIcon::ResizeVertical,
         };
         let icon = match resp.hover_pos().and_then(grip_at) {
-            Some(Grip::Edge(CropEdge::Left | CropEdge::Right)) => Some(egui::CursorIcon::ResizeHorizontal),
-            Some(Grip::Edge(CropEdge::Bottom | CropEdge::Top)) => Some(egui::CursorIcon::ResizeVertical),
+            Some(Grip::Edge(CropEdge::Left | CropEdge::Right) | Grip::Annotation(CropEdge::Left | CropEdge::Right)) => {
+                Some(egui::CursorIcon::ResizeHorizontal)
+            }
+            Some(Grip::Edge(CropEdge::Bottom | CropEdge::Top) | Grip::Annotation(CropEdge::Bottom | CropEdge::Top)) => {
+                Some(egui::CursorIcon::ResizeVertical)
+            }
             Some(Grip::Break(i, _)) => settings.breaks.get(i).map(|b| across(b.axis)),
             Some(Grip::Vertex(_)) => Some(egui::CursorIcon::Move),
             None => {
@@ -508,6 +544,7 @@ pub fn handle(
             Some(Grip::Edge(edge)) => Drag::CropEdge { view: id, edge },
             Some(Grip::Vertex(index)) => Drag::CropVertex { view: id, index },
             Some(Grip::Break(index, end)) => Drag::CropBreak { view: id, index, end },
+            Some(Grip::Annotation(edge)) => Drag::CropAnnotation { view: id, edge },
             None => return false,
         };
         state.interaction.drag = Some(drag);
@@ -517,6 +554,26 @@ pub fn handle(
     let step = crate::tools::round_step(xf.scale);
     let snap = |p: DVec2| (p / step).round() * step;
     match state.interaction.drag.clone() {
+        Some(Drag::CropAnnotation { view: v, edge }) if v == id => {
+            let mut moved = None;
+            if let Some(raw) = raw.or(state.cursor) {
+                let mm = annotation_offset(settings, rect, edge, settings.frame(raw), view.scale);
+                let mut next = settings.clone();
+                *next.offsets.side_mut(edge) = mm;
+                if let Some(a) = next.annotation_region(rect, view.scale) {
+                    ring(painter, xf, &a, Stroke::new(1.5, PREVIEW), true);
+                }
+                crate::tools::label(painter, xf.to_screen(raw), format!("{mm} mm"));
+                moved = (next.offsets != settings.offsets).then_some(mm);
+            }
+            if resp.drag_stopped() {
+                state.interaction.drag = None;
+                if let Some(mm) = moved {
+                    set(state, id, None, |x| *x.offsets.side_mut(edge) = mm);
+                }
+            }
+            return true;
+        }
         Some(Drag::CropEdge { view: v, edge }) if v == id => {
             let mut moved = None;
             if let Some(raw) = raw.or(state.cursor) {
