@@ -308,7 +308,7 @@ No parameters.
 
 ### `image_import`
 
-*edit* — Import a picture (PNG, JPEG, GIF, BMP or WebP) or an SVG drawing into a 2D view (plan, ceiling plan, elevation, section, legend or drafting view), in one undo step, as an imported drawing under the model: placed, scaled, rotated, pinned, hidden and printed like an imported DWG or DXF. A picture is as large as its resolution makes it on paper (96 dpi when the file declares none), times `scale`, unless `width` sets its width in the view; the file's bytes are kept in the project. An SVG keeps its paths (curves as polylines), fills and embedded pictures in their own colors; its texts are not read.
+*edit* — Import a picture (PNG, JPEG, GIF, BMP or WebP) or an SVG drawing into a 2D view (plan, ceiling plan, elevation, section, legend or drafting view), in one undo step, as an imported drawing under the model: placed, scaled, rotated, hidden and printed like an imported DWG or DXF, but not pinned unless `pinned` says so, so `elements_move`, `elements_copy`, `elements_rotate` and `elements_mirror` take it as it is. A picture is as large as its resolution makes it on paper (96 dpi when the file declares none), times `scale`, unless `width` sets its width in the view; the file's bytes are kept in the project. An SVG keeps its paths (curves as polylines), fills and embedded pictures in their own colors; its texts are not read.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
@@ -316,6 +316,7 @@ No parameters.
 | `view` | id or name | required | View id or name. |
 | `align` | string | optional | `center` (default) or `origin`. |
 | `halftone` | boolean | optional | Draw it faded (default false). |
+| `pinned` | boolean | optional | Pin it, so that moving, rotating, mirroring and deleting leave it alone until `elements_pin` unpins it (default false). |
 | `position` | [x, y] | optional | Where it goes, view coordinates in meters: the center of the picture (`align` "center", the default; the center of what the view shows if not given) or its bottom-left corner for pictures and the page's for SVG (`align` "origin"; [0, 0] if not given). |
 | `rotation` | number | optional | Rotation in degrees counter-clockwise. |
 | `scale` | number | optional | Scale on top of its size on paper (default 1; 100 for a plan drawn at 1:100). |

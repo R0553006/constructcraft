@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Python scripts and plugins. `ccad python <file>` runs a Python script over the session, as `ccad lua` does, with the `ccad` module (`ccad.run` with a dict or keyword arguments, `ccad.try_run`, `ccad.commands`, `ccad.describe`, `ccad.json`, `ccad.args`), and a plugin whose `main` is a `.py` file registers commands and event handlers with `ccad.command` and `ccad.on` (also decorators), with settings, translations, buttons and `ccad.data` as Lua plugins have. The interpreter (RustPython) is built in and has no access to files, the network or other programs; Python code may import `math`, `cmath`, `itertools` and the plugin's own modules, and each run has a time limit. `ccad.file`, external programs, the network and catalogs stay Lua's only for now.
 
+### Changed
+
+- Inserted images move with the Move tool. A picture or SVG placed with *Insert → Import Image* (or dropped on the window) is no longer pinned, so *Modify → Move*, *Copy*, *Rotate*, *Mirror* and dragging take it like any other element, in one undo step, keeping its size, rotation and view; before, it started pinned like an imported DWG and those tools left it alone with only a status-bar note. Tick *Pinned* in its properties to hold it in place. `image_import` takes `pinned` (default `false`), and `elements_move`, `elements_copy`, `elements_rotate` and `elements_mirror` change an imported picture unless it is pinned. Pictures inserted with earlier versions stay pinned until *Pinned* is unticked (or `elements_pin`); imported DWG and DXF drawings and site context drawings still start pinned.
+
 ## [0.16.0] - 2026-12-02
 
 ### Added

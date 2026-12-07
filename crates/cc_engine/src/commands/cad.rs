@@ -226,7 +226,7 @@ impl Command for CadImportFile {
             let (id, components) = add_with_blocks(s, level, &import, &read, tx)?;
             (id, import, components)
         } else {
-            let (id, import) = add_import(s, view_id, level, import, position, center, auto, tx)?;
+            let (id, import) = add_import(s, view_id, level, import, position, center, auto, true, tx)?;
             (Some(id), import, json!(null))
         };
         Ok(json!({
@@ -377,8 +377,8 @@ fn place_import(
     }
 }
 
-/// Place `import` in its view (see [`place_import`]) and add it pinned, in
-/// one undo step.
+/// Place `import` in its view (see [`place_import`]) and add it, pinned or
+/// not, in one undo step.
 #[allow(clippy::too_many_arguments)]
 fn add_import(
     s: &mut Session,
@@ -388,6 +388,7 @@ fn add_import(
     position: Option<DVec2>,
     center: bool,
     auto: bool,
+    pinned: bool,
     tx: String,
 ) -> Result<(ElementId, CadImport)> {
     place_import(s, view_id, &mut import, position, center, auto);
@@ -396,7 +397,7 @@ fn add_import(
     let id = edit(s, tx, |e| {
         let type_id = cad_type(e);
         let id = super::add_element(e, level, type_id, kind);
-        e.set_pinned(&[id], true);
+        e.set_pinned(&[id], pinned);
         Ok(id)
     })?;
     Ok((id, import))
@@ -432,7 +433,9 @@ const DEFAULT_DPI: f64 = 96.0;
 /// Import a picture (PNG, JPEG, GIF, BMP or WebP) or an SVG drawing into a
 /// 2D view (plan, ceiling plan, elevation, section, legend or drafting view), in one undo
 /// step, as an imported drawing under the model: placed, scaled, rotated,
-/// pinned, hidden and printed like an imported DWG or DXF. A picture is as
+/// hidden and printed like an imported DWG or DXF, but not pinned unless
+/// `pinned` says so, so `elements_move`, `elements_copy`, `elements_rotate`
+/// and `elements_mirror` take it as it is. A picture is as
 /// large as its resolution makes it on paper (96 dpi when the file declares
 /// none), times `scale`, unless `width` sets its width in the view; the
 /// file's bytes are kept in the project. An SVG keeps its paths (curves as
@@ -466,6 +469,10 @@ pub struct ImageImport {
     /// Draw it faded (default false).
     #[serde(default)]
     pub halftone: Option<bool>,
+    /// Pin it, so that moving, rotating, mirroring and deleting leave it
+    /// alone until `elements_pin` unpins it (default false).
+    #[serde(default)]
+    pub pinned: Option<bool>,
 }
 
 /// File extensions read by `image_import`.
@@ -540,7 +547,8 @@ impl Command for ImageImport {
             halftone: self.halftone.unwrap_or(false),
         };
         let tx = t!("tx-import-image", "name" => name.clone());
-        let (id, import) = add_import(s, view_id, level, import, position, center, false, tx)?;
+        let (id, import) =
+            add_import(s, view_id, level, import, position, center, false, self.pinned.unwrap_or(false), tx)?;
         let image = import.drawing.images.first().map(|i| json!([i.image.width, i.image.height]));
         Ok(json!({
             "id": id.0,
