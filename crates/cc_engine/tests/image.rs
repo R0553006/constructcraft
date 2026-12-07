@@ -182,3 +182,68 @@ fn bad_files_and_views_are_refused() {
     );
     assert!(s.execute("image_import", json!({"path": scratch("missing.png"), "view": view})).is_err());
 }
+
+fn placement(s: &Session, id: u64) -> cc_core::CadImport {
+    match &s.project().element(cc_core::ElementId(id)).unwrap().kind {
+        ElementKind::CadImport(c) => (**c).clone(),
+        other => panic!("not an imported drawing: {other:?}"),
+    }
+}
+
+#[test]
+fn pictures_move_copy_rotate_and_mirror_unless_pinned() {
+    let path = scratch("moved.png");
+    sample_png(&path);
+    let mut s = Session::default();
+    let view = plan(&mut s);
+    let args = json!({"path": path, "view": view, "position": [3.0, 4.0], "width": 2.0, "rotation": 30.0});
+    let out = run(&mut s, "image_import", args);
+    let id = out["id"].as_u64().unwrap();
+    assert!(!s.project().is_pinned(cc_core::ElementId(id)), "a picture starts free");
+    let before = placement(&s, id);
+
+    // Move: only the position changes, in one undo step.
+    let moved = run(&mut s, "elements_move", json!({"ids": [id], "delta": [1.5, -2.0]}));
+    assert_eq!((moved["changed"].clone(), moved["pinned_skipped"].clone()), (json!([id]), json!([])));
+    let after = placement(&s, id);
+    assert!(close(after.position, before.position + DVec2::new(1.5, -2.0)), "{}", after.position);
+    assert!((after.rotation_deg - before.rotation_deg).abs() < 1e-9 && (after.scale - before.scale).abs() < 1e-12);
+    assert_eq!((after.view, after.mirrored), (before.view, before.mirrored));
+    // It is drawn where it went.
+    let d = s.drawing(cc_core::ViewId(view)).unwrap();
+    assert_eq!(d.hit_test(DVec2::new(4.5, 2.0), 1e-4), Some(cc_core::ElementId(id)));
+    assert_eq!(d.hit_test(DVec2::new(3.0, 4.0), 1e-4), None);
+    run(&mut s, "undo", json!({}));
+    assert!(close(placement(&s, id).position, before.position));
+    run(&mut s, "redo", json!({}));
+    assert!(close(placement(&s, id).position, after.position));
+    run(&mut s, "undo", json!({}));
+
+    // Copy: a second picture of the same file, displaced, the first where it was.
+    let copy = run(&mut s, "elements_copy", json!({"ids": [id], "delta": [5.0, 0.0]}));
+    let copy = copy["created"][0].as_u64().unwrap();
+    assert!(close(placement(&s, copy).position, before.position + DVec2::new(5.0, 0.0)));
+    assert!(close(placement(&s, id).position, before.position));
+    assert!(std::sync::Arc::ptr_eq(&placement(&s, copy).drawing, &before.drawing));
+
+    // Rotate about its center and mirror: the center stays, then crosses the axis.
+    run(&mut s, "elements_rotate", json!({"ids": [id], "center": [3.0, 4.0], "angle": 60.0}));
+    let turned = placement(&s, id);
+    assert!((turned.rotation_deg - 90.0).abs() < 1e-9, "{}", turned.rotation_deg);
+    let mirror = json!({"ids": [id], "axis": [[0.0, 0.0], [0.0, 1.0]], "copy": false});
+    assert_eq!(run(&mut s, "elements_mirror", mirror)["changed"], json!([id]));
+    assert!(placement(&s, id).mirrored);
+    let d = s.drawing(cc_core::ViewId(view)).unwrap();
+    assert_eq!(d.hit_test(DVec2::new(-3.0, 4.0), 1e-4), Some(cc_core::ElementId(id)));
+
+    // Pinned (on import or later), it stays until unpinned.
+    let pinned = run(&mut s, "image_import", json!({"path": path, "view": view, "pinned": true}));
+    let pinned = pinned["id"].as_u64().unwrap();
+    let at = placement(&s, pinned).position;
+    let skipped = run(&mut s, "elements_move", json!({"ids": [pinned], "delta": [1.0, 0.0]}));
+    assert_eq!((skipped["changed"].clone(), skipped["pinned_skipped"].clone()), (json!([]), json!([pinned])));
+    assert!(close(placement(&s, pinned).position, at));
+    run(&mut s, "elements_pin", json!({"ids": [pinned], "pinned": false}));
+    run(&mut s, "elements_move", json!({"ids": [pinned], "delta": [1.0, 0.0]}));
+    assert!(close(placement(&s, pinned).position, at + DVec2::new(1.0, 0.0)));
+}

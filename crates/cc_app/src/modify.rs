@@ -954,4 +954,36 @@ mod tests {
         state.session.doc.undo();
         assert!(state.project().is_pinned(wall));
     }
+
+    /// An inserted picture is free: the Move tool's two picks displace it (one
+    /// undo step), keeping its size, rotation and view.
+    #[test]
+    fn inserted_pictures_move() {
+        let mut state = sample();
+        let dir = std::env::temp_dir().join(format!("ccad-app-image-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("moved.png");
+        let mut bytes = Vec::new();
+        let mut encoder = png::Encoder::new(&mut bytes, 36, 24);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.write_header().unwrap().write_image_data(&[200; 36 * 24 * 4]).unwrap();
+        std::fs::write(&path, bytes).unwrap();
+        let view = state.project().views.values().find(|v| cc_views::hosts_cad(&v.kind)).map(|v| v.id).unwrap();
+        let args = serde_json::json!({"path": path, "view": view.0, "position": [1.0, 2.0], "rotation": 15.0});
+        let id = ElementId(state.session.execute("image_import", args).unwrap()["id"].as_u64().unwrap());
+        let picture = |state: &AppState| match state.project().element(id).map(|e| &e.kind) {
+            Some(ElementKind::CadImport(c)) => (**c).clone(),
+            _ => panic!("no picture"),
+        };
+        let before = picture(&state);
+        assert!(!state.project().is_pinned(id));
+        crate::tools::move_elements(&mut state, &[id], DVec2::new(2.0, -1.0));
+        let after = picture(&state);
+        assert!(after.position.distance(before.position + DVec2::new(2.0, -1.0)) < 1e-9);
+        assert!((after.rotation_deg - before.rotation_deg).abs() < 1e-9);
+        assert_eq!((after.scale, after.view), (before.scale, before.view));
+        state.session.doc.undo();
+        assert_eq!(picture(&state), before);
+    }
 }
