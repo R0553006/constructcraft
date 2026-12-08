@@ -1803,7 +1803,7 @@ No parameters.
 
 ### `valve_place`
 
-*edit* — Place a valve on a pipe, at `point` (the nearest point of the pipe in plan, within 0.5 m) or `distance` meters along the pipe from its start (default: its middle). `type` picks a valve type; else `kind` (`gate`, `ball`, `check` or `globe`) picks the first type of that kind, created when the project has none; else the first valve type (a gate valve type is created when there is none). The valve takes the pipe's diameter and system and splits its network there; it moves, is copied and is deleted with the pipe.
+*edit* — Place a valve on a pipe, at `point` (the nearest point of the pipe in plan, within 0.5 m) or `distance` meters along the pipe from its start (default: its middle). `type` picks a valve type; else `kind` (`gate`, `ball`, `check` or `globe`) picks the first type of that kind, created when the project has none; else the first valve type (a gate valve type is created when there is none). `rotation` turns the stem and handle about the pipe, to face a room or a wall (`element_set` changes it later, as `rotation_deg`). The valve takes the pipe's diameter and system and splits its network there; it moves, is copied and is deleted with the pipe.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
@@ -1811,6 +1811,7 @@ No parameters.
 | `distance` | number | optional | Distance from the pipe's start along it, meters. |
 | `kind` | string | optional | `gate`, `ball`, `check` or `globe`. |
 | `point` | [x, y] | optional | A point in plan on (or near) the pipe. |
+| `rotation` | number | optional | Turn of the stem about the pipe, degrees, counterclockwise seen from the pipe's end looking back to its start (default 0: the stem points up, or to +Y on a vertical pipe). |
 | `type` | id or name | optional | Valve type id or name. |
 
 ### `valve_type_create`

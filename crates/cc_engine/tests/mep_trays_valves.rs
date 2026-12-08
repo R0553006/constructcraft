@@ -136,6 +136,74 @@ fn valves_sit_on_pipes_and_follow_them() {
     assert_eq!(fails(&mut s, "valve_type_create", json!({"kinds": ["butterfly"]})), ErrorCode::InvalidArguments);
 }
 
+/// The stem direction `element_get` shows for a valve.
+fn stem(s: &mut Session, valve: u64) -> [f64; 3] {
+    let got = run(s, "element_get", json!({"id": valve}));
+    [0, 1, 2].map(|i| num(&got["derived"]["stem"][i]))
+}
+
+fn near(a: [f64; 3], b: [f64; 3]) -> bool {
+    a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-9)
+}
+
+/// Issue #638: a valve's stem and handle turn about the pipe, to face a
+/// room or a wall, and keep facing it when the pipe is mirrored or a riser
+/// is rotated.
+#[test]
+fn valves_turn_about_their_pipes() {
+    let mut s = Session::default();
+    let pipe = id(&run(&mut s, "pipe_create", json!({"start": [0, 0], "end": [4, 0]})));
+    // Upright by default; turned a quarter about a pipe along +X, the stem points to -Y.
+    let upright = id(&run(&mut s, "valve_place", json!({"pipe": pipe, "distance": 1.0})));
+    assert!(near(stem(&mut s, upright), [0.0, 0.0, 1.0]));
+    let placed = run(&mut s, "valve_place", json!({"pipe": pipe, "distance": 2.0, "rotation": 90.0}));
+    let valve = id(&placed);
+    assert_eq!(placed["params"]["rotation_deg"], json!(90.0));
+    assert!(near(stem(&mut s, valve), [0.0, -1.0, 0.0]));
+    // The handle is on that side of the pipe in 3D.
+    let solids = &s.geometry().solids;
+    let low =
+        solids.iter().filter(|x| x.element.0 == valve).filter_map(|x| x.bounds()).fold(0.0, |m: f64, b| m.min(b.0.y));
+    assert!(low < -0.03, "{low}");
+    // Changed afterwards, wrapped to a turn.
+    let set = run(&mut s, "element_set", json!({"id": valve, "params": {"rotation_deg": -90.0}}));
+    assert!(near(stem(&mut s, valve), [0.0, 1.0, 0.0]), "{set}");
+    assert_eq!(fails(&mut s, "valve_place", json!({"pipe": pipe, "rotation": "up"})), ErrorCode::InvalidArguments);
+    // Mirrored across its own line, the pipe stays and the stem points the other way.
+    run(&mut s, "elements_mirror", json!({"ids": [pipe], "axis": [[0, 0], [1, 0]], "copy": false}));
+    assert!(near(stem(&mut s, valve), [0.0, -1.0, 0.0]));
+    assert!(near(stem(&mut s, upright), [0.0, 0.0, 1.0]));
+    // Rotating the pipe in plan carries the stem around with it.
+    run(&mut s, "elements_rotate", json!({"ids": [pipe], "center": [0, 0], "angle": 90.0}));
+    assert!(near(stem(&mut s, valve), [1.0, 0.0, 0.0]));
+    // A mirrored copy's valve is mirrored too.
+    let copies = run(&mut s, "elements_mirror", json!({"ids": [pipe], "axis": [[2, 0], [2, 1]]}));
+    let copy = s
+        .project()
+        .elements
+        .values()
+        .find(|e| matches!(&e.kind, ElementKind::Valve(v) if v.host.0 != pipe && v.rotation_deg != 0.0))
+        .map(|e| e.id.0)
+        .unwrap_or_else(|| panic!("no copied valve in {copies}"));
+    assert!(near(stem(&mut s, copy), [-1.0, 0.0, 0.0]));
+    assert!(near(stem(&mut s, valve), [1.0, 0.0, 0.0]));
+    // On a riser the stem lies in plan: +Y at 0, turning with the plan.
+    let riser = id(&run(&mut s, "pipe_create", json!({"start": [6, 1], "offset": 0.0, "end_offset": 2.5})));
+    let on_riser = id(&run(&mut s, "valve_place", json!({"pipe": riser, "distance": 1.0})));
+    assert!(near(stem(&mut s, on_riser), [0.0, 1.0, 0.0]));
+    run(&mut s, "elements_rotate", json!({"ids": [riser], "center": [6, 1], "angle": 90.0}));
+    assert!(near(stem(&mut s, on_riser), [-1.0, 0.0, 0.0]));
+    run(&mut s, "elements_mirror", json!({"ids": [riser], "axis": [[6, 0], [6, 1]], "copy": false}));
+    assert!(near(stem(&mut s, on_riser), [1.0, 0.0, 0.0]));
+    // A file with a rotation that is not a number loses the valve, not the project.
+    let mut bad = s.project().clone();
+    if let Some(ElementKind::Valve(v)) = bad.elements.get_mut(&cc_core::ElementId(valve)).map(|e| &mut e.kind) {
+        v.rotation_deg = f64::INFINITY;
+    }
+    assert!(bad.repair() >= 1);
+    assert!(bad.element(cc_core::ElementId(valve)).is_none());
+}
+
 #[test]
 fn valves_off_pipes_are_dropped_on_load() {
     let mut s = Session::default();

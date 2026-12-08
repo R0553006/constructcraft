@@ -302,6 +302,14 @@ impl crate::EditCtx<'_> {
             .iter()
             .filter_map(|id| project.element(*id).and_then(|e| e.as_wall()).map(|w| (*id, w.length(), w.direction())))
             .collect();
+        // The runs of the pipes, as they are before the transform.
+        let runs: Vec<(ElementId, crate::MepSegment)> = set
+            .iter()
+            .filter_map(|id| match project.element(*id).map(|e| &e.kind) {
+                Some(ElementKind::Pipe(run)) => Some((*id, run.clone())),
+                _ => None,
+            })
+            .collect();
         let mut changed = Vec::new();
         let mut mirrored = std::collections::BTreeSet::new();
         for id in ids {
@@ -354,6 +362,22 @@ impl crate::EditCtx<'_> {
                 el.transform(t);
                 mirrored.insert(id);
                 changed.push(id);
+            }
+        }
+        // The stems of the valves on transformed pipes keep pointing at the same thing.
+        if t.mirror || t.angle.abs() > 1e-12 {
+            let turned: Vec<(ElementId, f64)> = runs
+                .iter()
+                .flat_map(|(pipe, run)| {
+                    self.project().valves_of(*pipe).map(|(e, v)| (e.id, v.rotation_after(run, t))).collect::<Vec<_>>()
+                })
+                .collect();
+            for (id, deg) in turned {
+                let Some(ElementKind::Valve(v)) = self.element_mut(id).map(|e| &mut e.kind) else { continue };
+                if (v.rotation_deg - deg).abs() > 1e-12 {
+                    v.rotation_deg = deg;
+                    changed.push(id);
+                }
             }
         }
         if t.mirror {
@@ -581,11 +605,18 @@ impl crate::EditCtx<'_> {
                     p.cap = remap.get(&r.cap).map(|n| crate::pile::PileCapRef { cap: *n, ..r });
                 }
             }
-            // Copied valves sit on the copies of their pipes, else on the pipe they came from.
+            // Copied valves sit on the copies of their pipes, else on the pipe they came from;
+            // on a copy, their stems point at the image of what they pointed at.
             for id in &created[first..] {
-                let Some(ElementKind::Valve(v)) = self.element_mut(*id).map(|e| &mut e.kind) else { continue };
-                if let Some(n) = remap.get(&v.host) {
-                    v.host = *n;
+                let Some(ElementKind::Valve(v)) = self.project().element(*id).map(|e| &e.kind) else { continue };
+                let Some(n) = remap.get(&v.host).copied() else { continue };
+                let run = set.iter().find(|e| e.id == v.host).and_then(|e| match &e.kind {
+                    ElementKind::Pipe(run) => Some(run),
+                    _ => None,
+                });
+                let deg = run.map_or(v.rotation_deg, |run| v.rotation_after(run, t));
+                if let Some(ElementKind::Valve(v)) = self.element_mut(*id).map(|e| &mut e.kind) {
+                    (v.host, v.rotation_deg) = (n, deg);
                 }
             }
             // Copied framings frame the copies of their walls.

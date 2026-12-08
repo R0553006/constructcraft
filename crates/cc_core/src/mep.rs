@@ -328,6 +328,11 @@ pub struct Valve {
     /// Distance from the start of the host pipe along its run, meters
     /// (clamped to the run where it is read).
     pub at: f64,
+    /// Turn of the stem about the pipe, degrees, counterclockwise seen
+    /// against the run (from its end looking back to its start). At 0 the
+    /// stem points up on a pipe that is not vertical, and to +Y on a riser.
+    #[serde(default)]
+    pub rotation_deg: f64,
 }
 
 impl Valve {
@@ -341,6 +346,22 @@ impl Valve {
     pub fn point(&self, run: &MepSegment, level_z: f64) -> DVec3 {
         let (a, b) = run.points(level_z);
         a.lerp(b, self.fraction(run))
+    }
+
+    /// Its rotation after its pipe, whose run was `run`, went through `t` in
+    /// plan, so that the stem keeps pointing at the image of what it pointed
+    /// at: a mirror turns it the other way, and on a riser (whose stem lies
+    /// in plan) it also turns with the plan.
+    pub fn rotation_after(&self, run: &MepSegment, t: &crate::PlanTransform) -> f64 {
+        let deg = if !run.is_vertical() {
+            if t.mirror { -self.rotation_deg } else { self.rotation_deg }
+        } else if run.rise() >= 0.0 {
+            // Going up, the stem points at 90° + rotation in plan; going down, at 90° − rotation.
+            t.apply_angle_deg(90.0 + self.rotation_deg) - 90.0
+        } else {
+            90.0 - t.apply_angle_deg(90.0 - self.rotation_deg)
+        };
+        if deg.is_finite() { deg.rem_euclid(360.0) } else { 0.0 }
     }
 }
 
@@ -539,6 +560,19 @@ mod tests {
         assert!((s.length() - 4.0f64.hypot(0.04)).abs() < 1e-12);
         let riser = MepSegment { end: DVec2::ZERO, end_offset: 2.8, ..s };
         assert!(riser.is_vertical());
+        // Files from before valves could turn open with upright valves.
+        let old: Valve = ron::from_str("(host:(7),at:1.5)").unwrap();
+        assert_eq!(old.rotation_deg, 0.0);
+        // A mirror turns the stem the other way; a riser's stem also turns with the plan.
+        let valve = Valve { rotation_deg: 30.0, ..old };
+        let flat = MepSegment::new(DVec2::ZERO, DVec2::new(4.0, 0.0), -0.3);
+        let mirror = crate::PlanTransform::mirror_across(DVec2::ZERO, DVec2::X);
+        let quarter = crate::PlanTransform::rotate_about(DVec2::ZERO, std::f64::consts::FRAC_PI_2);
+        assert!((valve.rotation_after(&flat, &mirror) - 330.0).abs() < 1e-9);
+        assert!((valve.rotation_after(&flat, &quarter) - 30.0).abs() < 1e-9);
+        assert!((valve.rotation_after(&riser, &quarter) - 120.0).abs() < 1e-9);
+        let down = MepSegment { start_offset: 3.0, end_offset: 0.0, ..riser.clone() };
+        assert!((valve.rotation_after(&down, &quarter) - 300.0).abs() < 1e-9);
         assert_eq!(riser.slope(), 0.0);
         assert!((riser.length() - 3.1).abs() < 1e-12);
     }

@@ -95,7 +95,7 @@ fn element_is_valid(e: &Element) -> bool {
                 && finite_points(&[s.start, s.end])
                 && (s.plan_length() >= 1e-3 || s.rise().abs() >= 1e-3)
         }
-        ElementKind::Valve(v) => v.at.is_finite() && v.at >= 0.0,
+        ElementKind::Valve(v) => v.at.is_finite() && v.at >= 0.0 && v.rotation_deg.is_finite(),
         ElementKind::CadImport(c) => c.is_valid(),
         ElementKind::DetailLine(l) => l.is_valid(),
         ElementKind::DetailComponent(c) => c.is_valid(),

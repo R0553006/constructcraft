@@ -51,6 +51,9 @@ pub struct ValveGeom {
     pub point: DVec3,
     /// Unit direction of the pipe (start to end).
     pub dir: DVec3,
+    /// Unit direction of the stem, square to the pipe: [`section_frame`]'s
+    /// up turned about the pipe by the valve's rotation.
+    pub up: DVec3,
     /// The pipe's diameter.
     pub diameter: f64,
 }
@@ -81,7 +84,25 @@ pub fn valve_geom(project: &Project, e: &Element) -> Option<ValveGeom> {
     let pipe = segment_geom(project, host)?;
     let dir = (pipe.b - pipe.a).try_normalize()?;
     let point = v.point(run, project.level_elevation(host.level));
-    point.is_finite().then_some(ValveGeom { element: e.id, host: host.id, kind, point, dir, diameter: pipe.diameter })
+    let up = stem(dir, v.rotation_deg);
+    point.is_finite().then_some(ValveGeom {
+        element: e.id,
+        host: host.id,
+        kind,
+        point,
+        dir,
+        up,
+        diameter: pipe.diameter,
+    })
+}
+
+/// The direction of the stem of a valve on a pipe along `dir` (a unit
+/// vector), turned `rotation_deg` about it: counterclockwise seen against
+/// the pipe's direction, from straight up (from +Y on a riser).
+pub fn stem(dir: DVec3, rotation_deg: f64) -> DVec3 {
+    let (side, up) = section_frame(dir);
+    let (sin, cos) = if rotation_deg.is_finite() { rotation_deg.to_radians().sin_cos() } else { (0.0, 1.0) };
+    (up * cos - side * sin).normalize_or(up)
 }
 
 /// The faces of a closed frustum from `a` (radius `ra`) to `b` (radius `rb`).
@@ -193,7 +214,7 @@ pub fn valve(v: &ValveGeom) -> Vec<Vec<DVec3>> {
     let (a, b) = (v.point - v.dir * half, v.point + v.dir * half);
     let mut faces = frustum(a, v.point, d * 0.8, d * 0.45);
     faces.extend(frustum(v.point, b, d * 0.45, d * 0.8));
-    let (side, up) = section_frame(v.dir);
+    let (side, up) = (v.up.cross(v.dir), v.up);
     match v.kind {
         ValveKind::Globe => faces.extend(cylinder(v.point - up * d * 0.6, v.point + up * d * 0.6, d * 0.6)),
         ValveKind::Ball => faces.extend(bar(
