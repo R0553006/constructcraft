@@ -1294,16 +1294,28 @@ impl UiCommand {
     /// view; two-letter keys follow the user's choices (Preferences →
     /// Shortcuts).
     pub fn shortcut(self) -> Option<String> {
-        let default = self.default_shortcut();
-        if !self.customizable() {
-            return default.map(str::to_string);
-        }
         let custom = KEY_OVERRIDES.read().ok().and_then(|keys| keys.get(&self.id()).cloned());
+        self.keys_with(custom.as_deref())
+    }
+
+    /// The keys the command has when the user chose `custom` for it (two
+    /// letters, or empty for none).
+    pub fn keys_with(self, custom: Option<&str>) -> Option<String> {
+        let default = self.default_shortcut().map(str::to_string);
         match custom {
-            Some(keys) if keys.is_empty() => None,
-            Some(keys) => Some(keys),
-            None => default.map(str::to_string),
+            _ if !self.customizable() => default,
+            // A key that always works stays the shortcut without letters.
+            Some("") if self.fixed_key().is_some() => default,
+            Some("") => None,
+            Some(keys) => Some(keys.to_string()),
+            None => default,
         }
+    }
+
+    /// The key that always runs the command, whatever two letters the user
+    /// gives it as well: Delete deletes.
+    pub fn fixed_key(self) -> Option<&'static str> {
+        (self == UiCommand::Delete).then(|| self.default_shortcut()).flatten()
     }
 
     /// A stable name of the command, under which its custom keys are kept.
@@ -1312,9 +1324,10 @@ impl UiCommand {
     }
 
     /// Whether the user may change the keys: two-letter ones and commands
-    /// without keys (Ctrl chords, Delete and Esc are fixed).
+    /// without keys, and Delete, which takes two letters beside its key
+    /// (Ctrl chords and Esc are fixed).
     pub fn customizable(self) -> bool {
-        self.default_shortcut().is_none_or(is_letter_keys)
+        self.fixed_key().is_some() || self.default_shortcut().is_none_or(is_letter_keys)
     }
 
     /// The keys the command has before any change by the user.
