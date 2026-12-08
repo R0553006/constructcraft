@@ -1537,7 +1537,7 @@ impl WallGeom {
     /// when they take from it): the wall's thickness times how far each end
     /// slides, summed over its height. The end grows the wall when it slides
     /// forward, the start when it slides back.
-    fn pulled_volume(&self) -> f64 {
+    pub fn pulled_volume(&self) -> f64 {
         if !self.is_pulled() || self.is_curved() {
             return 0.0;
         }
