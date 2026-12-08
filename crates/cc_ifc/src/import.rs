@@ -4323,6 +4323,7 @@ impl<'a> Importer<'a> {
                 void: false,
                 plan_only: false,
                 detail: Default::default(),
+                visible: String::new(),
             });
         }
         let ifc = Some(self.ifc_class(id, e));

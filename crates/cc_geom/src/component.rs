@@ -230,6 +230,7 @@ mod tests {
             void,
             plan_only: false,
             detail: Default::default(),
+            visible: String::new(),
         }
     }
 

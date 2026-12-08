@@ -3,8 +3,18 @@
 //! minus and the functions `min`, `max`, `abs`, `sqrt`, `round`, `floor`,
 //! `ceil`, `sin`, `cos`, `tan` (degrees). Errors are values, never panics;
 //! nesting depth and input length are bounded.
+//!
+//! Conditions are numbers too, 1 for true and 0 for false: the comparisons
+//! `< <= > >= == !=` (below `+` and `-`; equality within [`EQUAL`]) and
+//! the functions `if(condition, then, else)`, `not(x)`, `and(a, b, …)` and
+//! `or(a, b, …)`, where any number but 0 is true. A piece's `visible`
+//! condition and a yes/no parameter are read this way. Every argument of a
+//! function is worked out, the ones `if` does not pick too. These four are
+//! functions only when called: a parameter may still be named `if` or `or`.
 
 const MAX_DEPTH: usize = 64;
+/// Numbers closer than this are equal to `==` and `!=`.
+pub const EQUAL: f64 = 1e-9;
 /// Longest expression text accepted, in bytes.
 pub const MAX_LEN: usize = 1000;
 
@@ -47,7 +57,7 @@ pub fn eval(text: &str, lookup: &dyn Fn(&str) -> Option<f64>) -> Result<f64, Exp
         return Err(ExprError::Empty);
     }
     let mut p = Parser { chars: text.char_indices().collect(), i: 0, lookup };
-    let v = p.sum(0)?;
+    let v = p.comparison(0)?;
     p.skip_ws();
     if p.i < p.chars.len() {
         return Err(ExprError::Syntax(p.offset()));
@@ -146,6 +156,40 @@ impl Parser<'_> {
         }
     }
 
+    /// The two-character operator `a``b`, if it is next.
+    fn eat2(&mut self, a: char, b: char) -> bool {
+        self.skip_ws();
+        if self.peek() == Some(a) && self.chars.get(self.i + 1).map(|c| c.1) == Some(b) {
+            self.i += 2;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Sums compared: 1 when the comparison holds, else 0.
+    fn comparison(&mut self, depth: usize) -> Result<f64, ExprError> {
+        let mut v = self.sum(depth)?;
+        loop {
+            let holds = if self.eat2('<', '=') {
+                v <= self.sum(depth)? + EQUAL
+            } else if self.eat2('>', '=') {
+                v >= self.sum(depth)? - EQUAL
+            } else if self.eat2('=', '=') {
+                (v - self.sum(depth)?).abs() <= EQUAL
+            } else if self.eat2('!', '=') {
+                (v - self.sum(depth)?).abs() > EQUAL
+            } else if self.eat('<') {
+                v < self.sum(depth)? - EQUAL
+            } else if self.eat('>') {
+                v > self.sum(depth)? + EQUAL
+            } else {
+                return Ok(v);
+            };
+            v = if holds { 1.0 } else { 0.0 };
+        }
+    }
+
     fn sum(&mut self, depth: usize) -> Result<f64, ExprError> {
         let mut v = self.product(depth)?;
         loop {
@@ -205,7 +249,7 @@ impl Parser<'_> {
         let Some(c) = self.peek() else { return Err(ExprError::Syntax(self.offset())) };
         if c == '(' {
             self.i += 1;
-            let v = self.sum(depth + 1)?;
+            let v = self.comparison(depth + 1)?;
             if !self.eat(')') {
                 return Err(ExprError::Syntax(self.offset()));
             }
@@ -239,9 +283,9 @@ impl Parser<'_> {
             }
             let name: String = self.chars[start..self.i].iter().map(|c| c.1).collect();
             if self.eat('(') {
-                let mut args = vec![self.sum(depth + 1)?];
+                let mut args = vec![self.comparison(depth + 1)?];
                 while self.eat(',') || self.eat(';') {
-                    args.push(self.sum(depth + 1)?);
+                    args.push(self.comparison(depth + 1)?);
                 }
                 if !self.eat(')') {
                     return Err(ExprError::Syntax(self.offset()));
@@ -274,6 +318,20 @@ fn call(name: &str, args: &[f64]) -> Result<f64, ExprError> {
         "round" => one()?.round(),
         "floor" => one()?.floor(),
         "ceil" => one()?.ceil(),
+        // Conditions: any number but 0 is true.
+        "if" => match args {
+            [condition, then, otherwise] => {
+                if *condition != 0.0 {
+                    *then
+                } else {
+                    *otherwise
+                }
+            }
+            _ => return Err(ExprError::Arity(name.to_string())),
+        },
+        "not" => f64::from(u8::from(one()? == 0.0)),
+        "and" => f64::from(u8::from(args.iter().all(|x| *x != 0.0))),
+        "or" => f64::from(u8::from(args.iter().any(|x| *x != 0.0))),
         "sin" => one()?.to_radians().sin(),
         "cos" => one()?.to_radians().cos(),
         "tan" => one()?.to_radians().tan(),
@@ -293,6 +351,41 @@ mod tests {
             "d_2" => Some(2.0),
             _ => None,
         })
+    }
+
+    #[test]
+    fn conditions_are_one_or_zero() {
+        // Comparisons bind looser than sums.
+        assert_eq!(ev("Largura > 1"), Ok(1.0));
+        assert_eq!(ev("Largura + 1 < 2"), Ok(0.0));
+        assert_eq!(ev("altura * 2 >= 1.5"), Ok(1.0));
+        assert_eq!(ev("altura <= 0.5"), Ok(0.0));
+        // Equality holds across rounding.
+        assert_eq!(ev("0.1 + 0.2 == 0.3"), Ok(1.0));
+        assert_eq!(ev("d_2 != 2"), Ok(0.0));
+        assert_eq!(ev("d_2 != 3"), Ok(1.0));
+        // A condition is a number: it adds and multiplies.
+        assert_eq!(ev("(Largura > 1) * 0.5"), Ok(0.5));
+        assert_eq!(ev("(Largura > 1) + (altura > 1)"), Ok(1.0));
+        // The functions over conditions.
+        assert_eq!(ev("if(Largura > 1, 10, 20)"), Ok(10.0));
+        assert_eq!(ev("if(Largura > 2, 10, 20)"), Ok(20.0));
+        assert_eq!(ev("not(Largura > 1)"), Ok(0.0));
+        assert_eq!(ev("and(Largura > 1, altura < 1, d_2 == 2)"), Ok(1.0));
+        assert_eq!(ev("and(Largura > 1, altura > 1)"), Ok(0.0));
+        assert_eq!(ev("or(Largura > 2, altura < 1)"), Ok(1.0));
+        assert_eq!(ev("or(0, 0)"), Ok(0.0));
+        assert_eq!(ev("if(1, 2)"), Err(ExprError::Arity("if".into())));
+        // Malformed comparisons are errors, not panics.
+        assert!(matches!(ev("Largura >"), Err(ExprError::Syntax(_))));
+        assert!(matches!(ev("= 1"), Err(ExprError::Syntax(_))));
+        assert!(matches!(ev("1 = 1"), Err(ExprError::Syntax(_))));
+        assert!(matches!(ev("1 ! 2"), Err(ExprError::Syntax(_))));
+        // The names read are still found, and the functions are not names.
+        assert_eq!(names("if(Largura >= 1, altura, 0)"), ["Largura", "altura"]);
+        // Parameters may keep these names: they are functions only when called.
+        assert!(is_valid_name("if") && is_valid_name("or"));
+        assert_eq!(eval("or + 1", &|n| (n == "or").then_some(2.0)), Ok(3.0));
     }
 
     #[test]

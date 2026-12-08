@@ -1084,6 +1084,25 @@ The output is one line per test, `PASS <name>` or `FAIL <name>: <message>` follo
 
 **In the app.** The Plugins window's *Reload Plugins* loads every plugin again from its files (permissions stay; not while a plugin command runs). In *Preferences → File locations*, **Plugin developer mode** checks the plugins folder and the **Development folder** every second (the size and time of their `.lua`, `.toml` and `.svg` files) and reloads the plugins when one changed, with a message in the status bar; the reload waits while a plugin command runs. The development folder (a plugin's folder or a folder of plugins) loads in developer mode like the plugins folder, with the same permissions by id; a plugin in both loads from the development folder, and the console says so. The **Plugin console** (*Manage → Plugins*, or *Plugin Console* in the Plugins window) lists, with their time since the app started and their plugin, what plugins print, their load errors, their event handlers' errors and handlers turned off, and each load; it shows one plugin or all, *Clear* empties it and *Copy* copies what it shows; it keeps the last 2000 entries ([Plugins](interface.md#plugins)).
 
+## Interactive components
+
+A component can change state when it is clicked, show or leave out pieces by a condition, and say how its options are listed, all with expressions, without a script.
+
+**Conditions.** Expressions compare with `<`, `<=`, `>`, `>=`, `==` and `!=` (1 when true, 0 when false) and take `if(condition, then, else)`, `not(x)`, `and(a, b, …)` and `or(a, b, …)`. A yes/no parameter (`component_param_add` with `"kind": "boolean"`) is 1 or 0, so it is a condition by itself. A piece's `visible` (`component_piece_add`, `component_piece_set`) is a condition: the piece is part of the component only while it is not zero.
+
+**Actions.** `component_action_add` gives a component an action on one of its instance parameters: a yes/no parameter flips, a choice takes its next choice, and a length, angle or number steps through `values` (back to the first after the last). `component_interact` runs an action on one placed component (its first action by default), as a click with the Interact tool does; only that element changes. `component_action_set` and `component_action_delete` change and remove actions; `component_params_get` lists them.
+
+**Options.** `component_param_set` (and `component_param_add`) take a `label`, the `group` the parameter is listed under, `hidden` to leave it out of a placed component's options, and `min`/`max` (`clear_range` removes them); `component_params_set` refuses a value outside the range.
+
+```text
+// A cabinet whose drawer slides out on a click, and a shelf it has or not.
+{"command": "component_param_add", "args": {"type": "Cabinet", "name": "Out", "instance": true, "value": 0, "label": "Drawer", "group": "Fittings", "min": 0, "max": 0.4}}
+{"command": "component_action_add", "args": {"type": "Cabinet", "name": "Slide", "param": "Out", "values": [0, 0.2, 0.4]}}
+{"command": "component_param_add", "args": {"type": "Cabinet", "name": "Shelf", "kind": "boolean", "instance": true}}
+{"command": "component_piece_set", "args": {"type": "Cabinet", "index": 2, "visible": "Shelf"}}
+{"command": "component_interact", "args": {"element": 120}}
+```
+
 ## Scripted components
 
 A component piece can be a **script**: Lua source that declares the component's parameters and hotspots and builds its pieces from their values. The script is pure: it sees the values and nothing else (no commands, files or model), so it runs once for each set of values; moving or rotating a placed component does not run it again. [`examples/components/cabinet.lua`](../examples/components/cabinet.lua) is a complete example.

@@ -9960,3 +9960,133 @@ fn the_properties_palette_renames_the_selected_group() {
     harness.run();
     assert_eq!(harness.state().project().groups[&g].name, "Bath");
 }
+
+/// A cabinet with a drawer that slides out by its instance parameter `Out`
+/// (grouped, with a range), a hidden instance parameter, and an action that
+/// slides the drawer; placed once.
+fn interactive_cabinet(state: &mut AppState) -> (serde_json::Value, cc_core::ElementId) {
+    let def = serde_json::json!({
+        "params": [
+            {"name": "Width", "value": 0.6},
+            {"name": "Out", "value": 0.0, "instance": true},
+            {"name": "Play", "value": 0.0, "instance": true}
+        ],
+        "items": [
+            {"name": "Body", "shape": {"Box": {
+                "x": "-Width/2", "y": "0", "z": "0", "width": "Width", "depth": "0.5", "height": "0.8"
+            }}},
+            {"name": "Drawer", "shape": {"Box": {
+                "x": "-Width/2", "y": "-0.02 - Out - Play", "z": "0.5", "width": "Width", "depth": "0.02", "height": "0.2"
+            }}}
+        ]
+    });
+    let run = |state: &mut AppState, name: &str, args: serde_json::Value| state.session.execute(name, args).unwrap();
+    let ty = run(state, "component_create", serde_json::json!({"name": "Cabinet", "def": def}))["id"].clone();
+    let set =
+        serde_json::json!({"type": ty, "name": "Out", "label": "Drawer", "group": "Fittings", "min": 0.0, "max": 0.4});
+    run(state, "component_param_set", set);
+    run(state, "component_param_set", serde_json::json!({"type": ty, "name": "Play", "hidden": true}));
+    let action = serde_json::json!({"type": ty, "name": "Slide", "label": "Slide the drawer", "param": "Out", "values": [0.0, 0.4]});
+    run(state, "component_action_add", action);
+    let placed = run(state, "component_place", serde_json::json!({"type": ty, "position": [20, 20]}));
+    (ty, cc_core::ElementId(placed["id"].as_u64().unwrap()))
+}
+
+fn override_of(state: &AppState, id: cc_core::ElementId, name: &str) -> Option<f64> {
+    match &state.project().element(id)?.kind {
+        cc_core::ElementKind::Component(c) => c.overrides.get(name).copied(),
+        _ => None,
+    }
+}
+
+/// Issue #637: a click with the Interact tool runs the component's action on
+/// the element clicked; other elements and components without an action
+/// say why nothing happens.
+#[test]
+fn the_interact_tool_runs_a_components_action() {
+    let mut state = sample_state();
+    let (ty, cabinet) = interactive_cabinet(&mut state);
+    assert_eq!(crate::interact::actions_of(&state, cabinet), Some(1));
+    let depth = state.session.doc.undo_depth();
+    crate::interact::click(&mut state, Some(cabinet));
+    assert_eq!(override_of(&state, cabinet, "Out"), Some(0.4));
+    assert_eq!(state.session.doc.undo_depth(), depth + 1, "one undo step");
+    assert_eq!(state.message, t!("msg-interacted", "action" => "Slide"));
+    crate::interact::click(&mut state, Some(cabinet));
+    assert_eq!(override_of(&state, cabinet, "Out"), Some(0.0));
+    // A click on nothing does nothing; on a wall, or on a component with no action, it says so.
+    let depth = state.session.doc.undo_depth();
+    crate::interact::click(&mut state, None);
+    let wall = state.project().elements_of(cc_core::Category::Wall).next().map(|e| e.id).unwrap();
+    assert_eq!(crate::interact::actions_of(&state, wall), None);
+    crate::interact::click(&mut state, Some(wall));
+    assert_eq!(state.message, t!("msg-interact-component"));
+    state.session.execute("component_action_delete", serde_json::json!({"type": ty, "name": "Slide"})).unwrap();
+    let depth_after_delete = state.session.doc.undo_depth();
+    crate::interact::click(&mut state, Some(cabinet));
+    assert_eq!(state.message, t!("msg-no-actions"));
+    assert_eq!(state.session.doc.undo_depth(), depth_after_delete);
+    assert_eq!(depth_after_delete, depth + 1);
+    // The command starts the tool.
+    let ctx = egui::Context::default();
+    crate::commands::run(&mut state, &ctx, crate::commands::UiCommand::Interact);
+    assert_eq!(state.tool, crate::tools::Tool::Interact);
+}
+
+/// Issue #637: a placed component's options list its instance parameters
+/// under their groups with their labels, leave the hidden ones out, and
+/// have a button per action.
+#[test]
+fn a_components_options_are_grouped_and_its_actions_are_buttons() {
+    let mut state = sample_state();
+    let (_, cabinet) = interactive_cabinet(&mut state);
+    state.selection = [cabinet].into_iter().collect();
+    let mut harness = themed_harness(state, egui::vec2(360.0, 1400.0), egui::Theme::Light, |ui, state| {
+        crate::properties::show(ui, state);
+    });
+    harness.run();
+    assert!(harness.query_by_label("Fittings").is_some(), "the group is a section");
+    assert!(harness.query_by_label("Drawer").is_some(), "the label stands for the name");
+    assert!(harness.query_by_label("Play").is_none(), "a hidden parameter is not an option");
+    assert!(harness.query_by_label(&t!("section-instance-params")).is_none(), "no ungrouped option is left");
+    assert!(harness.query_by_role_and_label(Role::Slider, "Drawer").is_some(), "a range gives a slider");
+    assert!(harness.query_by_label(&t!("section-actions")).is_some());
+    harness.get_by_label("Slide the drawer").click();
+    harness.run();
+    assert_eq!(override_of(harness.state(), cabinet, "Out"), Some(0.4));
+}
+
+/// Issue #637: the component editor lists the actions under the parameters,
+/// adds one on an instance parameter, and opens a parameter's options.
+#[test]
+fn the_component_editor_edits_actions_and_parameter_options() {
+    let mut state = sample_state();
+    let (ty, _) = interactive_cabinet(&mut state);
+    let type_id = cc_core::ElementTypeId(ty.as_u64().unwrap());
+    crate::component_env::open(&mut state, type_id);
+    if let Some(e) = state.component_env.as_mut() {
+        e.pick = Some(crate::component_env::Pick::Piece(1));
+    }
+    let mut harness = themed_harness(state, egui::vec2(700.0, 1500.0), egui::Theme::Light, |ui, state| {
+        egui::Panel::left("left").default_size(320.0).show(ui, |ui| crate::component_env::panel(ui, state));
+    });
+    harness.run();
+    let actions = |h: &Harness<'_, AppState>| match h.state().project().element_type(type_id).map(|t| &t.data) {
+        Some(cc_core::TypeData::Component { def, .. }) => def.actions.clone(),
+        _ => Vec::new(),
+    };
+    assert!(harness.query_by_label(&t!("section-actions")).is_some());
+    assert_eq!(actions(&harness).len(), 1);
+    // A new action goes on an instance parameter that has none yet, with values to step through.
+    harness.get_by_label(&format!("+ {}", t!("comp-env-add-action"))).click();
+    harness.run();
+    let list = actions(&harness);
+    assert_eq!(list.len(), 2, "{list:?}");
+    assert_eq!((list[1].param.as_str(), list[1].values.len()), ("Play", 2));
+    // A parameter's options open under its row.
+    assert!(harness.query_by_label(&t!("comp-param-hidden")).is_none());
+    harness.query_all_by_label(&t!("comp-param-options")).next().unwrap().click();
+    harness.run();
+    harness.run();
+    assert!(harness.state().message.is_empty(), "{}", harness.state().message);
+}

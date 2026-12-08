@@ -161,7 +161,8 @@ fn depth_expr(start: &str, end: &str) -> String {
 /// at `start` to the `top` outline at `end`. Coordinates are numbers or expressions; a reference
 /// plane's name locks a coordinate (or `start`, `end`, `axis`) to that
 /// plane, so the piece follows it. With `void`, the piece is cut out of the
-/// solid pieces it overlaps.
+/// solid pieces it overlaps. With `visible`, the piece is part of the
+/// component only while that condition is not zero.
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ComponentPieceAdd {
@@ -202,6 +203,11 @@ pub struct ComponentPieceAdd {
     /// Project material name.
     #[serde(default)]
     pub material: Option<String>,
+    /// A condition over the parameters (an expression, such as `Open` or
+    /// `Width > 1.2`): the piece is part of the component only while it is
+    /// not zero (default: always).
+    #[serde(default)]
+    pub visible: Option<String>,
 }
 
 impl Command for ComponentPieceAdd {
@@ -258,6 +264,7 @@ impl Command for ComponentPieceAdd {
                 void: self.void,
                 plan_only: false,
                 detail: Default::default(),
+                visible: self.visible.as_deref().map(str::trim).unwrap_or_default().to_string(),
             });
             Ok(def.items.len() - 1)
         })?;
@@ -313,6 +320,10 @@ pub struct ComponentPieceSet {
     /// Revolutions: degrees turned.
     #[serde(default)]
     pub angle: Option<ExprArg>,
+    /// A condition over the parameters (an expression): the piece is part
+    /// of the component only while it is not zero; empty for always.
+    #[serde(default)]
+    pub visible: Option<String>,
 }
 
 impl Command for ComponentPieceSet {
@@ -360,6 +371,9 @@ impl Command for ComponentPieceSet {
             }
             if let Some(p) = self.in_plan {
                 item.in_plan = p;
+            }
+            if let Some(v) = &self.visible {
+                item.visible = v.trim().to_string();
             }
             match &mut item.shape {
                 ComponentShape::Profile { points: pts, offset, depth, .. } => {
