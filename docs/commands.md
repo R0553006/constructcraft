@@ -2696,12 +2696,13 @@ No parameters.
 
 ### `browser_tree`
 
-*query* — The project browser's tree: the views grouped as the scheme in use (or `scheme`, or the criteria in `group_by`) says. A group row has `group` (its criterion), `name`, `value` (the view type, level id, discipline or phase id), how many `views` it holds and its `children`; a view row has `view` (its id) and `name`. Plans come in the order of their levels.
+*query* — The project browser's tree: the views grouped as the scheme in use (or `scheme`, or the criteria in `group_by`) says. A group row has `group` (its criterion), `name`, `value` (the view type, level id, discipline or phase id), how many `views` it holds and its `children`; a view row has `view` (its id) and `name`. Plans come in the order of their levels. `search` keeps only the views whose name contains the text (any letter case), every view of a group whose name does, and the groups around them.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
 | `group_by` | [string, …] | optional | Criteria to group by instead of a scheme's, outermost first: `view_type`, `level`, `discipline`, `phase`. |
 | `scheme` | id or name | optional | Scheme id or name (default: the scheme in use). |
+| `search` | string | optional | Text to find in the names of views and groups. |
 
 ### `line_styles_list`
 

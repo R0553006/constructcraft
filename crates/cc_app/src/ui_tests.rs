@@ -9760,6 +9760,102 @@ fn grouped_state() -> (AppState, cc_core::GroupId) {
     (state, g)
 }
 
+/// The project browser's search field (issue #552) keeps the rows whose
+/// names have what is typed, groups of elements among them, opens the
+/// groups around them and says when nothing is found; clearing it brings
+/// the whole tree back.
+#[test]
+fn the_browser_search_narrows_the_tree() {
+    let (mut state, _) = grouped_state();
+    state.session.execute("view_create", serde_json::json!({"kind": "structural_plan", "name": "Formwork"})).unwrap();
+    let mut harness = themed_harness(state, egui::vec2(400.0, 1400.0), egui::Theme::Light, |ui, state| {
+        egui::ScrollArea::vertical().show(ui, |ui| crate::browser::show(ui, state));
+    });
+    harness.run();
+    let search = t!("browser-search");
+    assert!(harness.query_by_label("Formwork").is_some() && harness.query_by_label("Pair  ").is_some());
+    let rows = |h: &Harness<'_, AppState>, label: &str| h.query_all_by_label(label).count();
+    let sheets = format!("{}  ", crate::i18n::tr(cc_core::ViewCategory::Sheet.key()));
+    assert_eq!(rows(&harness, &sheets), 1);
+    harness.get_by_role_and_label(Role::TextInput, &search).focus();
+    harness.run();
+    harness.get_by_role_and_label(Role::TextInput, &search).type_text("FORM");
+    harness.run();
+    assert_eq!(harness.state().browser_search, "FORM");
+    assert!(harness.query_by_label("Formwork").is_some(), "found whatever the letter case");
+    assert_eq!(rows(&harness, &sheets), 0, "groups with nothing found are left out");
+    assert!(harness.query_by_label("Pair  ").is_none());
+    // Groups of elements are found by name too.
+    harness.state_mut().browser_search = "pai".into();
+    harness.run();
+    assert!(harness.query_by_label("Pair  ").is_some());
+    assert!(harness.query_by_label("Formwork").is_none());
+    // Nothing found says so; the button in the field clears it.
+    harness.state_mut().browser_search = "no such row".into();
+    harness.run();
+    assert!(harness.query_by_label(&t!("browser-search-none")).is_some());
+    harness.get_by_label(&t!("browser-search-clear")).click();
+    harness.run();
+    assert!(harness.state().browser_search.is_empty());
+    assert!(harness.query_by_label("Formwork").is_some() && harness.query_by_label("Pair  ").is_some());
+    assert_eq!(rows(&harness, &sheets), 1);
+}
+
+/// A group dragged from the project browser onto a plan (issue #628) is
+/// placed where it is dropped, as a new group that is selected.
+#[test]
+fn a_group_dragged_from_the_browser_is_placed_on_the_plan() {
+    let (mut state, g) = grouped_state();
+    let plan = state
+        .project()
+        .views
+        .values()
+        .find(|v| matches!(v.kind, cc_core::ViewKind::FloorPlan { .. }))
+        .map(|v| v.id)
+        .unwrap();
+    state.active_view = Some(plan);
+    let mut harness = themed_harness(state, egui::vec2(1300.0, 1500.0), egui::Theme::Light, |ui, state| {
+        state.sync();
+        let Some(view) = state.active_view else { return };
+        ui.horizontal_top(|ui| {
+            ui.allocate_ui(egui::vec2(320.0, 1480.0), |ui| crate::browser::show(ui, state));
+            ui.allocate_ui(ui.available_size(), |ui| crate::canvas::show(ui, state, view));
+        });
+    });
+    harness.run();
+    let (groups, elements) = (harness.state().project().groups.len(), harness.state().project().elements.len());
+    let start = harness.get_by_label("Pair  ").rect().center();
+    let target = egui::pos2(900.0, 500.0);
+    let pointer = |h: &mut Harness<'static, AppState>, pos: egui::Pos2, pressed: Option<bool>| {
+        h.input_mut().events.push(egui::Event::PointerMoved(pos));
+        if let Some(pressed) = pressed {
+            h.input_mut().events.push(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        h.run();
+    };
+    pointer(&mut harness, start, None);
+    pointer(&mut harness, start, Some(true));
+    for i in 1..=10 {
+        pointer(&mut harness, start + (target - start) * (i as f32 / 10.0), None);
+    }
+    // Over the plan nothing is placed until the group is dropped.
+    assert_eq!(harness.state().project().groups.len(), groups);
+    pointer(&mut harness, target, Some(false));
+    harness.run();
+    let state = harness.state();
+    assert_eq!(state.project().groups.len(), groups + 1, "a copy, as a new group");
+    assert!(state.project().elements.len() > elements);
+    let copy = state.project().groups.iter().find(|(_, x)| x.source == Some(g)).map(|(id, _)| *id).unwrap();
+    assert_eq!(state.selection, state.project().groups[&copy].members, "the copy is selected");
+    // The doors and windows of the copied walls come along.
+    assert!(state.project().groups[&copy].members.len() >= state.project().groups[&g].members.len());
+}
+
 /// The project browser lists the groups (issue #568): a click selects one,
 /// its menu renames it (in a dialog) and deletes it with its elements.
 #[test]

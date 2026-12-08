@@ -4384,4 +4384,7 @@ cmd-desc-remove-from-group = 編集中のグループから選択したメンバ
 cmd-desc-rename-group = グループに新しい名前を付けます。グループ名は一意です。
 cmd-desc-place-group = 平面図でクリックしてグループのコピーをコンポーネントのように配置します。各コピーは新しいグループです。
 browser-groups = グループ
+browser-search = 検索
+browser-search-none = 見つかりません
+browser-search-clear = 検索をクリア
 browser-select = 選択

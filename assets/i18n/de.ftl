@@ -4384,4 +4384,7 @@ cmd-desc-remove-from-group = Entfernt die ausgewählten Mitglieder aus der bearb
 cmd-desc-rename-group = Gibt der Gruppe einen neuen Namen; Gruppennamen sind eindeutig.
 cmd-desc-place-group = Platziert Kopien der Gruppe per Klick im Grundriss, wie eine Komponente; jede Kopie ist eine neue Gruppe.
 browser-groups = Gruppen
+browser-search = Suchen
+browser-search-none = Nichts gefunden
+browser-search-clear = Suche löschen
 browser-select = Auswählen
