@@ -371,7 +371,7 @@ As propriedades de uma parede têm uma *Seção transversal* na seção *Geometr
 
 - **Vistas**: a vista 3D, as elevações e os cortes mostram o corpo inclinado. A planta corta a parede onde ela está na altura de corte (a seção deslocada pela altura vezes a tangente do ângulo) e desenha em projeção o pé da face que se projeta abaixo do corte, com as extremidades.
 - **Portas, janelas e nichos** se inclinam com a parede: abrem ou rebaixam o corpo inclinado.
-- **Uniões**: as paredes se unem na base como as verticais; acima dela uma parede inclinada se afasta (ou entra) das paredes que encontra, sem limpeza.
+- **Uniões**: as paredes se unem na base como as verticais, e uma parede inclinada puxa as extremidades das paredes unidas a ela: a extremidade de uma parede que a encontra num canto ou em T acompanha a face inclinada para cima, ficando mais longa ou mais curta conforme a altura, de modo que o canto fica fechado na vista 3D, nas elevações e cortes, e na planta na altura do corte. Paredes que a encontram quase na mesma direção, e paredes em arco, spline, cortina ou com perfil, não são puxadas. Os comprimentos nas tabelas continuam sendo os da parede na base; os volumes contam o que a extremidade ganha ou perde.
 - Paredes em arco, em spline e paredes-cortina, paredes com perfil de elevação ou topo anexado ficam verticais; uma parede inclinada ainda não recebe armadura nem estruturação. Os comandos recusam esses casos dizendo o motivo.
 
 ## Sapatas corridas e vigas baldrame

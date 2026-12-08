@@ -153,6 +153,123 @@ pub struct WallGeom {
     /// upright). Everything else here describes the upright wall, which
     /// [`Self::to_solid`] shears; plans cut it where [`Self::at_height`] puts it.
     pub slant: f64,
+    /// How each end (`[start, end]`) follows the wall it is joined to when
+    /// one of the two leans (see [`EndPull`]); none for the other ends.
+    pub end_pull: [EndPull; 2],
+}
+
+/// How an end of a wall slides along the wall, height by height, so that it
+/// stays on the leaning face of the wall it is joined to (issue #625): a
+/// slanted wall pulls the ends of the walls that meet it, and its own end
+/// slides to stay on the face of a wall it meets askew. The corner is then
+/// closed at every height, as it is at the base, where the join is resolved.
+///
+/// Above their bases the two walls' faces have moved `t (z - base)` along
+/// their normals (`t` the tangent of each lean). The end goes where both
+/// faces still meet, which from where the wall's own lean puts it is
+/// `other (z - other_base) - own (z - base_z)` along its direction.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct EndPull {
+    /// The other wall's lean, per meter above its base, over the cosine
+    /// between this wall's direction and the other's normal.
+    pub other: f64,
+    /// The heights the other wall leans over (its lean is held outside them).
+    pub other_base: f64,
+    pub other_top: f64,
+    /// This wall's own lean seen across the other wall, per meter above its base.
+    pub own: f64,
+}
+
+impl EndPull {
+    pub fn is_none(&self) -> bool {
+        self.other == 0.0 && self.own == 0.0
+    }
+
+    /// How far along the wall (toward its end) the end has slid at height
+    /// `z`, for a wall whose base is at `base_z`.
+    pub fn at(&self, z: f64, base_z: f64) -> f64 {
+        if self.is_none() {
+            return 0.0;
+        }
+        let top = self.other_top.max(self.other_base);
+        let slide = self.other * (z.clamp(self.other_base, top) - self.other_base) - self.own * (z - base_z);
+        if slide.is_finite() { slide } else { 0.0 }
+    }
+
+    /// The slide summed over the heights from `base_z` to `top_z` (an area:
+    /// meters along the wall times meters of height). The slide runs
+    /// straight between the heights where the other wall starts and stops
+    /// leaning, so the sum is exact.
+    pub fn over(&self, base_z: f64, top_z: f64) -> f64 {
+        if self.is_none() || top_z.partial_cmp(&base_z) != Some(std::cmp::Ordering::Greater) {
+            return 0.0;
+        }
+        let mut stops = vec![base_z, top_z];
+        stops.extend([self.other_base, self.other_top].into_iter().filter(|z| *z > base_z && *z < top_z));
+        stops.sort_by(f64::total_cmp);
+        stops.windows(2).map(|w| 0.5 * (self.at(w[0], base_z) + self.at(w[1], base_z)) * (w[1] - w[0])).sum()
+    }
+}
+
+/// Walls closer to parallel than this (the cosine between one's direction
+/// and the other's normal) do not pull each other's ends: the end would run
+/// away along the wall.
+const MIN_PULL_COS: f64 = 0.2;
+
+/// The pull on one end of `walls[me]` (`at_start` selects it), joined there
+/// to `host` in a T or to the walls that end at the same point: `slants` are
+/// the walls' leans (0 upright) and `heights` their bases and tops. None
+/// when neither wall leans, or for curved walls. Among several walls at a
+/// junction, a leaning one that crosses this wall most squarely pulls.
+pub(crate) fn end_pull(
+    walls: &[WallLine],
+    me: usize,
+    at_start: bool,
+    host: Option<usize>,
+    slants: &[f64],
+    heights: &[(f64, f64)],
+) -> EndPull {
+    let none = EndPull::default();
+    let straight = |w: &WallLine| w.bulge == 0.0 && w.path.is_none();
+    let Some(a) = walls.get(me).filter(|a| straight(a)) else { return none };
+    let own_slant = slants.get(me).copied().unwrap_or(0.0);
+    let (dir, normal) = (a.chord_dir(), a.chord_dir().perp());
+    let q = a.drawn[if at_start { 0 } else { 1 }];
+    let meets = |b: &WallLine| {
+        (b.drawn[0].distance(q) < JOIN_TOL && b.join_start) || (b.drawn[1].distance(q) < JOIN_TOL && b.join_end)
+    };
+    let mut best: Option<(bool, f64, EndPull)> = None;
+    for (j, b) in walls.iter().enumerate() {
+        let joined = match host {
+            Some(h) => j == h,
+            None => j != me && meets(b),
+        };
+        if !joined || j == me || !straight(b) {
+            continue;
+        }
+        let other_slant = slants.get(j).copied().unwrap_or(0.0);
+        if own_slant == 0.0 && other_slant == 0.0 {
+            continue;
+        }
+        let other_normal = b.chord_dir().perp();
+        let cos = dir.dot(other_normal);
+        if cos.is_nan() || cos.abs() < MIN_PULL_COS {
+            continue;
+        }
+        let (other_base, other_top) = heights.get(j).copied().unwrap_or_default();
+        let pull = EndPull {
+            other: other_slant / cos,
+            other_base,
+            other_top,
+            own: own_slant * normal.dot(other_normal) / cos,
+        };
+        // A leaning neighbour first, then the squarest crossing.
+        let rank = (other_slant != 0.0, cos.abs());
+        if best.as_ref().is_none_or(|(leans, c, _)| rank > (*leans, *c)) {
+            best = Some((rank.0, rank.1, pull));
+        }
+    }
+    best.map_or(none, |(_, _, pull)| if pull.other.is_finite() && pull.own.is_finite() { pull } else { none })
 }
 
 /// Where the core of a wall met in a T runs through the outer layers of the
@@ -834,7 +951,18 @@ impl WallGeom {
             curtain: None,
             layer_extents: Vec::new(),
             slant: 0.0,
+            end_pull: [EndPull::default(); 2],
         }
+    }
+
+    /// Whether an end follows the lean of a wall it is joined to (see [`EndPull`]).
+    pub fn is_pulled(&self) -> bool {
+        self.end_pull.iter().any(|p| !p.is_none())
+    }
+
+    /// How far the start and the end have slid along the wall at height `z`.
+    fn pulls_at(&self, z: f64) -> (f64, f64) {
+        (self.end_pull[0].at(z, self.base_z), self.end_pull[1].at(z, self.base_z))
     }
 
     /// How far a slanted wall's body has moved in plan at height `z`
@@ -844,13 +972,26 @@ impl WallGeom {
     }
 
     /// The wall as it stands at height `z`, for plans: a slanted wall's
-    /// upright description moved by [`Self::lean_at`] (itself when upright).
+    /// upright description moved by [`Self::lean_at`], and the ends that
+    /// follow a leaning wall where they have slid to (see [`EndPull`]);
+    /// itself when upright with no such end.
     pub fn at_height(&self, z: f64) -> std::borrow::Cow<'_, Self> {
-        if self.slant == 0.0 {
+        let (start, end) = self.pulls_at(z);
+        if self.slant == 0.0 && start == 0.0 && end == 0.0 {
             return std::borrow::Cow::Borrowed(self);
         }
         let mut g = self.clone();
         g.origin += self.lean_at(z);
+        // The cut of each end, its tip and where its core ends move along the wall together.
+        (g.start_ext.0, g.start_ext.1) = (g.start_ext.0 + start, g.start_ext.1 + start);
+        (g.end_ext.0, g.end_ext.1) = (g.end_ext.0 + end, g.end_ext.1 + end);
+        g.start_tip.iter_mut().for_each(|p| p.x += start);
+        g.end_tip.iter_mut().for_each(|p| p.x += end);
+        for (core, slide) in g.core_ends.iter_mut().zip([start, end]) {
+            if let Some((left, right)) = core {
+                (*left, *right) = (*left + slide, *right + slide);
+            }
+        }
         std::borrow::Cow::Owned(g)
     }
 
@@ -1363,10 +1504,11 @@ impl WallGeom {
     /// Net volume: each column's plan area times its solid height, less the
     /// recesses. Computed analytically because the body solid omits end caps
     /// at joins (and meshes arcs with chords). A banded wall's is the sum of
-    /// its layers' ([`Self::layer_volumes`]).
+    /// its layers' ([`Self::layer_volumes`]). Ends that follow a leaning
+    /// wall (see [`EndPull`]) add or take what they slide over.
     pub fn volume(&self) -> f64 {
         if self.is_banded() {
-            return self.layer_volumes().iter().sum::<f64>().max(0.0);
+            return (self.layer_volumes().iter().sum::<f64>() + self.pulled_volume()).max(0.0);
         }
         let body: f64 = self
             .columns
@@ -1388,7 +1530,19 @@ impl WallGeom {
             })
             .sum();
         let recessed: f64 = self.recesses.iter().map(|r| self.recess_volume(r)).sum();
-        (body - recessed).max(0.0)
+        (body - recessed + self.pulled_volume()).max(0.0)
+    }
+
+    /// What the ends that follow a leaning wall add to the body (negative
+    /// when they take from it): the wall's thickness times how far each end
+    /// slides, summed over its height. The end grows the wall when it slides
+    /// forward, the start when it slides back.
+    fn pulled_volume(&self) -> f64 {
+        if !self.is_pulled() || self.is_curved() {
+            return 0.0;
+        }
+        let [start, end] = self.end_pull;
+        2.0 * self.half * (end.over(self.base_z, self.top_z) - start.over(self.base_z, self.top_z))
     }
 
     /// The pieces `[u0, u1, bottom at u0, bottom at u1, top at u0, top at
@@ -1512,10 +1666,38 @@ impl WallGeom {
     /// banded wall's is stepped across it (see [`Self::bands`]).
     pub fn to_solid(&self, color: [u8; 3]) -> Solid {
         let mut s = self.upright_solid(color);
+        self.pull_ends(&mut s);
         if self.slant != 0.0 {
             s.shear(self.base_z, self.normal * self.slant);
         }
         s
+    }
+
+    /// Slides the ends of the upright body `s` that follow a leaning wall
+    /// (see [`EndPull`]): the points of each end's cut, and whatever lies
+    /// beyond it (its tip, a core run on into the other wall), move along
+    /// the wall by the pull at their height. Faces stay flat: the side
+    /// faces only grow or shrink, and the end's cut tilts as one plane.
+    fn pull_ends(&self, s: &mut Solid) {
+        if !self.is_pulled() || self.is_curved() {
+            return;
+        }
+        let h = self.half.max(1e-9);
+        let dir = self.dir.extend(0.0);
+        let [start, end] = self.end_pull;
+        s.slide(|p| {
+            let (u, v) = self.local(p.truncate());
+            // Across the wall, from the right face (0) to the left (1): the cut runs between their corners.
+            let f = ((v + h) / (2.0 * h)).clamp(0.0, 1.0);
+            let cut = |(left, right): (f64, f64)| right + (left - right) * f;
+            if !end.is_none() && u >= cut(self.end_ext) - 1e-6 {
+                p + dir * end.at(p.z, self.base_z)
+            } else if !start.is_none() && u <= cut(self.start_ext) + 1e-6 {
+                p + dir * start.at(p.z, self.base_z)
+            } else {
+                p
+            }
+        });
     }
 
     /// The body of the wall standing upright (before a slanted wall's shear).

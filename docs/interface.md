@@ -371,7 +371,7 @@ A wall's properties have a *Cross-section* in the *Geometry* section: *Vertical*
 
 - **Views**: the 3D view, elevations and sections show the leaning body. A plan cuts the wall where it stands at the cut height (its section moved by the height times the tangent of the angle) and draws the foot of the face that leans out below the cut, with its ends, as projection.
 - **Doors, windows and niches** lean with the wall: they open or recess the leaning body.
-- **Joins**: walls join at their base as upright walls do; above it a slanted wall leans away from (or into) the walls it meets, with no cleanup.
+- **Joins**: walls join at their base as upright walls do, and a slanted wall pulls the ends of the walls joined to it: the end of a wall that meets it at a corner or in a T follows its leaning face up, getting longer or shorter with the height, so the corner stays closed in the 3D view, in elevations and sections, and in the plan at its cut height. Walls that meet it almost along its line, and arc, spline, curtain and profiled walls, are not pulled. Lengths in schedules stay those of the wall at its base; volumes count what the end gains or loses.
 - Arc, spline and curtain walls, walls with an elevation profile or an attached top stand upright; a slanted wall takes no reinforcement or framing yet. The commands refuse these with the reason.
 
 ## Strip footings and ground beams

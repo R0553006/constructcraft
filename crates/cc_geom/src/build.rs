@@ -1218,6 +1218,15 @@ impl ModelGeometry {
                 })
                 .collect();
             let reach: Vec<(f64, f64)> = heights.iter().zip(&lowest).map(|(&(b, t), below)| (b + below, t)).collect();
+            // Each wall's lean (0 upright, or when it cannot lean).
+            let slants: Vec<f64> = walls
+                .iter()
+                .enumerate()
+                .map(|(i, (_, w))| {
+                    let curtain = curtains.get(i).is_some_and(|c| c.is_some());
+                    if w.slant_conflict(curtain).is_none() { w.slant() } else { 0.0 }
+                })
+                .collect();
             for (i, (e, w)) in walls.iter().enumerate() {
                 let chains = profiles.get(i).cloned().flatten();
                 // A profiled wall keeps its nominal base (sills are measured from it); its top is the profile's highest.
@@ -1251,8 +1260,15 @@ impl ModelGeometry {
                 let mut g =
                     WallGeom::new(e.id, lines[i].clone(), base_z, top_z, start_join.clone(), end_join.clone(), layers);
                 // A slanted wall leans about its base; one that cannot lean stands upright.
-                if w.slant_conflict(curtains[i].is_some()).is_none() {
-                    g.slant = w.slant();
+                g.slant = slants.get(i).copied().unwrap_or(0.0);
+                // The ends joined to a leaning wall follow it up (and a leaning wall's own
+                // end the face of a wall it meets askew): see `EndPull`.
+                if curtains[i].is_none() && chains.is_none() {
+                    for (k, join) in [&start_join, &end_join].into_iter().enumerate() {
+                        if let (Some(join), Some(pull)) = (join, g.end_pull.get_mut(k)) {
+                            *pull = crate::wall::end_pull(&lines, i, k == 0, join.host, &slants, &heights);
+                        }
+                    }
                 }
                 // A profile short of an end or running on past it along the wall's line: the
                 // body ends square where it does.
