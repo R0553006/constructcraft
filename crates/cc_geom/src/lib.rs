@@ -74,7 +74,7 @@ pub use stair::{
     railing_path, railing_pieces, stair_geom,
 };
 pub use strip::StripArc;
-pub use wall::{Band, Column, LayerGap, Lin, Opening, RECESS_MIN_BACK, Recess, WallGeom};
+pub use wall::{Band, Column, EndPull, LayerGap, Lin, Opening, RECESS_MIN_BACK, Recess, WallGeom};
 pub use wall_rebar::flipped_vertical_offset;
 
 pub use glam::{DVec2, DVec3};

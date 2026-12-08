@@ -3033,6 +3033,9 @@ impl<'a> Exporter<'a> {
         // A slanted wall's faces are longer up their slope.
         let factor = wall.slant_area_factor();
         let (gross, opening_area) = (gross * factor, opening_area * factor);
+        // An upright wall whose end follows a slanted wall is written as its standard swept
+        // body, without what the end slides over: its volume is that body's.
+        let net_volume = self.geom.volume(e.id) - if g.slant == 0.0 { g.pulled_volume() } else { 0.0 };
         self.quantities(
             e,
             "Qto_WallBaseQuantities",
@@ -3042,7 +3045,7 @@ impl<'a> Exporter<'a> {
                 ("Width", Quantity::Length(thickness)),
                 ("GrossSideArea", Quantity::Area(gross)),
                 ("NetSideArea", Quantity::Area((gross - opening_area).max(0.0))),
-                ("NetVolume", Quantity::Volume(self.geom.volume(e.id))),
+                ("NetVolume", Quantity::Volume(net_volume)),
             ],
         );
         if let Some(p) = profile {

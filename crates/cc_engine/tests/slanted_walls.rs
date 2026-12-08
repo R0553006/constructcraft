@@ -225,3 +225,108 @@ fn a_bad_angle_in_a_file_is_repaired_on_opening() {
     assert_eq!(back.slant_angle, 0.0);
     assert_eq!(back.cross_section, CrossSection::Vertical);
 }
+
+/// The points of the solids of element `id` at height `z`.
+fn points_at(s: &mut Session, id: u64, z: f64) -> Vec<DVec3> {
+    let g = s.geometry();
+    g.solids
+        .iter()
+        .filter(|x| x.element.0 == id)
+        .flat_map(|x| x.faces.iter().flat_map(|f| f.verts.iter().copied()))
+        .filter(|p| (p.z - z).abs() < 1e-9)
+        .collect()
+}
+
+/// Issue #625: the corner of a slanted wall and an upright one was closed
+/// only at the base; above it the slanted wall leaned away and left the
+/// corner open. The slanted wall now pulls the ends joined to it: they
+/// follow its face up, so the walls share the corner at every height.
+#[test]
+fn a_slanted_wall_pulls_the_ends_joined_to_it() {
+    let mut s = Session::default();
+    // The slanted wall along +x leans to its left (+y); an upright wall leaves its end
+    // along +y (an L), and another ends on its face from behind (a T).
+    let leaning = slanted(&mut s, 15.0);
+    let corner = id(&run(&mut s, "wall_create", json!({"start": [6, 0], "end": [6, 4], "height": 3.0})));
+    let tee = id(&run(&mut s, "wall_create", json!({"start": [2, -3], "end": [2, 0], "height": 3.0})));
+    let lean = 3.0 * 15.0_f64.to_radians().tan();
+    let reach = |s: &mut Session, id: u64, z: f64| {
+        let points = points_at(s, id, z);
+        let ys = || points.iter().map(|p| p.y);
+        (ys().fold(f64::INFINITY, f64::min), ys().fold(f64::NEG_INFINITY, f64::max))
+    };
+    // The upright wall of the L: its near end follows the lean, its far end stays.
+    let (low, high) = (reach(&mut s, corner, 0.0), reach(&mut s, corner, 3.0));
+    close(high.0 - low.0, lean, "the L's joined end at the top");
+    close(high.1, low.1, "the L's free end");
+    close(high.1, 4.0, "the L's free end stands where it was drawn");
+    // The corner is one corner at the top too: the slanted wall's end points are the upright wall's.
+    let top_end: Vec<DVec3> = points_at(&mut s, leaning, 3.0).into_iter().filter(|p| p.x > 5.0).collect();
+    let upright_top = points_at(&mut s, corner, 3.0);
+    assert!(!top_end.is_empty());
+    for p in &top_end {
+        assert!(upright_top.iter().any(|q| q.distance(*p) < 1e-6), "{p:?} is not a corner of the upright wall");
+    }
+    // The T: the wall ending on the slanted wall's back face follows the face up.
+    let (low, high) = (reach(&mut s, tee, 0.0), reach(&mut s, tee, 3.0));
+    close(high.1 - low.1, lean, "the T's joined end at the top");
+    close(high.0, low.0, "the T's free end");
+    // Their side faces stay vertical and flat: every face's points lie on its plane.
+    for wall in [corner, tee] {
+        let g = s.geometry();
+        for f in g.solids.iter().filter(|x| x.element.0 == wall).flat_map(|x| &x.faces) {
+            let first = f.verts[0];
+            assert!(f.verts.iter().all(|p| (*p - first).dot(f.normal).abs() < 1e-9), "a bent face: {f:?}");
+        }
+    }
+    assert!(s.geometry().walls[&ElementId(corner)].is_pulled());
+    assert!(!s.geometry().walls[&ElementId(leaning)].is_pulled(), "square to them, its own ends only lean");
+    // Plans cut the pulled wall where its end stands at the cut height.
+    let at_cut = s.geometry().walls[&ElementId(corner)].at_height(1.2).footprint();
+    let near = at_cut.iter().map(|p| p.y).fold(f64::INFINITY, f64::min);
+    let base = s.geometry().walls[&ElementId(corner)].footprint().iter().map(|p| p.y).fold(f64::INFINITY, f64::min);
+    close(near - base, 1.2 * 15.0_f64.to_radians().tan(), "the end in a plan cut at 1.2 m");
+    // Straightened, the neighbours stand as walls joined to an upright wall do.
+    run(&mut s, "element_set", json!({"id": leaning, "params": {"cross_section": "Vertical"}}));
+    assert!(s.geometry().walls.values().all(|g| !g.is_pulled()));
+    let (low, high) = (reach(&mut s, corner, 0.0), reach(&mut s, corner, 3.0));
+    close(high.0, low.0, "upright again");
+}
+
+/// Walls that meet a slanted wall almost along it are left alone (their end
+/// would run away along them), and so are walls that are not joined to it.
+#[test]
+fn only_walls_that_cross_a_slanted_wall_are_pulled() {
+    let mut s = Session::default();
+    let leaning = slanted(&mut s, 20.0);
+    // In line with it, from its end.
+    let inline = id(&run(&mut s, "wall_create", json!({"start": [6, 0], "end": [10, 0], "height": 3.0})));
+    // Near it but joined to nothing.
+    let apart = id(&run(&mut s, "wall_create", json!({"start": [3, 1], "end": [3, 5], "height": 3.0})));
+    for wall in [inline, apart, leaning] {
+        assert!(!s.geometry().walls[&ElementId(wall)].is_pulled(), "{wall}");
+    }
+    // A model without slanted walls has no pulled end.
+    let mut plain = Session::default();
+    for (a, b) in [([0, 0], [5, 0]), ([5, 0], [5, 4]), ([2, 0], [2, 4])] {
+        run(&mut plain, "wall_create", json!({"start": a, "end": b, "height": 3.0}));
+    }
+    assert!(plain.geometry().walls.values().all(|g| !g.is_pulled()));
+}
+
+/// The volume of a wall whose end follows a slanted wall is its solid's:
+/// the end adds (or takes) what it slides over.
+#[test]
+fn a_pulled_wall_keeps_its_volume_true() {
+    let mut s = Session::default();
+    slanted(&mut s, 15.0);
+    // Its end at the slanted wall's end leans away from its own body: it grows.
+    let grows = id(&run(&mut s, "wall_create", json!({"start": [6, -4], "end": [6, 0], "height": 3.0})));
+    let lean = 3.0 * 15.0_f64.to_radians().tan();
+    let thickness = num(&derived(&mut s, grows)["thickness"]);
+    // Mitered at the corner, the upright wall is as long as its center line.
+    let upright = thickness * 3.0 * 4.0;
+    let volume = num(&derived(&mut s, grows)["volume"]);
+    // A triangle of the lean over the height, as thick as the wall, on top of the upright wall's.
+    close(volume - upright, thickness * 0.5 * lean * 3.0, "what the end adds");
+}
