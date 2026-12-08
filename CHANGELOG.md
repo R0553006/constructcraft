@@ -2,6 +2,9 @@
 Newest entries at the top. Bump the version on every merge into construct-craft-dev.
 Tag each entry with its area, e.g. [UI], [Export], [Core].
 
+## 1.3.0 – 2026-12-08
+- [UI] Arrow keys move the camera in 3D views: Up forward, Down back, Left and Right sideways (Shift: faster).
+
 ## 1.2.1 – 2026-12-08
 - [Core] Merged the original project's main (text colour and image move, now accepted there); no change in behaviour.
 
@@ -36,6 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Crop rotation, Edit Crop, view breaks and Far Clipping, as in Revit. Below the crop rows of a plan's, section's or elevation's properties, *Crop Rotation* turns the view as Revit does: the crop turns about its center on the model and the view turns with it, so on screen, on sheets and in exports the crop stays upright and the model shows turned (its breaks keep their place on the crop; snap guides, ortho and angle steps follow the turned screen), and *Edit Crop* turns the crop into corners to drag in the view, where a double click on a side adds a corner and on a corner removes it; *Reset Crop* goes back to the rectangle. *View Breaks* (*Vertical*, *Horizontal*) leave a strip of the view out where it is placed on sheets, the parts on either side drawn 6 mm apart; the view itself stays whole and shows the strips shaded, their sides dragged with the Select tool. An elevation's *Extents* have *Far Clipping* with a *Far Clip Offset* from the elevation's marker in plan (as the lowest floor plan that moved it shows it), as a section's depth is its far clip. `view_set` takes `crop_settings.rotation`, `shape`, `breaks` and `far_clip`.
 - Crop regions for 3D views. A 3D view has *Crop View*, *Crop Region Visible* and *Annotation Crop* too (in its properties and its view bar). Its crop goes with the camera, a rectangle about the screen's center as large as it is at the camera's target, so it stays put as the view orbits and pans and grows with the model as it zooms; a new crop starts as what the view shows. With Crop View on the 3D view hides what lies outside it, and sheets and exports draw only what lies inside; with the region visible, a click on its boundary picks it and its edge grips resize it. `view_set` takes a 3D view's `crop` in meters about the target; it takes no rotation, shape or breaks, and 3D views hold no callouts.
 - Reveal Hidden, as Revit's *Reveal Hidden Elements*. *View → Hide/Isolate → Reveal Hidden* (RH) draws the elements and marks hidden in the active view with *Hide in View* again, in magenta, and everything else faint, in plans, sections, elevations and 3D views; the view gets a magenta border and a chip with *Unhide in View* and *Close*. What it shows can be selected, and *Modify → Reveal Hidden → Unhide in View* (EU, also in the right-click menu) shows the selection in the view again as one undo step. It is display state like temporary hide/isolate, which waits while it is on: not saved, not undone, and sheets, exports and renders draw the view as it is. `view_temporary` takes the actions `reveal_hidden` and `reveal_hidden_off`.
+- Arrow keys move the camera in 3D views. While a 3D view is the active one, **Up** moves the camera forward, **Down** back, and **Left** and **Right** sideways, level and the way the camera faces; the speed follows the distance to what the camera looks at, and Shift triples it. In an orthographic view Up and Down zoom in and out. The move is one step of the view's previous/next pan and zoom.
 
 ### Changed
 
