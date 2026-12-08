@@ -315,4 +315,14 @@ fn body(ui: &mut Ui, state: &mut AppState) {
             set(state, "diameter-point", |u| u.diameter_point = point);
         }
     });
+    // Only feet and inches have feet to leave out.
+    if u.length.unit == LengthUnit::FeetInches {
+        let label = t!("units-suppress-zero-feet");
+        let mut suppress = u.suppress_zero_feet;
+        crate::settings::setting_row(ui, &label, None, |ui| {
+            if crate::settings::switch(ui, &mut suppress, &label).changed() {
+                set(state, "suppress-zero-feet", |u| u.suppress_zero_feet = suppress);
+            }
+        });
+    }
 }

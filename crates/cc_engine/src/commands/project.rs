@@ -255,7 +255,9 @@ impl Command for UnitsGet {
 /// returns (only the fields given change), after `preset` when given.
 /// Length units are `Millimeter`, `Centimeter`, `Meter`, `Foot`, `Inch`,
 /// `FeetInches` (`12'-6 1/2"`) and `FractionalInch`; for the last two,
-/// `decimals` is the precision, 1/2^decimals of an inch.
+/// `decimals` is the precision, 1/2^decimals of an inch, and
+/// `suppress_zero_feet` writes feet and inches under a foot without the
+/// feet (`5"` instead of `0'-5"`).
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UnitsSet {

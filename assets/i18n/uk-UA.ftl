@@ -1088,6 +1088,7 @@ units-currency-hint = наприклад, $
 units-style = Десятковий роздільник і розділення розрядів:
 units-style-language = Залежно від мови інтерфейсу
 units-diameter-point = Діаметри стрижнів із десятковою крапкою (Ø12.5)
+units-suppress-zero-feet = Не показувати 0 футів для довжин менше 1 фута (5" замість 0'-5")
 unit-millimeter = Міліметри (мм)
 unit-centimeter = Сантиметри (см)
 unit-meter = Метри (м)

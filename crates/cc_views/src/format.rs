@@ -154,8 +154,9 @@ fn mixed_inches(units: &Units, comma: bool, inches: f64, den: u32, zero: bool) -
     }
 }
 
-/// A length in feet and fractional inches (`12'-6 1/2"`) or fractional
-/// inches (`150 1/2"`), to 1/2^decimals of an inch.
+/// A length in feet and fractional inches (`12'-6 1/2"`; under a foot
+/// `6 1/2"` with [`Units::suppress_zero_feet`]) or fractional inches
+/// (`150 1/2"`), to 1/2^decimals of an inch.
 fn fractional_with(units: &Units, comma: bool, meters: f64) -> String {
     let f = units.length;
     let meters = if meters.is_finite() { meters } else { 0.0 };
@@ -169,6 +170,9 @@ fn fractional_with(units: &Units, comma: bool, meters: f64) -> String {
         let rounded = (inches * f64::from(den)).round() / f64::from(den);
         let feet = (rounded / 12.0 + 1e-9).floor();
         let rest = (rounded - feet * 12.0).max(0.0);
+        if units.suppress_zero_feet && feet == 0.0 {
+            return format!("{sign}{}\"", mixed_inches(units, comma, rest, den, false));
+        }
         format!("{sign}{}'-{}\"", number_with(units, comma, feet, 0), mixed_inches(units, comma, rest, den, true))
     } else {
         format!("{sign}{}\"", mixed_inches(units, comma, inches, den, false))
@@ -887,6 +891,16 @@ mod tests {
         // Rounding carries into the feet: 11 31/32" to the nearest 1/16" is 1'-0".
         assert_eq!(length_with(&u, false, ft(0.0, 11.0 + 31.0 / 32.0)), "1'-0\"");
         assert_eq!(length_with(&u, false, ft(1234.0, 0.0)), "1,234'-0\"");
+        // Without the feet under a foot, when the project asks for it (#632).
+        let short = Units { suppress_zero_feet: true, ..u.clone() };
+        assert_eq!(length_with(&short, false, ft(0.0, 5.0)), "5\"");
+        assert_eq!(length_with(&short, false, ft(0.0, 0.25)), "1/4\"");
+        assert_eq!(length_with(&short, false, -ft(0.0, 6.5)), "-6 1/2\"");
+        assert_eq!(length_with(&short, false, ft(0.0, 0.0)), "0\"");
+        assert_eq!(length_with(&short, false, ft(1.0, 5.0)), "1'-5\"");
+        assert_eq!(length_with(&short, false, ft(0.0, 11.0 + 31.0 / 32.0)), "1'-0\"");
+        // What it writes reads back as the same length.
+        assert!((parse_length_with(&short, "6 1/2\"").unwrap() - ft(0.0, 6.5)).abs() < 1e-12);
         // The precision: 1/2^decimals.
         u.length.decimals = 1;
         assert_eq!(length_with(&u, false, ft(0.0, 6.3)), "0'-6 1/2\"");
