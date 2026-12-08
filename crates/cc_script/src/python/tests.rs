@@ -76,18 +76,7 @@ fn deep_recursion_is_an_error() {
 
 #[test]
 fn time_runs_out() {
-    let mut python = Python::new(3).unwrap();
     let mut host = |_: &str, _: Value| Ok(Value::Null);
-    let start = Instant::now();
-    // Catching the interrupt does not help: it comes again.
-    let source = "while True:\n  try:\n    while True: pass\n  except BaseException:\n    pass";
-    let out = python.run(
-        Job::Exec { source: source.into(), filename: "t.py".into(), args: Value::Null },
-        Duration::from_millis(200),
-        &mut host,
-    );
-    assert_eq!(message(&out), TIME_SPENT);
-    assert!(start.elapsed() < Duration::from_secs(10), "{:?}", start.elapsed());
     // A loop that stops at the first interrupt leaves the interpreter usable.
     let mut python = Python::new(3).unwrap();
     let out = python.run(
@@ -102,6 +91,24 @@ fn time_runs_out() {
         &mut host,
     );
     assert_eq!(out.result, Ok(json!(2)));
+    // Catching the interrupt does not help: it comes again. This run never stops, so it comes
+    // last: its thread keeps spinning after it is given up, and takes processor time and
+    // wake-ups from any interpreter interrupted after it (the usable one above was once given
+    // up too, on a busy machine).
+    let mut python = Python::new(3).unwrap();
+    let start = Instant::now();
+    let source = "while True:
+  try:
+    while True: pass
+  except BaseException:
+    pass";
+    let out = python.run(
+        Job::Exec { source: source.into(), filename: "t.py".into(), args: Value::Null },
+        Duration::from_millis(200),
+        &mut host,
+    );
+    assert_eq!(message(&out), TIME_SPENT);
+    assert!(start.elapsed() < Duration::from_secs(10), "{:?}", start.elapsed());
 }
 
 #[test]
