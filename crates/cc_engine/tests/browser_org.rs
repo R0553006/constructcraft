@@ -79,6 +79,20 @@ fn the_default_tree_lists_the_views_by_type() {
     assert_eq!(total as usize, s.project().views.len());
 }
 
+/// Issue #552: `search` keeps the views it finds, with their groups.
+#[test]
+fn a_search_narrows_the_tree() {
+    let (mut s, _, _) = setup();
+    let out = run(&mut s, "browser_tree", json!({ "search": "pow" }));
+    let tree = out["tree"].as_array().unwrap();
+    assert_eq!(tree.len(), 1, "{out}");
+    assert_eq!(views(&tree[0]["children"]), ["Power"]);
+    assert_eq!(tree[0]["views"], json!(1));
+    assert_eq!(run(&mut s, "browser_tree", json!({ "search": "no such view" }))["tree"], json!([]));
+    // A blank search is no search.
+    assert_eq!(run(&mut s, "browser_tree", json!({ "search": " " })), run(&mut s, "browser_tree", json!({})));
+}
+
 #[test]
 fn a_scheme_nests_the_plans_under_their_levels() {
     let (mut s, ground, upper) = setup();

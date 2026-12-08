@@ -365,6 +365,43 @@ pub fn place_tool(
     }
 }
 
+/// A group dragged from the project browser over the plan `view` of
+/// `level`: its ghost follows the pointer (snapped, like the Place Group
+/// tool's) and, dropped, a copy is placed there. `true` while a group is
+/// over the view, so the tool in use leaves the pointer alone.
+pub fn browser_drop(
+    ui: &Ui,
+    resp: &Response,
+    painter: &Painter,
+    state: &mut AppState,
+    view: ViewId,
+    level: LevelId,
+    xf: &Xf,
+) -> bool {
+    let over = resp.dnd_hover_payload::<crate::browser::GroupDrag>().map(|d| d.0);
+    let dropped = resp.dnd_release_payload::<crate::browser::GroupDrag>().map(|d| d.0);
+    let Some(g) = dropped.or(over) else { return false };
+    if !state.project().groups.contains_key(&g) {
+        return true;
+    }
+    let Some(raw) = ui.ctx().pointer_interact_pos().map(|p| xf.to_world(p)) else { return true };
+    let Some((drawing, ids, anchor)) = preview(state, g, view, level) else {
+        if dropped.is_some() {
+            state.message = t!("msg-group-not-drawn");
+        }
+        return true;
+    };
+    ui.ctx().set_cursor_icon(egui::CursorIcon::Copy);
+    let shift = ui.input(|i| i.modifiers.shift);
+    let s = snap_at(state, Some(level), raw, None, &[], xf.scale, shift);
+    draw_snap(painter, xf, s);
+    paint_ghost(painter, xf, &drawing, &ids, &PlanTransform::translate(s.point - anchor));
+    if dropped.is_some() {
+        place(state, g, s.point - anchor, Some(level));
+    }
+    true
+}
+
 /// Place a copy of `g` moved by `delta` (the engine's `group_place`); the
 /// copy's group is selected.
 pub fn place(state: &mut AppState, g: GroupId, delta: DVec2, level: Option<LevelId>) {

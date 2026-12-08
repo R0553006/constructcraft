@@ -4391,4 +4391,7 @@ cmd-desc-remove-from-group = 從編輯中的群組移除選取的成員；變空
 cmd-desc-rename-group = 為群組指定新名稱；群組名稱不可重複。
 cmd-desc-place-group = 在平面圖中按一下以放置群組的複本，就像元件一樣；每個複本都是新群組。
 browser-groups = 群組
+browser-search = 搜尋
+browser-search-none = 找不到任何項目
+browser-search-clear = 清除搜尋
 browser-select = 選取

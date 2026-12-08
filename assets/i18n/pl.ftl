@@ -4391,4 +4391,7 @@ cmd-desc-remove-from-group = Usuwa zaznaczonych członków z edytowanej grupy; p
 cmd-desc-rename-group = Nadaje grupie nową nazwę; nazwy grup są unikalne.
 cmd-desc-place-group = Wstawia kopie grupy kliknięciami w rzucie, jak komponent; każda kopia to nowa grupa.
 browser-groups = Grupy
+browser-search = Szukaj
+browser-search-none = Nic nie znaleziono
+browser-search-clear = Wyczyść wyszukiwanie
 browser-select = Zaznacz

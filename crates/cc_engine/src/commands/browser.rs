@@ -269,6 +269,8 @@ fn node_json(p: &Project, node: &Node) -> Value {
 /// (its criterion), `name`, `value` (the view type, level id, discipline or
 /// phase id), how many `views` it holds and its `children`; a view row has
 /// `view` (its id) and `name`. Plans come in the order of their levels.
+/// `search` keeps only the views whose name contains the text (any letter
+/// case), every view of a group whose name does, and the groups around them.
 #[derive(Debug, Deserialize, Serialize, JsonSchema, Default)]
 #[serde(deny_unknown_fields)]
 pub struct BrowserTree {
@@ -279,6 +281,9 @@ pub struct BrowserTree {
     /// `view_type`, `level`, `discipline`, `phase`.
     #[serde(default)]
     pub group_by: Option<Vec<String>>,
+    /// Text to find in the names of views and groups.
+    #[serde(default)]
+    pub search: Option<String>,
 }
 
 impl Command for BrowserTree {
@@ -298,6 +303,10 @@ impl Command for BrowserTree {
             (None, None) => p.browser.grouping().to_vec(),
         };
         let tree = browser::tree(p, &criteria);
+        let tree = match &self.search {
+            Some(query) => browser::search(p, &tree, query, &|key| group_json(p, key).0),
+            None => tree,
+        };
         Ok(json!({
             "group_by": names(&criteria),
             "tree": tree.iter().map(|n| node_json(p, n)).collect::<Vec<_>>(),

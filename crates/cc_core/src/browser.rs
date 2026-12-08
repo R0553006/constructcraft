@@ -297,6 +297,36 @@ fn build(project: &Project, views: Vec<&View>, criteria: &[GroupBy], root: bool)
     nodes
 }
 
+/// The rows of `tree` that a search for `query` keeps: the views whose label
+/// (see [`label`]) contains it, every row of a group whose name (given by
+/// `group_name`) contains it, and the groups around those. Letter case does
+/// not matter; a blank query keeps the whole tree, and groups left with
+/// nothing are dropped.
+pub fn search(project: &Project, tree: &[Node], query: &str, group_name: &dyn Fn(GroupKey) -> String) -> Vec<Node> {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return tree.to_vec();
+    }
+    found(project, tree, &query, group_name)
+}
+
+fn found(project: &Project, tree: &[Node], query: &str, group_name: &dyn Fn(GroupKey) -> String) -> Vec<Node> {
+    tree.iter()
+        .filter_map(|node| match node {
+            Node::View(id) => {
+                project.view(*id).is_some_and(|v| label(v).to_lowercase().contains(query)).then(|| node.clone())
+            }
+            Node::Group { key, children } => {
+                if group_name(*key).to_lowercase().contains(query) && node.view_count() > 0 {
+                    return Some(node.clone());
+                }
+                let children = found(project, children, query, group_name);
+                (!children.is_empty()).then_some(Node::Group { key: *key, children })
+            }
+        })
+        .collect()
+}
+
 /// The browser tree of `project` grouped by `criteria`, outermost first.
 pub fn tree(project: &Project, criteria: &[GroupBy]) -> Vec<Node> {
     build(project, sorted(project), &distinct(criteria), true)
@@ -380,6 +410,39 @@ mod tests {
         // The drafting view has neither a level nor a discipline.
         assert_eq!(views(&tree), [14]);
         assert_eq!(tree.len(), 3);
+    }
+
+    /// Issue #552: a search keeps the views whose name has the text, whole
+    /// groups whose name has it, and the groups around what was found.
+    #[test]
+    fn a_search_keeps_the_rows_it_finds_and_their_groups() {
+        let p = project();
+        let name = |key: GroupKey| match key {
+            GroupKey::ViewType(ViewCategory::FloorPlan) => "Floor Plans".to_string(),
+            GroupKey::ViewType(ViewCategory::CeilingPlan) => "Ceiling Plans".to_string(),
+            GroupKey::Level(l) => p.level_name(l).to_string(),
+            _ => "Other".to_string(),
+        };
+        let tree = tree(&p, &[GroupBy::ViewType, GroupBy::Level]);
+        // A blank search keeps everything.
+        assert_eq!(search(&p, &tree, "  ", &name), tree);
+        // Views by name, any letter case: the two "Ground" views, each under its type and level.
+        let found = search(&p, &tree, "gRoUnd", &name);
+        assert_eq!(found.len(), 2, "{found:?}");
+        let plans = group(&found, GroupKey::ViewType(ViewCategory::FloorPlan));
+        // The level group is named Ground too: all its views stay.
+        assert_eq!(views(group(plans, GroupKey::Level(LevelId(1)))), [11, 12]);
+        assert_eq!(plans.len(), 1, "the upper level has nothing to show");
+        // A view alone, with the groups around it.
+        let found = search(&p, &tree, "walls", &name);
+        assert_eq!(found.len(), 1);
+        let plans = group(&found, GroupKey::ViewType(ViewCategory::FloorPlan));
+        assert_eq!(views(group(plans, GroupKey::Level(LevelId(1)))), [12]);
+        // A group's name keeps the whole group; empty groups are not found.
+        let found = search(&p, &tree, "ceiling", &name);
+        assert_eq!(found.iter().map(Node::view_count).sum::<usize>(), 1);
+        assert!(search(&p, &tree, "other", &name).iter().all(|n| n.view_count() > 0));
+        assert!(search(&p, &tree, "no such thing", &name).is_empty());
     }
 
     #[test]

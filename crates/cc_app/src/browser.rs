@@ -1,7 +1,9 @@
 //! Project Browser: the tree of views, schedules and sheets, grouped as the
 //! project's browser organization says (`cc_core::browser`): by view type
 //! alone, or by the criteria of the scheme in use; then the project's
-//! groups of elements, by name (see [`crate::group_ui`]).
+//! groups of elements, by name (see [`crate::group_ui`]). A search field on
+//! top keeps the rows whose names contain what is typed, and a group can be
+//! dragged from its row onto a plan to place a copy.
 
 use crate::actions;
 use crate::i18n::tr;
@@ -17,6 +19,10 @@ use egui::{Rect, Response, Sense, Ui, vec2};
 /// A view dragged from the browser (dropped on a sheet, it is placed there).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ViewDrag(pub ViewId);
+
+/// A group of elements dragged from the browser (dropped on a plan, a copy is placed there).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GroupDrag(pub cc_core::GroupId);
 
 const ROW_HEIGHT: f32 = 21.0;
 const INDENT: f32 = 20.0;
@@ -45,14 +51,60 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
 
 /// The browser's tree, under a header drawn by the caller.
 pub fn body(ui: &mut Ui, state: &mut AppState) {
+    search_field(ui, state);
     egui::ScrollArea::vertical().id_salt("browser").auto_shrink([false, false]).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         ui.add_space(4.0);
-        let tree = state.project().browser_tree();
-        nodes(ui, state, &tree, &mut Vec::new(), &mut Vec::new());
-        groups(ui, state);
+        let query = state.browser_search.trim().to_lowercase();
+        let searching = !query.is_empty();
+        let project = state.project();
+        let tree = project.browser_tree();
+        let tree = cc_core::browser::search(project, &tree, &query, &|key| group_look(project, key).0);
+        nodes(ui, state, &tree, &mut Vec::new(), &mut Vec::new(), searching);
+        let groups = groups(ui, state, &query);
+        if searching && tree.is_empty() && !groups {
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.add_space(PAD);
+                ui.label(theme::muted(t!("browser-search-none")));
+            });
+        }
         ui.add_space(6.0);
     });
+}
+
+/// The search field above the tree: what is typed filters the rows by name
+/// (`AppState::browser_search`); the button at its right end clears it.
+fn search_field(ui: &mut Ui, state: &mut AppState) {
+    ui.add_space(6.0);
+    let (outer, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
+    let rect = outer.shrink2(vec2(8.0, 0.0));
+    let hint = t!("browser-search");
+    let filled = !state.browser_search.is_empty();
+    let field_ui = &mut ui
+        .new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Center)));
+    crate::settings::framed(field_ui);
+    field_ui.visuals_mut().widgets.inactive.bg_stroke = egui::Stroke::new(1.0, PALETTE.border_strong);
+    let edit = egui::TextEdit::singleline(&mut state.browser_search)
+        .id_salt("browser-search")
+        .hint_text(hint.as_str())
+        .margin(egui::Margin { left: 28, right: if filled { 26 } else { 8 }, top: 6, bottom: 6 })
+        .desired_width(rect.width());
+    let r = field_ui.add(edit);
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, hint.as_str()));
+    let icon = Rect::from_center_size(egui::pos2(rect.left() + 15.0, rect.center().y), vec2(14.0, 14.0));
+    icons::paint(ui.painter(), icon, Icon::Search, PALETTE.text_muted);
+    if filled {
+        let spot = Rect::from_center_size(egui::pos2(rect.right() - 14.0, rect.center().y), vec2(20.0, 20.0));
+        let clear = ui.interact(spot, ui.id().with("browser-search-clear"), Sense::click());
+        let label = t!("browser-search-clear");
+        clear.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label.as_str()));
+        let color = if clear.hovered() { PALETTE.text } else { PALETTE.text_faint };
+        icons::paint(ui.painter(), spot.shrink(5.0), Icon::Close, color);
+        if clear.on_hover_text(label.as_str()).clicked() {
+            state.browser_search.clear();
+        }
+    }
 }
 
 /// A group's name and icon.
@@ -69,7 +121,16 @@ fn group_look(project: &Project, key: GroupKey) -> (String, Icon) {
 
 /// The rows of `list`, whose groups are `path` deep; `lasts` tells, for each
 /// depth above, whether the branch there has ended (for the guide lines).
-fn nodes(ui: &mut Ui, state: &mut AppState, list: &[Node], path: &mut Vec<GroupKey>, lasts: &mut Vec<bool>) {
+/// While `searching`, every group is open (what was found is inside) and
+/// the open state kept for the whole tree is left alone.
+fn nodes(
+    ui: &mut Ui,
+    state: &mut AppState,
+    list: &[Node],
+    path: &mut Vec<GroupKey>,
+    lasts: &mut Vec<bool>,
+    searching: bool,
+) {
     let n = list.len();
     for (i, node) in list.iter().enumerate() {
         lasts.push(i + 1 == n);
@@ -83,7 +144,7 @@ fn nodes(ui: &mut Ui, state: &mut AppState, list: &[Node], path: &mut Vec<GroupK
                     _ => ui.make_persistent_id(("browser-open", path.as_slice())),
                 };
                 let closed = matches!(key, GroupKey::ViewType(ViewCategory::Legend));
-                let mut open = ui.data_mut(|d| *d.get_persisted_mut_or(id, !closed));
+                let mut open = searching || ui.data_mut(|d| *d.get_persisted_mut_or(id, !closed));
                 let (name, icon) = group_look(state.project(), *key);
                 let label = format!("{name}  ");
                 let depth = path.len() - 1;
@@ -104,9 +165,11 @@ fn nodes(ui: &mut Ui, state: &mut AppState, list: &[Node], path: &mut Vec<GroupK
                         ui.close();
                     }
                 });
-                ui.data_mut(|d| d.insert_persisted(id, open));
-                if open {
-                    nodes(ui, state, children, path, lasts);
+                if !searching {
+                    ui.data_mut(|d| d.insert_persisted(id, open));
+                }
+                if open || searching {
+                    nodes(ui, state, children, path, lasts, searching);
                 }
                 path.pop();
             }
@@ -117,30 +180,49 @@ fn nodes(ui: &mut Ui, state: &mut AppState, list: &[Node], path: &mut Vec<GroupK
 
 /// The Groups node, while the project has groups: one row per group (name
 /// and member count). A click selects the group; its menu selects, places,
-/// edits, renames, ungroups or deletes it.
-fn groups(ui: &mut Ui, state: &mut AppState) {
-    let mut list: Vec<(cc_core::GroupId, String, usize)> =
-        state.project().groups.iter().map(|(id, g)| (*id, g.name.clone(), g.members.len())).collect();
+/// edits, renames, ungroups or deletes it, and a drag onto a plan places a
+/// copy where it is dropped. With a `query` (lower case), only the groups
+/// whose name contains it, all of them when the node's own name does.
+/// `true` when the node shows.
+fn groups(ui: &mut Ui, state: &mut AppState, query: &str) -> bool {
+    let title = t!("browser-groups");
+    let all = query.is_empty() || title.to_lowercase().contains(query);
+    let mut list: Vec<(cc_core::GroupId, String, usize)> = state
+        .project()
+        .groups
+        .iter()
+        .filter(|(_, g)| all || g.name.to_lowercase().contains(query))
+        .map(|(id, g)| (*id, g.name.clone(), g.members.len()))
+        .collect();
     if list.is_empty() {
-        return;
+        return false;
     }
     list.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
     let id = ui.make_persistent_id("browser-groups");
-    let mut open = ui.data_mut(|d| *d.get_persisted_mut_or(id, true));
-    let label = format!("{}  ", t!("browser-groups"));
+    let searching = !query.is_empty();
+    let mut open = searching || ui.data_mut(|d| *d.get_persisted_mut_or(id, true));
+    let label = format!("{title}  ");
     let row = tree_row(ui, &[], Some(open), Icon::Group, &label, Some(list.len()), false);
-    if row.clicked() {
-        open = !open;
+    if !searching {
+        if row.clicked() {
+            open = !open;
+        }
+        ui.data_mut(|d| d.insert_persisted(id, open));
     }
-    ui.data_mut(|d| d.insert_persisted(id, open));
     if !open {
-        return;
+        return true;
     }
     let selected = crate::group_ui::selected(state);
     let n = list.len();
     for (i, (g, name, count)) in list.into_iter().enumerate() {
         let label = format!("{name}  ");
         let r = tree_row(ui, &[i + 1 == n], None, Icon::Group, &label, Some(count), selected == Some(g));
+        // Dragged onto a plan, a copy is placed where it is dropped (see `group_ui::browser_drop`).
+        let r = r.interact(Sense::drag());
+        r.dnd_set_drag_payload(GroupDrag(g));
+        if r.dragged() {
+            drag_label(ui, &name);
+        }
         if r.clicked() {
             crate::group_ui::select(state, g);
         }
@@ -173,6 +255,7 @@ fn groups(ui: &mut Ui, state: &mut AppState) {
             }
         });
     }
+    true
 }
 
 /// Row layout: left padding, then the chevron column, then one indent per depth.

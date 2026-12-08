@@ -234,6 +234,8 @@ pub struct AppState {
     pub palette: Option<crate::palette::Palette>,
     /// Browser inline rename in progress.
     pub rename: Option<(ViewId, String)>,
+    /// What the project browser's search field holds: the rows shown are those it finds.
+    pub browser_search: String,
     /// Selected viewport on a sheet: (sheet, viewport index).
     pub sheet_selection: Option<(ViewId, usize)>,
     /// View whose mark is selected: a section's in a plan (see
@@ -397,6 +399,7 @@ impl AppState {
             ribbon_peek: false,
             palette: None,
             rename: None,
+            browser_search: String::new(),
             sheet_selection: None,
             section_selection: None,
             message: String::new(),

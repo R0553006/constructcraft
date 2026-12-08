@@ -1755,6 +1755,12 @@ pub fn handle(
     drawing: &Drawing2D,
 ) {
     let is_plan = matches!(view.kind, ViewKind::FloorPlan { .. } | ViewKind::CeilingPlan { .. });
+    // A group dragged from the project browser is placed where it is dropped on a plan.
+    if let Some(level) = view.level().filter(|_| is_plan)
+        && crate::group_ui::browser_drop(ui, resp, painter, state, view.id, level, xf)
+    {
+        return;
+    }
     let tool = state.tool.clone();
     match (&tool, view.level()) {
         (Tool::Select, _) => select(ui, resp, painter, state, is_plan, xf, drawing, Some(view.id)),

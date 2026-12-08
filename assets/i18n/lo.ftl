@@ -4393,4 +4393,7 @@ cmd-desc-remove-from-group = ເອົາສະມາຊິກທີ່ເລື
 cmd-desc-rename-group = ຕັ້ງຊື່ໃໝ່ໃຫ້ກຸ່ມ; ຊື່ກຸ່ມບໍ່ຊ້ຳກັນ.
 cmd-desc-place-group = ວາງສຳເນົາຂອງກຸ່ມດ້ວຍການຄລິກໃນແຜນຜັງ ຄືກັບອົງປະກອບ; ແຕ່ລະສຳເນົາເປັນກຸ່ມໃໝ່.
 browser-groups = ກຸ່ມ
+browser-search = ຄົ້ນຫາ
+browser-search-none = ບໍ່ພົບຫຍັງ
+browser-search-clear = ລຶບການຄົ້ນຫາ
 browser-select = ເລືອກ

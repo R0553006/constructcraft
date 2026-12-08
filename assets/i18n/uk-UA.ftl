@@ -4392,4 +4392,7 @@ cmd-desc-remove-from-group = Вилучає вибрані елементи з �
 cmd-desc-rename-group = Дає групі нову назву; назви груп унікальні.
 cmd-desc-place-group = Розміщує копії групи клацаннями на плані, як компонент; кожна копія — нова група.
 browser-groups = Групи
+browser-search = Пошук
+browser-search-none = Нічого не знайдено
+browser-search-clear = Очистити пошук
 browser-select = Вибрати
