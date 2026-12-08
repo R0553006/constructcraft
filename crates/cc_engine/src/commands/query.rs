@@ -582,6 +582,9 @@ pub(crate) fn element_json(s: &mut Session, id: ElementId) -> Option<Value> {
             derived.insert("roofing".into(), super::roofing::roof_json(covering, framing.system, g));
         }
     }
+    if let ElementKind::RoomSeparator(l) = &e.kind {
+        derived.insert("length".into(), json!(l.length()));
+    }
     if let Some(boundary) = geom.rooms.get(&id) {
         derived.insert("area".into(), json!(polygon::area(boundary)));
         derived.insert("perimeter".into(), json!(polygon::perimeter(boundary)));

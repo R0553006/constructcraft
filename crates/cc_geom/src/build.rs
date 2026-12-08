@@ -869,22 +869,28 @@ impl ModelGeometry {
         }
     }
 
-    /// Footprints of the room-bounding walls of `level`; with a phase (an
-    /// index into the project's phases), only of the walls standing at its
-    /// end (built by then and not demolished in it or before).
+    /// What bounds the rooms of `level`: the footprints of its
+    /// room-bounding walls and its room separation lines (each as its two
+    /// ends); with a phase (an index into the project's phases), only the
+    /// walls standing at its end (built by then and not demolished in it or
+    /// before). Separation lines belong to no phase.
     pub fn bounding_footprints(
         &self,
         project: &Project,
         level: cc_core::LevelId,
         phase: Option<usize>,
     ) -> Vec<Vec<DVec2>> {
-        project
+        let walls = project
             .walls()
             .filter(|(e, w)| e.level == level && w.room_bounding)
             .filter(|(e, _)| phase.is_none_or(|ph| project.stands_after(e, ph)))
             .filter_map(|(e, _)| self.walls.get(&e.id))
-            .map(|g| g.footprint())
-            .collect()
+            .map(|g| g.footprint());
+        let separators = project.elements.values().filter(|e| e.level == level).filter_map(|e| match &e.kind {
+            ElementKind::RoomSeparator(l) if l.is_valid() => Some(vec![l.start, l.end]),
+            _ => None,
+        });
+        walls.chain(separators).collect()
     }
 
     /// Boundary of the room that would enclose `point` on `level`, in

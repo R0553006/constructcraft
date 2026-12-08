@@ -305,6 +305,16 @@ A cross wing or bay is joined to the roof it meets with `roof_join` (`roof`, the
 {"command": "roof_unjoin", "args": {"roof": 21}}
 ```
 
+### Room separation lines
+
+`room_separator_create` draws a line from `start` to `end` on a `level` that bounds rooms like a room-bounding wall, with no body: spaces open to each other become separate rooms, each with its own name, number, area and row in the room schedule. `room_create` then accepts a point on either side, and existing rooms stop at the line (their `derived.area` and `boundary` follow it when it is moved, trimmed or deleted). A line that stops short of a wall bounds nothing. Plans of its level draw it as a thin line of the category `roomseparator` (`view_graphics_set` hides it); `element_set` moves its ends (`params.start`, `params.end`).
+
+```text
+{"command": "room_separator_create", "args": {"start": [3, 0], "end": [3, 6]}}
+{"command": "room_create", "args": {"point": [1, 3], "name": "Hall"}}
+{"command": "room_create", "args": {"point": [6, 3], "name": "Living room"}}
+```
+
 ### Cable trays and valves
 
 `cable_tray_create` draws a cable tray run like `conduit_create` (with `circuits`, `offset`, `end_offset`); a project without a cable tray type gets one (200 × 100 mm, ladder), and `cable_tray_type_create` makes others (`width`, `height`, `style`: `ladder`, `solid_bottom` or `perforated`). Trays join only other trays, and their elbows and tees are listed by `mep_fittings`. `valve_place` puts a valve on a pipe at a `point` near it or a `distance` along it, of a `type` or a `kind` (`gate`, `ball`, `check`, `globe`; a type of that kind is made when there is none); `valve_type_create` makes types of several `kinds` at once. A valve takes its pipe's diameter and system, is a node of its network and follows the pipe; `element_get` shows its `derived.point`, `kind` and `diameter`, and `element_set` moves it along the pipe (`params.at`).

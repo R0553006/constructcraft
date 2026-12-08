@@ -946,21 +946,24 @@ fn filter_form(ui: &mut Ui, state: &mut AppState, mut f: cc_core::ViewFilter) {
         let gap = ui.spacing().item_spacing.x;
         let column = ((ui.available_width() - gap * (COLUMNS - 1) as f32) / COLUMNS as f32).max(60.0);
         let grid = egui::Grid::new("filter-cats").num_columns(COLUMNS).min_col_width(column).max_col_width(column);
-        grid.show(ui, |ui| {
-            for (i, c) in Category::ALL.iter().enumerate() {
-                let mut on = f.categories.contains(c);
-                if ui.checkbox(&mut on, crate::actions::t_category(*c)).changed() {
-                    if on {
-                        f.categories.insert(*c);
-                    } else {
-                        f.categories.remove(c);
+        // The list scrolls past a fixed height, so a new category does not grow the dialog.
+        egui::ScrollArea::vertical().id_salt("filter-cats-scroll").max_height(336.0).show(ui, |ui| {
+            grid.show(ui, |ui| {
+                for (i, c) in Category::ALL.iter().enumerate() {
+                    let mut on = f.categories.contains(c);
+                    if ui.checkbox(&mut on, crate::actions::t_category(*c)).changed() {
+                        if on {
+                            f.categories.insert(*c);
+                        } else {
+                            f.categories.remove(c);
+                        }
+                        changed = true;
                     }
-                    changed = true;
+                    if i % COLUMNS == COLUMNS - 1 {
+                        ui.end_row();
+                    }
                 }
-                if i % COLUMNS == COLUMNS - 1 {
-                    ui.end_row();
-                }
-            }
+            });
         });
     });
     section(ui, "filter-rules", t!("vg-filter-rules"), |ui| {

@@ -31,6 +31,7 @@ pub fn category_icon(category: Category) -> Icon {
         Category::Ceiling => Icon::Ceiling,
         Category::Roof => Icon::Roof,
         Category::Room => Icon::Room,
+        Category::RoomSeparator => Icon::RoomSeparator,
         Category::Grid => Icon::Grid,
         Category::Level => Icon::Levels,
         Category::Foundation | Category::Pile => Icon::Footing,
@@ -1276,7 +1277,7 @@ fn architecture_tab(ui: &mut Ui, state: &mut AppState) {
     });
     group(ui, t!("group-horizontal"), |ui| command_buttons(ui, state, &buttons(&[Floor, Ceiling, Roof, Shaft])));
     group(ui, t!("group-circulation"), |ui| command_buttons(ui, state, &buttons(&[Stair, Ramp, Railing])));
-    group(ui, t!("group-room"), |ui| command_button(ui, state, place(Room)));
+    group(ui, t!("group-room"), |ui| command_buttons(ui, state, &buttons(&[Room, RoomSeparator])));
     // Making, editing and loading components live in Insert.
     group(ui, t!("group-model"), |ui| command_buttons(ui, state, &buttons(&[Component, Sweep])));
     // Aligning grid ends is in Modify, with a grid selected.
@@ -2105,6 +2106,9 @@ pub fn options_bar(ui: &mut Ui, state: &mut AppState) {
             }
             Tool::Room { .. } => {
                 ui.label(theme::muted(t!("hint-room")));
+            }
+            Tool::RoomSeparator => {
+                ui.label(theme::muted(t!("hint-room-separator")));
             }
             Tool::Grid { .. } => {
                 ui.label(theme::muted(t!("hint-grid")));

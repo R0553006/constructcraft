@@ -322,6 +322,14 @@ Curtain walls are walls of a curtain type (a project without one gets one from t
 - The wall opens through as it does for a door: it is split around the hole, its volume and area are less the hole's. Plans show a gap where the cut passes through the opening, with its head dashed along both faces (none when the opening runs up to the top of the wall); one wholly above the cut shows its jambs dashed across the wall. Elevations, sections and 3D views show the hole. It follows its wall, is copied, phased and deleted with it, and a schedule of the *Wall Openings* category lists each one with its size, sill and host.
 - IFC export writes a wall opening as an `IfcOpeningElement` (`OPENING`) voiding its wall, named after its type, with no filling, and its sizes in the `ConstructCAD_WallOpening` property set. Wall openings are rectangular; arched heads are not available yet.
 
+## Room separation lines
+
+Spaces open to each other with no wall between them (a hall open to a corridor, a kitchen open to the living room) are one room, unless a room separation line divides them.
+
+- **Architecture → Room → Room Separator** (in a plan): click the start and the end of the line; the next line starts where the last one ended, so a chain closes a space, until Esc. A typed length and Shift (orthogonal) work as for walls. The line snaps to the walls' faces and to other separation lines.
+- A separation line bounds rooms exactly like a room-bounding wall: a room on either side stops at it, and the rooms follow it when it is moved, trimmed, extended, dragged by an end or deleted. A line that stops short of a wall bounds nothing.
+- It has no height and no body: plans of its level draw it as a thin line; 3D views, sections, elevations and exports of the model's solids do not show it. Its category, *Room separation lines*, can be hidden or restyled in the view's graphics.
+
 ## Shafts
 
 *Architecture → Floors & Roofs → Shaft* (`SF`) sketches the outline of a vertical opening (a duct chase, a lift or stair shaft, a light well) in a plan, like a floor's outline; it rises from its level to the highest level above (or a level or height set in its properties). A project without a shaft type gets one the first time.

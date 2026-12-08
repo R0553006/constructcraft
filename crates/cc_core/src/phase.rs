@@ -259,6 +259,7 @@ impl Category {
                 | Category::CalloutMark
                 | Category::DetailComponent
                 | Category::Grid
+                | Category::RoomSeparator
                 | Category::Level
                 | Category::CadImport
                 | Category::TitleBlock

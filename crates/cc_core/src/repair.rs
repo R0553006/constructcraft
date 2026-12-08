@@ -39,6 +39,7 @@ fn element_is_valid(e: &Element) -> bool {
             shape && finite(&[r.base_offset, r.overhang]) && r.footprint.len() >= 3 && finite_points(&r.footprint)
         }
         ElementKind::Room(r) => r.height.is_finite() && r.position.is_finite(),
+        ElementKind::RoomSeparator(l) => l.is_valid(),
         ElementKind::Grid(g) => finite_points(&[g.start, g.end]),
         ElementKind::Dimension(d) => {
             let kind = match d.kind {
@@ -218,6 +219,7 @@ impl Project {
                 TypeData::Tag { style, .. } => repairs += style.repair(),
                 TypeData::Pile { section, .. } => repairs += usize::from(section.repair()),
                 TypeData::Room {}
+                | TypeData::RoomSeparator {}
                 | TypeData::CadImport {}
                 | TypeData::DetailLine {}
                 | TypeData::FilledRegion { .. }

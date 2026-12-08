@@ -318,7 +318,7 @@ pub const DEVICE_TOOLS: [cc_core::DeviceKind; 4] = [
 ];
 
 /// Model categories placed by a tool of their own (dimensions and text have their own commands).
-const PLACED: [Category; 27] = [
+const PLACED: [Category; 28] = [
     Category::Wall,
     Category::Door,
     Category::Window,
@@ -332,6 +332,7 @@ const PLACED: [Category; 27] = [
     Category::Railing,
     Category::Sweep,
     Category::Room,
+    Category::RoomSeparator,
     Category::Component,
     Category::Grid,
     Category::Column,
@@ -1440,6 +1441,7 @@ impl UiCommand {
             Place(Category::Railing) => "railing_create",
             Place(Category::Sweep) => "sweep_create",
             Place(Category::Room) => "room_create",
+            Place(Category::RoomSeparator) => "room_separator_create",
             Place(Category::Grid) => "grid_create",
             Place(Category::Column) => "column_create",
             Place(Category::Beam) => "beam_create",
@@ -1971,6 +1973,7 @@ fn place_label(category: Category) -> String {
         Category::Railing => t!("tool-railing"),
         Category::Sweep => t!("tool-sweep"),
         Category::Room => t!("tool-room"),
+        Category::RoomSeparator => t!("tool-room-separator"),
         Category::Grid => t!("tool-grid"),
         Category::Column => t!("tool-column"),
         Category::Beam => t!("tool-beam"),
@@ -2028,6 +2031,7 @@ fn place_description(category: Category) -> String {
         Category::Railing => t!("cmd-desc-railing"),
         Category::Sweep => t!("cmd-desc-sweep"),
         Category::Room => t!("cmd-desc-room"),
+        Category::RoomSeparator => t!("cmd-desc-room-separator"),
         Category::Grid => t!("cmd-desc-grid"),
         Category::Column => t!("cmd-desc-column"),
         Category::Beam => t!("cmd-desc-beam"),

@@ -252,6 +252,7 @@ registry![
         roof_join::RoofUnjoin,
         create::RoofOpeningRemove,
         create::RoomCreate,
+        create::RoomSeparatorCreate,
         create::GridCreate,
         create::ColumnCreate,
         create::BeamCreate,

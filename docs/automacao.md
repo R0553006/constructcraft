@@ -303,6 +303,16 @@ Uma ala transversal ou um avanço é unido ao telhado que encontra com `roof_joi
 {"command": "roof_unjoin", "args": {"roof": 21}}
 ```
 
+### Linhas de separação de ambientes
+
+`room_separator_create` desenha uma linha de `start` a `end` num `level` que delimita ambientes como uma parede que delimita ambientes, sem corpo: espaços abertos entre si viram ambientes separados, cada um com nome, número, área e linha na tabela de ambientes. `room_create` passa a aceitar um ponto de cada lado, e os ambientes existentes param na linha (`derived.area` e `boundary` a acompanham quando ela é movida, aparada ou apagada). Uma linha que não chega à parede não delimita nada. As plantas do seu nível a desenham como uma linha fina da categoria `roomseparator` (`view_graphics_set` a oculta); `element_set` move as pontas (`params.start`, `params.end`).
+
+```text
+{"command": "room_separator_create", "args": {"start": [3, 0], "end": [3, 6]}}
+{"command": "room_create", "args": {"point": [1, 3], "name": "Hall"}}
+{"command": "room_create", "args": {"point": [6, 3], "name": "Sala"}}
+```
+
 ### Eletrocalhas e registros
 
 `cable_tray_create` desenha um trecho de eletrocalha como `conduit_create` (com `circuits`, `offset`, `end_offset`); um projeto sem tipo de eletrocalha ganha um (200 × 100 mm, leito), e `cable_tray_type_create` cria outros (`width`, `height`, `style`: `ladder`, `solid_bottom` ou `perforated`). Eletrocalhas só se ligam a outras eletrocalhas, e as curvas e tês entre elas aparecem em `mep_fittings`. `valve_place` coloca um registro num tubo, num `point` perto dele ou a uma `distance` ao longo dele, de um `type` ou de uma função `kind` (`gate`, `ball`, `check`, `globe`; um tipo dessa função é criado quando não há); `valve_type_create` cria tipos de várias funções (`kinds`) de uma vez. O registro tem o diâmetro e o sistema do seu tubo, é um nó da rede e acompanha o tubo; `element_get` mostra `derived.point`, `kind` e `diameter`, e `element_set` o desloca ao longo do tubo (`params.at`).

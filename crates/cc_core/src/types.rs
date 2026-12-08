@@ -11,6 +11,9 @@ pub enum Category {
     Ceiling,
     Roof,
     Room,
+    /// Room separation lines: lines in plan that bound rooms like a wall,
+    /// with no body (see [`crate::RoomSeparator`]).
+    RoomSeparator,
     Grid,
     /// Levels as drawn in elevations and sections: a line across the view
     /// with a head (name and elevation) at its ends (see [`crate::level_head`]).
@@ -97,7 +100,7 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Category; 48] = [
+    pub const ALL: [Category; 49] = [
         Category::Wall,
         Category::Door,
         Category::Window,
@@ -123,6 +126,7 @@ impl Category {
         Category::Sweep,
         Category::Component,
         Category::Room,
+        Category::RoomSeparator,
         Category::Grid,
         Category::Level,
         Category::Dimension,
@@ -247,6 +251,7 @@ impl Category {
             Category::Ceiling => "category-ceiling",
             Category::Roof => "category-roof",
             Category::Room => "category-room",
+            Category::RoomSeparator => "category-room-separator",
             Category::Grid => "category-grid",
             Category::Level => "category-level",
             Category::Dimension => "category-dimension",
@@ -445,6 +450,8 @@ pub enum TypeData {
     },
     /// Rooms have no type parameters yet; the type groups them in schedules.
     Room {},
+    /// Room separation lines have no type parameters.
+    RoomSeparator {},
     /// Grid line with a bubble of `bubble` paper millimeters, drawn as `style` says.
     Grid {
         bubble: f64,
@@ -769,6 +776,7 @@ impl TypeData {
                 )
                 .collect(),
             TypeData::Room {}
+            | TypeData::RoomSeparator {}
             | TypeData::Grid { .. }
             | TypeData::Dimension { .. }
             | TypeData::Text { .. }
@@ -852,6 +860,7 @@ impl TypeData {
                 def.params.iter_mut().filter(|p| p.kind == crate::ParamKind::Material).for_each(|p| fix(&mut p.text));
             }
             TypeData::Room {}
+            | TypeData::RoomSeparator {}
             | TypeData::Grid { .. }
             | TypeData::Dimension { .. }
             | TypeData::Text { .. }
@@ -1082,6 +1091,7 @@ impl ElementType {
             TypeData::Ceiling { .. } => Category::Ceiling,
             TypeData::Roof { .. } => Category::Roof,
             TypeData::Room {} => Category::Room,
+            TypeData::RoomSeparator {} => Category::RoomSeparator,
             TypeData::Grid { .. } => Category::Grid,
             TypeData::Dimension { .. } => Category::Dimension,
             TypeData::Text { .. } => Category::Text,
@@ -1279,6 +1289,7 @@ impl ElementType {
                 layers.first().map_or("", |l| l.material.as_str())
             }
             TypeData::Room {}
+            | TypeData::RoomSeparator {}
             | TypeData::Grid { .. }
             | TypeData::Dimension { .. }
             | TypeData::Text { .. }

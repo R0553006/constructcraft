@@ -42,6 +42,8 @@ pub enum Tool {
     Room {
         type_id: ElementTypeId,
     },
+    /// Room separation lines, drawn by two clicks (their type is made by the engine).
+    RoomSeparator,
     Grid {
         type_id: ElementTypeId,
     },
@@ -220,6 +222,7 @@ impl Tool {
             Tool::Callout => "tool-callout",
             Tool::InteriorElevation => "tool-interior-elevation",
             Tool::Room { .. } => "tool-room",
+            Tool::RoomSeparator => "tool-room-separator",
             Tool::Grid { .. } => "tool-grid",
             Tool::Dimension { mode, .. } => mode.key(),
             Tool::Column { .. } => "tool-column",
@@ -315,6 +318,7 @@ impl Tool {
             Tool::Wall { .. } => Some(Category::Wall),
             Tool::Hosted { category, .. } | Tool::Sketch { category, .. } => Some(*category),
             Tool::Room { .. } => Some(Category::Room),
+            Tool::RoomSeparator => Some(Category::RoomSeparator),
             Tool::Grid { .. } => Some(Category::Grid),
             Tool::Dimension { .. } => Some(Category::Dimension),
             Tool::Column { .. } => Some(Category::Column),
@@ -412,6 +416,10 @@ impl Tool {
             // Bars are added to beams and columns, not drawn.
             return None;
         }
+        if category == Category::RoomSeparator {
+            // The engine makes the type with the first line.
+            return Some(Tool::RoomSeparator);
+        }
         let type_id = project.default_type(category)?;
         Some(match category {
             Category::Wall => Tool::Wall { type_id },
@@ -428,6 +436,7 @@ impl Tool {
             | Category::FilledRegion
             | Category::MaskingRegion => Tool::Sketch { category, type_id },
             Category::Room => Tool::Room { type_id },
+            Category::RoomSeparator => Tool::RoomSeparator,
             Category::Grid => Tool::Grid { type_id },
             Category::Dimension => Tool::Dimension { type_id, mode: DimensionMode::Aligned },
             Category::Column => Tool::Column { type_id, material: None },
@@ -1267,6 +1276,17 @@ fn model_snaps(project: &Project, geom: &ModelGeometry, level: Option<LevelId>) 
     });
     lines.extend(grids);
     ends.extend(grid_crossings(project));
+    // Room separation lines of the level: chains start and end on them.
+    let separators =
+        project.elements.values().filter(|e| level.is_none_or(|l| e.level == l)).filter_map(|e| match &e.kind {
+            ElementKind::RoomSeparator(l) if l.is_valid() => Some((l.start, l.end)),
+            _ => None,
+        });
+    for (a, b) in separators {
+        lines.push((a, b));
+        ends.extend([a, b]);
+        mids.push((a + b) * 0.5);
+    }
     // Risers of other floors passing through the level.
     if let Some(level) = level {
         let risers = project.segments_at(level).filter(|(e, _)| e.level != level);
@@ -1856,6 +1876,7 @@ pub fn handle(
         }
         (Tool::Room { type_id }, Some(level)) => room_tool(resp, painter, state, level, *type_id, xf),
         (Tool::InteriorElevation, Some(level)) => crate::interior_ui::tool(resp, painter, state, level, xf),
+        (Tool::RoomSeparator, Some(level)) => room_separator_tool(ui, resp, painter, state, level, xf),
         (Tool::Grid { type_id }, Some(level)) => grid_tool(ui, resp, painter, state, level, *type_id, xf),
         (Tool::Column { type_id, .. }, Some(level)) => column_tool(ui, resp, painter, state, level, *type_id, xf),
         (Tool::Beam { type_id, .. }, Some(level)) => beam_tool(ui, resp, painter, state, level, *type_id, xf),
@@ -3193,6 +3214,39 @@ fn grid_tool(
                 };
                 run_create(state, command);
                 state.interaction.anchor = None;
+                state.typed.clear();
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Room separation lines: two clicks (or a typed length) draw a line that
+/// bounds rooms; the next one starts where the last ended, so a chain
+/// closes a space, until Esc.
+fn room_separator_tool(ui: &Ui, resp: &Response, painter: &Painter, state: &mut AppState, level: LevelId, xf: &Xf) {
+    let Some(raw) = resp.hover_pos().map(|p| xf.to_world(p)) else { return };
+    let shift = ui.input(|i| i.modifiers.shift);
+    let anchor = state.interaction.anchor;
+    let s = snap_at(state, Some(level), raw, anchor, &[], xf.scale, shift);
+    draw_snap(painter, xf, s);
+    let p = anchor.map_or(s.point, |a| typed_end(state, a, s.point));
+    if let Some(a) = anchor {
+        painter.line_segment([xf.to_screen(a), xf.to_screen(p)], Stroke::new(1.5, PREVIEW));
+        temp_dimension(painter, xf, a, p, None, Some(&state.typed), 0.0);
+    }
+    let enter = ui.input(|i| i.key_pressed(Key::Enter)) && !state.typed.is_empty();
+    if resp.clicked() || enter {
+        match state.interaction.anchor {
+            None => state.interaction.anchor = Some(p),
+            Some(a) if a.distance(p) > 0.01 => {
+                let command = create::RoomSeparatorCreate {
+                    start: a.to_array(),
+                    end: p.to_array(),
+                    level: Some(Ref::Id(level.0)),
+                };
+                run_create(state, command);
+                state.interaction.anchor = Some(p);
                 state.typed.clear();
             }
             _ => {}

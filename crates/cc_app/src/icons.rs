@@ -95,6 +95,7 @@ pub enum Icon {
     CloseProject,
     Close,
     Room,
+    RoomSeparator,
     Grid,
     Dimension,
     Column,
@@ -230,7 +231,7 @@ pub enum Icon {
 
 impl Icon {
     #[cfg(test)]
-    pub const ALL: [Icon; 213] = [
+    pub const ALL: [Icon; 214] = [
         Icon::New,
         Icon::Open,
         Icon::Save,
@@ -313,6 +314,7 @@ impl Icon {
         Icon::CloseProject,
         Icon::Close,
         Icon::Room,
+        Icon::RoomSeparator,
         Icon::Grid,
         Icon::Dimension,
         Icon::Column,
@@ -531,6 +533,7 @@ impl Icon {
             Icon::CloseProject => include_str!("../../../assets/icons/ui/close-project.svg"),
             Icon::Close => include_str!("../../../assets/icons/ui/close.svg"),
             Icon::Room => include_str!("../../../assets/icons/ui/room.svg"),
+            Icon::RoomSeparator => include_str!("../../../assets/icons/ui/room-separator.svg"),
             Icon::Grid => include_str!("../../../assets/icons/ui/grid.svg"),
             Icon::Dimension => include_str!("../../../assets/icons/ui/dimension.svg"),
             Icon::Column => include_str!("../../../assets/icons/ui/column.svg"),

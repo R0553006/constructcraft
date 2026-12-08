@@ -2421,6 +2421,7 @@ impl<'a> Exporter<'a> {
             // Rooms, grids, dimensions, texts, detail lines, regions, level marks,
             // imported drawings, masses, shafts, steel buildings, trusses and pads have no IFC type object.
             TypeData::Room {}
+            | TypeData::RoomSeparator {}
             | TypeData::Grid { .. }
             | TypeData::Dimension { .. }
             | TypeData::Text { .. }
