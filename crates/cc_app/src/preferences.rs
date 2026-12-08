@@ -941,15 +941,7 @@ fn saving(ui: &mut Ui, state: &mut AppState) {
 
 /// The keys `command` has with the custom ones in `custom`.
 fn keys_of(custom: &BTreeMap<String, String>, command: UiCommand) -> Option<String> {
-    let default = command.default_shortcut();
-    if !command.customizable() {
-        return default.map(str::to_string);
-    }
-    match custom.get(&command.id()) {
-        Some(keys) if keys.is_empty() => None,
-        Some(keys) => Some(keys.clone()),
-        None => default.map(str::to_string),
-    }
+    command.keys_with(custom.get(&command.id()).map(String::as_str))
 }
 
 /// Give `command` the two-letter `keys` (empty: none), or tell which command
@@ -961,7 +953,9 @@ fn set_keys(custom: &mut BTreeMap<String, String>, command: UiCommand, keys: &st
     {
         return Err(other);
     }
-    if command.default_shortcut().unwrap_or_default() == keys {
+    // The default keys are no change, nor is no letters beside a key that always works.
+    let default = command.default_shortcut().unwrap_or_default() == keys;
+    if default || (keys.is_empty() && command.fixed_key().is_some()) {
         custom.remove(&command.id());
     } else {
         custom.insert(command.id(), keys.to_string());
@@ -1029,6 +1023,9 @@ fn shortcuts(ui: &mut Ui, state: &mut AppState, editor: &mut ShortcutEditor) {
                     crate::ribbon::key_cap(ui, &keys.unwrap_or_default()).on_hover_text(t!("pref-shortcut-fixed"));
                     return;
                 }
+                // Beside a key that always works (Delete), the box holds only the letters.
+                let fixed = command.fixed_key();
+                let keys = keys.filter(|k| fixed.is_none() || crate::commands::is_letter_keys(k));
                 let editing = editor.editing.as_ref().filter(|(c, _, _)| *c == command);
                 if let Some((_, _, Some(why))) = editing {
                     ui.label(RichText::new(why).size(11.5).color(PALETTE.danger));
@@ -1080,6 +1077,9 @@ fn shortcuts(ui: &mut Ui, state: &mut AppState, editor: &mut ShortcutEditor) {
                     if editor.editing.as_ref().is_some_and(|e| e.0 == command && e.2.is_none()) {
                         editor.editing = None;
                     }
+                }
+                if let Some(key) = fixed {
+                    crate::ribbon::key_cap(ui, key).on_hover_text(t!("pref-shortcut-fixed"));
                 }
             });
         }
@@ -1283,5 +1283,23 @@ mod tests {
         assert_eq!(set_keys(&mut custom, UiCommand::Pin, ""), Ok(()));
         assert_eq!(keys_of(&custom, UiCommand::Pin), None);
         assert_eq!(keys_of(&custom, UiCommand::Save).as_deref(), Some("Ctrl+S"), "fixed");
+    }
+
+    /// Delete takes two letters beside its key, which it keeps without them.
+    #[test]
+    fn delete_takes_letters_beside_its_key() {
+        let mut custom = BTreeMap::new();
+        assert_eq!(keys_of(&custom, UiCommand::Delete).as_deref(), Some("Delete"));
+        assert_eq!(set_keys(&mut custom, UiCommand::Delete, "MV"), Err(UiCommand::Move));
+        assert_eq!(set_keys(&mut custom, UiCommand::Delete, "QZ"), Ok(()));
+        assert_eq!(keys_of(&custom, UiCommand::Delete).as_deref(), Some("QZ"));
+        assert_eq!(set_keys(&mut custom, UiCommand::Move, "QZ"), Err(UiCommand::Delete));
+        assert_eq!(set_keys(&mut custom, UiCommand::Delete, ""), Ok(()));
+        assert!(custom.is_empty(), "no letters is the default");
+        assert_eq!(keys_of(&custom, UiCommand::Delete).as_deref(), Some("Delete"));
+        // A stored empty entry leaves the key too.
+        let stored = shortcut_lines("Delete=\nDelete=dl");
+        assert_eq!(stored.get("Delete").map(String::as_str), Some("DL"));
+        assert_eq!(UiCommand::Delete.keys_with(Some("")).as_deref(), Some("Delete"));
     }
 }
