@@ -2,6 +2,9 @@
 Newest entries at the top. Bump the version on every merge into construct-craft-dev.
 Tag each entry with its area, e.g. [UI], [Export], [Core].
 
+## 1.2.1 – 2026-12-08
+- [Core] Merged the original project's main (text colour and image move, now accepted there); no change in behaviour.
+
 ## 1.2.0 – 2026-12-08
 - [UI] Delete can be given a two-letter keyboard shortcut in Preferences → Keyboard shortcuts; the Delete key (and Backspace) keep working beside it.
 
