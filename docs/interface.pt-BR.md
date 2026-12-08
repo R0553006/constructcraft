@@ -148,7 +148,7 @@ As teclas de duas letras funcionam com o foco numa vista e nenhum campo de texto
 
 ## Navegando nas vistas
 
-Nas vistas 2D e 3D a roda do mouse dá zoom em torno do cursor e arrastar com o botão do meio (ou, nas vistas 3D, com o direito) move a vista; um clique duplo com o botão do meio enquadra a vista. No trackpad, dois dedos movem a vista e o gesto de pinça dá zoom; no Mac, Cmd com dois dedos também dá zoom. As vistas distinguem o trackpad da roda pela rolagem que ele informa (em pontos, não em linhas); *Preferências → Desenho e navegação → Rolagem do trackpad move a vista* desliga isso, e então qualquer rolagem dá zoom (para um mouse que informa a roda como um trackpad). Os editores de componente, de perfil e de carimbo, o editor de programação visual e o mapa do terreno funcionam do mesmo jeito.
+Nas vistas 2D e 3D a roda do mouse dá zoom em torno do cursor e arrastar com o botão do meio (ou, nas vistas 3D, com o direito) move a vista; um clique duplo com o botão do meio enquadra a vista. Nas vistas 3D, arrastar com o botão esquerdo (ou Shift e o botão do meio) orbita: em torno do meio do que está selecionado, que fica onde está na tela, ou em torno do alvo da vista quando nada está selecionado. No trackpad, dois dedos movem a vista e o gesto de pinça dá zoom; no Mac, Cmd com dois dedos também dá zoom. As vistas distinguem o trackpad da roda pela rolagem que ele informa (em pontos, não em linhas); *Preferências → Desenho e navegação → Rolagem do trackpad move a vista* desliga isso, e então qualquer rolagem dá zoom (para um mouse que informa a roda como um trackpad). Os editores de componente, de perfil e de carimbo, o editor de programação visual e o mapa do terreno funcionam do mesmo jeito.
 
 ## Selecionar em vistas 2D
 

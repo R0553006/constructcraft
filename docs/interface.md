@@ -148,7 +148,7 @@ Two-letter keys work while a view has the focus and no text field is being edite
 
 ## Navigating views
 
-In 2D and 3D views the mouse wheel zooms around the cursor and a middle (or, in 3D views, right) drag pans; a middle double-click fits the view. On a trackpad, two fingers pan and a pinch zooms; on a Mac, Cmd and two fingers zoom too. The views tell a trackpad from a wheel by the scroll it reports (points, not lines); *Preferences → Drawing & navigation → Trackpad scrolling pans* turns this off, so that any scrolling zooms (for a mouse that reports its wheel like a trackpad). The component, profile and title block editors, the visual programming editor and the site map work the same way.
+In 2D and 3D views the mouse wheel zooms around the cursor and a middle (or, in 3D views, right) drag pans; a middle double-click fits the view. In 3D views a left drag (or Shift and a middle drag) orbits: about the middle of what is selected, which stays where it is on the screen, or about the view's target when nothing is selected. On a trackpad, two fingers pan and a pinch zooms; on a Mac, Cmd and two fingers zoom too. The views tell a trackpad from a wheel by the scroll it reports (points, not lines); *Preferences → Drawing & navigation → Trackpad scrolling pans* turns this off, so that any scrolling zooms (for a mouse that reports its wheel like a trackpad). The component, profile and title block editors, the visual programming editor and the site map work the same way.
 
 ## Selecting in 2D views
 
