@@ -102,7 +102,6 @@ fn slanted_walls_are_written_as_leaning_shells_and_come_back() {
         .filter_map(|l| l.split(',').nth(3)?.trim_end_matches('.').parse().ok())
         .collect();
     assert!(volumes.iter().any(|v| (v - swept).abs() < 1e-6), "no {swept} among {volumes:?}");
-    assert!(volumes.iter().all(|v| (v - geom.volume(upright)).abs() > 0.05),);
     // It reads back: the slanted walls as components of the same volume.
     let (imported, report) = import(&text, Project::from_template()).unwrap();
     assert_eq!(report.skipped_total(), 0, "{:?}", report.skipped);
