@@ -33,6 +33,9 @@ pub struct View3DState {
     region_start: Option<egui::Pos2>,
     /// Where a window or crossing selection drag started.
     select_start: Option<egui::Pos2>,
+    /// What the orbit under way turns about: the middle of the selection
+    /// when the drag started (`None`: the camera's target, as with nothing selected).
+    orbit_pivot: Option<DVec3>,
     /// Snap points and previews of the modify tools.
     pub(crate) picks: crate::modify3d::PickCache,
     /// The ghost of the opening being placed.
@@ -78,6 +81,7 @@ impl View3DState {
             zoom_region: false,
             region_start: None,
             select_start: None,
+            orbit_pivot: None,
             picks: Default::default(),
             place: Default::default(),
             sun: Default::default(),
@@ -528,6 +532,11 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId, render_state: Op
     }
     if resp.drag_started() && !zooming && v3.select_start.is_none() {
         v3.remember();
+        // With a selection, the orbit turns about it instead of the view's target (#541).
+        v3.orbit_pivot = selection_center(geom, &state.selection);
+    }
+    if !resp.dragged() {
+        v3.orbit_pivot = None;
     }
     // Wheel or pinch zoom, two-finger (trackpad) pan (see `gestures`).
     let gesture = if resp.hovered() { Some(crate::gestures::read(ui)) } else { None };
@@ -547,8 +556,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId, render_state: Op
     if zooming || v3.select_start.is_some() {
         // The zoom window and the selection box are not an orbit.
     } else if resp.dragged_by(PointerButton::Primary) || (shift && resp.dragged_by(PointerButton::Middle)) {
-        cam.yaw_deg += d.x as f64 * 0.4;
-        cam.pitch_deg = (cam.pitch_deg + d.y as f64 * 0.4).clamp(-89.0, 89.0);
+        orbit(cam, v3.orbit_pivot, d.x as f64 * 0.4, d.y as f64 * 0.4);
         v3.camera_dirty = true;
     } else if resp.dragged_by(PointerButton::Middle)
         || resp.dragged_by(PointerButton::Secondary)
@@ -731,8 +739,9 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId, render_state: Op
     }
     if let Some(d) = cube.orbit {
         v3.anim = None;
-        v3.camera.yaw_deg += d.x as f64 * 0.4;
-        v3.camera.pitch_deg = (v3.camera.pitch_deg + d.y as f64 * 0.4).clamp(-89.0, 89.0);
+        // The cube turns the view about the selection too.
+        let pivot = selection_center(state.session.geom_for(view_id), &state.selection);
+        orbit(&mut v3.camera, pivot, d.x as f64 * 0.4, d.y as f64 * 0.4);
         v3.camera_dirty = true;
     }
     if cube.turn != 0.0 {
@@ -795,9 +804,83 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId, render_state: Op
     }
 }
 
+/// The middle of the box around the solids of `selection` (`None` when
+/// nothing selected has a body).
+fn selection_center(geom: &cc_geom::ModelGeometry, selection: &BTreeSet<cc_core::ElementId>) -> Option<DVec3> {
+    let (lo, hi) = selection
+        .iter()
+        .flat_map(|id| geom.solids_of(*id))
+        .filter_map(|s| s.bounds())
+        .reduce(|(a, b), (c, d)| (a.min(c), b.max(d)))?;
+    let center = (lo + hi) * 0.5;
+    center.is_finite().then_some(center)
+}
+
+/// The camera's right, up and forward unit vectors.
+fn camera_frame(cam: &CameraState) -> (DVec3, DVec3, DVec3) {
+    let fwd = cam.forward();
+    let right = fwd.cross(DVec3::Z).normalize_or_zero();
+    (right, right.cross(fwd), fwd)
+}
+
+/// Turn `cam` by `yaw` and `pitch` degrees (the pitch kept short of
+/// straight up or down). About its target, the camera's angles change and
+/// nothing else; about a `pivot`, the target moves with the turn so that
+/// the pivot keeps its distance from the eye and its place on the screen:
+/// the view goes around the pivot, not around the middle of the model.
+fn orbit(cam: &mut CameraState, pivot: Option<DVec3>, yaw: f64, pitch: f64) {
+    // Where the target is from the pivot, in the camera's own frame.
+    let offset = pivot.map(|p| {
+        let (right, up, fwd) = camera_frame(cam);
+        let v = cam.target - p;
+        (p, v.dot(right), v.dot(up), v.dot(fwd))
+    });
+    cam.yaw_deg += yaw;
+    cam.pitch_deg = (cam.pitch_deg + pitch).clamp(-89.0, 89.0);
+    if let Some((p, x, y, z)) = offset {
+        let (right, up, fwd) = camera_frame(cam);
+        let target = p + right * x + up * y + fwd * z;
+        if target.is_finite() {
+            cam.target = target;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Issue #541: orbiting about a pivot keeps the pivot where it is seen
+    /// (same distance from the eye, same place across and up the view),
+    /// while the plain orbit keeps the target.
+    #[test]
+    fn orbiting_about_a_pivot_keeps_it_in_place_on_the_screen() {
+        let seen = |cam: &CameraState, p: DVec3| {
+            let (right, up, fwd) = camera_frame(cam);
+            let v = p - cam.eye();
+            DVec3::new(v.dot(right), v.dot(up), v.dot(fwd))
+        };
+        let start = CameraState::default();
+        let pivot = DVec3::new(12.0, -3.0, 4.0);
+        let mut cam = start;
+        let before = seen(&cam, pivot);
+        for (yaw, pitch) in [(25.0, 10.0), (-70.0, 35.0), (140.0, -80.0), (3.0, 200.0)] {
+            orbit(&mut cam, Some(pivot), yaw, pitch);
+            assert!((seen(&cam, pivot) - before).length() < 1e-9, "{:?}", seen(&cam, pivot));
+            assert!((-89.0..=89.0).contains(&cam.pitch_deg));
+        }
+        assert!((cam.distance - start.distance).abs() < 1e-12);
+        assert!(cam.target.distance(start.target) > 1.0, "the target went around the pivot");
+        // Without a pivot only the angles change.
+        let mut plain = start;
+        orbit(&mut plain, None, 25.0, 10.0);
+        assert_eq!((plain.target, plain.distance), (start.target, start.distance));
+        assert_eq!((plain.yaw_deg, plain.pitch_deg), (start.yaw_deg + 25.0, start.pitch_deg + 10.0));
+        // A pivot at the target is the plain orbit.
+        let mut same = start;
+        orbit(&mut same, Some(start.target), 25.0, 10.0);
+        assert!(same.target.distance(start.target) < 1e-9);
+    }
 
     /// Counts what the scene sends to the renderer.
     #[derive(Default)]
