@@ -1,3 +1,14 @@
+# Construct Craft – Changelog
+Newest entries at the top. Bump the version on every merge into construct-craft-dev.
+Tag each entry with its area, e.g. [UI], [Export], [Core].
+
+## 1.0.0 – 2026-12-08
+- [Core] Starting point for the shared dev branch.
+
+---
+
+The original project's changelog follows, unchanged.
+
 # Changelog
 
 All notable changes to this project are documented in this file.
