@@ -2,6 +2,9 @@
 Newest entries at the top. Bump the version on every merge into construct-craft-dev.
 Tag each entry with its area, e.g. [UI], [Export], [Core].
 
+## 1.1.0 – 2026-12-08
+- [Core] Added out-of-date check on session open.
+
 ## 1.0.0 – 2026-12-08
 - [Core] Starting point for the shared dev branch.
 
