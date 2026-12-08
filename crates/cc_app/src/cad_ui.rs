@@ -168,6 +168,7 @@ pub fn import_image_path(state: &mut AppState, path: PathBuf) {
         scale: None,
         rotation: None,
         halftone: None,
+        pinned: None,
     };
     let run = move |s: &mut cc_engine::Session| s.run(command);
     let finish: crate::jobs::Finish = Box::new(|state, result, _| match result {

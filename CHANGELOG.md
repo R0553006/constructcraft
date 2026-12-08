@@ -12,6 +12,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Text types have a color. The *Color* row in the *Text* section of a text type's Type Properties (a checkbox and a color button) writes every note of that type in that color in views, sheets and the PNG, SVG, PDF and DXF exports; unticked, they keep the annotation ink. A colored text is a duplicated type with another color, as a larger one is a type with another size. `type_set` takes `params.color` (`[r, g, b]`, 0–255; `null` goes back to the ink). Older files open unchanged.
 - Dimension text can have its own color: a *Color* row in the *Text* section of a dimension type's Type Properties writes the type's dimension values in that color in views, sheets and the PNG, SVG, PDF and DXF exports, while the lines and marks keep the *Graphics* section's color. `type_set` takes `params.style.text_color` (`[r, g, b]`, 0–255; `null` goes back to the ink). Older files open unchanged.
 
+### Changed
+
+- Inserted images move with the Move tool. A picture or SVG placed with *Insert → Import Image* (or dropped on the window) is no longer pinned, so *Modify → Move*, *Copy*, *Rotate*, *Mirror* and dragging take it like any other element, in one undo step, keeping its size, rotation and view; before, it started pinned like an imported DWG and those tools left it alone with only a status-bar note. Tick *Pinned* in its properties to hold it in place. `image_import` takes `pinned` (default `false`), and `elements_move`, `elements_copy`, `elements_rotate` and `elements_mirror` change an imported picture unless it is pinned. Pictures inserted with earlier versions stay pinned until *Pinned* is unticked (or `elements_pin`); imported DWG and DXF drawings and site context drawings still start pinned.
+
 ## [0.16.0] - 2026-12-02
 
 ### Added
