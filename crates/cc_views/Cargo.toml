@@ -17,6 +17,8 @@ resvg.workspace = true
 image.workspace = true
 miniz_oxide.workspace = true
 skrifa.workspace = true
+# Shaping of the text runs that need it (combining marks, Thai, Lao): see `shaping.rs`.
+harfrust.workspace = true
 
 [lints]
 workspace = true
