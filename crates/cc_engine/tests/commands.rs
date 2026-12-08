@@ -1003,6 +1003,48 @@ fn text_notes_with_leaders() {
 }
 
 #[test]
+fn text_notes_take_their_type_color() {
+    let mut s = Session::default();
+    let plan = run(&mut s, "views_list", json!({"category": "floor_plan"}))[0]["id"].clone();
+    let view = cc_core::ViewId(plan.as_u64().unwrap());
+    let color_of = |s: &mut Session, text: &str| {
+        s.drawing(view).unwrap().prims.iter().find_map(|p| match p {
+            cc_views::Prim::Text { text: t, color, .. } if t == text => Some(*color),
+            _ => None,
+        })
+    };
+    // A type without a color keeps the annotation ink, and shows no color.
+    let plain = run(&mut s, "text_create", json!({"view": plan, "position": [1, 1], "text": "Plain"}));
+    let ink = plain["type"]["id"].clone();
+    assert!(run(&mut s, "type_get", json!({"type": ink}))["params"].get("color").is_none_or(Value::is_null));
+    assert_eq!(color_of(&mut s, "Plain"), Some(None));
+    // A red copy of the type: its notes are drawn red, the others stay in the ink.
+    let red = run(&mut s, "type_duplicate", json!({"type": ink, "name": "Text red"}))["id"].clone();
+    run(&mut s, "type_set", json!({"type": red, "params": {"color": [200, 0, 0]}}));
+    assert_eq!(run(&mut s, "type_get", json!({"type": red}))["params"]["color"], json!([200, 0, 0]));
+    run(&mut s, "text_create", json!({"view": plan, "position": [1, 3], "text": "Red", "type": red}));
+    assert_eq!(color_of(&mut s, "Red"), Some(Some([200, 0, 0])));
+    assert_eq!(color_of(&mut s, "Plain"), Some(None));
+    // Changing the type recolors its notes; it survives saving and opening.
+    run(&mut s, "type_set", json!({"type": red, "params": {"color": [0, 0, 255]}}));
+    assert_eq!(color_of(&mut s, "Red"), Some(Some([0, 0, 255])));
+    let path = scratch("text_color.ccad");
+    run(&mut s, "project_save", json!({"path": path}));
+    let mut reopened = Session::default();
+    run(&mut reopened, "project_open", json!({"path": path}));
+    assert_eq!(run(&mut reopened, "type_get", json!({"type": red}))["params"]["color"], json!([0, 0, 255]));
+    // null goes back to the ink; out-of-range channels are refused.
+    run(&mut s, "type_set", json!({"type": red, "params": {"color": null}}));
+    assert_eq!(color_of(&mut s, "Red"), Some(None));
+    assert!(s.execute("type_set", json!({"type": red, "params": {"color": [300, 0, 0]}})).is_err());
+    // A note no longer takes a color of its own.
+    assert_eq!(
+        fails(&mut s, "text_create", json!({"view": plan, "position": [0, 0], "text": "x", "color": [9, 9, 9]})),
+        ErrorCode::InvalidArguments
+    );
+}
+
+#[test]
 fn joined_geometry_follows_the_cutting_order() {
     let mut s = Session::default();
     // A wall with a structural column in it, and an architectural one.

@@ -424,7 +424,7 @@ impl Project {
             (n(s.dimension.0), TypeData::Dimension { text_size: s.dimension.1, style: DimensionStyle::of(system) }),
         ]);
         for (key, size) in s.texts {
-            types.push((n(key), TypeData::Text { size, symbol: crate::LeaderSymbol::Arrow }));
+            types.push((n(key), TypeData::Text { size, symbol: crate::LeaderSymbol::Arrow, color: None }));
         }
         types.push((
             n("tpl-type-roof-tile"),
@@ -690,7 +690,11 @@ impl Project {
                 s.dimension.0,
                 TypeData::Dimension { text_size: s.dimension.1, style: DimensionStyle::of(self.measurement_system()) },
             ),
-            (Category::Text, s.texts[0].0, TypeData::Text { size: s.texts[0].1, symbol: crate::LeaderSymbol::Arrow }),
+            (
+                Category::Text,
+                s.texts[0].0,
+                TypeData::Text { size: s.texts[0].1, symbol: crate::LeaderSymbol::Arrow, color: None },
+            ),
         ];
         for (category, key, data) in defaults {
             if self.default_type(category).is_none() {

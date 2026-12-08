@@ -182,6 +182,7 @@ tool-add-leader = Add Leader
 group-text = Text
 text-single = Single line
 text-multiline = Multiline
+prop-text-color = Color
 text-placeholder = Text
 prop-text = Text
 prop-text-width = Width

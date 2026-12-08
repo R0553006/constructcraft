@@ -182,6 +182,7 @@ tool-add-leader = Adicionar chamada
 group-text = Texto
 text-single = Linha simples
 text-multiline = Multilinha
+prop-text-color = Cor
 text-placeholder = Texto
 prop-text = Texto
 prop-text-width = Largura

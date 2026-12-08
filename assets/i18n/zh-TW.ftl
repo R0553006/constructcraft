@@ -182,6 +182,7 @@ tool-add-leader = 新增引線
 group-text = 文字
 text-single = 單行
 text-multiline = 多行
+prop-text-color = 顏色
 text-placeholder = 文字
 prop-text = 文字
 prop-text-width = 寬度

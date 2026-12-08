@@ -394,7 +394,7 @@ impl Command for CadExplode {
                 let type_id = match text_types.get(&key).copied().or_else(|| text_type(e.project(), size)) {
                     Some(t) => t,
                     None => {
-                        let data = TypeData::Text { size, symbol: LeaderSymbol::Arrow };
+                        let data = TypeData::Text { size, symbol: LeaderSymbol::Arrow, color: None };
                         let name = text_type_name(e.project(), size);
                         let t = new_type(e, name, data);
                         types.push(t.0);

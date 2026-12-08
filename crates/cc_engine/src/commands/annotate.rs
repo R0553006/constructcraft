@@ -404,6 +404,7 @@ fn type_symbol(p: &cc_core::Project, type_id: cc_core::ElementTypeId) -> LeaderS
 /// breaks in `text` break it); with `width` (paper millimeters) it is
 /// multiline text wrapped to that width. Leaders point from the text to
 /// what it describes, each with one segment or two (with an `elbow`).
+/// The text's color is its type's (`type_set` `params.color`).
 #[derive(Debug, Deserialize, Serialize, JsonSchema, Default)]
 #[serde(deny_unknown_fields)]
 pub struct TextCreate {

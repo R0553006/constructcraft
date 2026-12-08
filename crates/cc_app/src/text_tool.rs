@@ -96,7 +96,7 @@ fn leader_from(points: &[DVec2], symbol: LeaderSymbol) -> Option<Leader> {
 /// Paint a note as a preview.
 fn ghost(painter: &Painter, xf: &Xf, note: &TextNote, size: f64, scale: u32, px_per_mm: f64) {
     let mut d = Drawing2D::default();
-    cc_views::notes::draw_note(&mut d, note, size, scale, None);
+    cc_views::notes::draw_note(&mut d, note, (size, None), scale, None);
     let none = BTreeSet::new();
     let opts = PaintOptions { highlight: &none, px_per_mm, mono: Some(PREVIEW), only: None };
     paint_drawing(painter, &d, xf, &opts);

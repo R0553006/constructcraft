@@ -182,6 +182,7 @@ tool-add-leader = 引き出し線を追加
 group-text = テキスト
 text-single = 1 行
 text-multiline = 複数行
+prop-text-color = 色
 text-placeholder = テキスト
 prop-text = テキスト
 prop-text-width = 幅
