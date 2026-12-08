@@ -367,27 +367,50 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId) {
 }
 
 /// While something is temporarily hidden or isolated in the view: a colored
-/// border and a chip naming the state, with Reset and Make Permanent.
+/// border and a chip naming the state, with Reset and Make Permanent. While
+/// Reveal Hidden is on: its own border and chip, with Unhide (of what is
+/// selected) and Close.
 pub fn temporary_frame(ui: &mut Ui, state: &mut AppState, rect: Rect, view_id: ViewId) {
-    if state.session.temporary(view_id).is_none() {
+    let Some((hiding, revealing)) = state.session.temporary(view_id).map(|t| (t.hides_any(), t.reveal_hidden)) else {
+        return;
+    };
+    let font = egui::FontId::new(12.0, theme::semibold());
+    let frame = |ui: &mut Ui, color: egui::Color32, inset: f32, top: f32, label: String| {
+        let painter = ui.painter_at(rect);
+        painter.rect_stroke(rect.shrink(inset), 0.0, egui::Stroke::new(3.0, color), egui::StrokeKind::Inside);
+        let chip = Rect::from_min_size(rect.left_top() + egui::vec2(10.0, top), egui::vec2(380.0, 28.0));
+        painter.rect_filled(chip, 6.0, color);
+        let at = egui::pos2(chip.left() + 10.0, chip.center().y);
+        painter.text(at, egui::Align2::LEFT_CENTER, label, font.clone(), egui::Color32::WHITE);
+        chip
+    };
+    let button = |chip: Rect, x: f32, w: f32| Rect::from_min_size(egui::pos2(x, chip.top() + 3.0), egui::vec2(w, 22.0));
+    let mut top = 10.0;
+    if revealing {
+        let [r, g, b] = cc_core::REVEALED;
+        let chip = frame(ui, egui::Color32::from_rgb(r, g, b), 1.5, top, crate::t!("reveal-active"));
+        top += 34.0;
+        let close = ui.put(button(chip, chip.right() - 76.0, 70.0), egui::Button::new(crate::t!("reveal-close")));
+        let active = state.active_view == Some(view_id);
+        let unhide = ui.add_enabled_ui(active && crate::actions::hidden_selected(state), |ui| {
+            ui.put(button(chip, chip.right() - 186.0, 106.0), egui::Button::new(crate::t!("action-unhide-in-view")))
+        });
+        if unhide.inner.clicked() {
+            crate::actions::unhide_in_view(state);
+        }
+        if close.clicked() {
+            state.active_view = Some(view_id);
+            crate::actions::reveal_hidden(state, Some(false));
+        }
+    }
+    if !hiding {
         return;
     }
     let color = theme::palette(ui.ctx()).temporary;
-    let painter = ui.painter_at(rect);
-    painter.rect_stroke(rect.shrink(1.5), 0.0, egui::Stroke::new(3.0, color), egui::StrokeKind::Inside);
-    let chip = Rect::from_min_size(rect.left_top() + egui::vec2(10.0, 10.0), egui::vec2(380.0, 28.0));
-    painter.rect_filled(chip, 6.0, color);
-    let font = egui::FontId::new(12.0, theme::semibold());
-    painter.text(
-        egui::pos2(chip.left() + 10.0, chip.center().y),
-        egui::Align2::LEFT_CENTER,
-        crate::t!("temporary-active"),
-        font,
-        egui::Color32::WHITE,
-    );
-    let button = |x: f32, w: f32| Rect::from_min_size(egui::pos2(x, chip.top() + 3.0), egui::vec2(w, 22.0));
-    let permanent = ui.put(button(chip.right() - 112.0, 106.0), egui::Button::new(crate::t!("temporary-permanent")));
-    let reset = ui.put(button(chip.right() - 186.0, 70.0), egui::Button::new(crate::t!("temporary-reset")));
+    let chip = frame(ui, color, if revealing { 4.5 } else { 1.5 }, top, crate::t!("temporary-active"));
+    let permanent =
+        ui.put(button(chip, chip.right() - 112.0, 106.0), egui::Button::new(crate::t!("temporary-permanent")));
+    let reset = ui.put(button(chip, chip.right() - 186.0, 70.0), egui::Button::new(crate::t!("temporary-reset")));
     if reset.clicked() {
         state.active_view = Some(view_id);
         crate::actions::temporary(state, "reset");
