@@ -128,6 +128,9 @@ fn a_house_through_commands() {
     let room = run(&mut s, "room_create", json!({"point": [4.0, 3.0], "name": "Sala"}));
     let area = room["derived"]["area"].as_f64().unwrap();
     assert!((area - 7.85 * 5.85).abs() < 1e-6, "{area}");
+    // Its volume is the area times its height (#548).
+    let height = room["params"]["height"].as_f64().unwrap();
+    assert!((room["derived"]["volume"].as_f64().unwrap() - area * height).abs() < 1e-6, "{room}");
     assert_eq!(fails(&mut s, "room_create", json!({"point": [40.0, 3.0]})), ErrorCode::Rejected);
     let grid = run(&mut s, "grid_create", json!({"start": [0.0, -2.0], "end": [0.0, 8.0]}));
     assert_eq!(grid["params"]["name"], "1");

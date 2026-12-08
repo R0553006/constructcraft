@@ -588,6 +588,10 @@ pub(crate) fn element_json(s: &mut Session, id: ElementId) -> Option<Value> {
     if let Some(boundary) = geom.rooms.get(&id) {
         derived.insert("area".into(), json!(polygon::area(boundary)));
         derived.insert("perimeter".into(), json!(polygon::perimeter(boundary)));
+        // The area times the room's height, as schedules and `{Volume}` in room tags give it.
+        if let ElementKind::Room(r) = &e.kind {
+            derived.insert("volume".into(), json!(polygon::area(boundary) * r.height));
+        }
         derived.insert("boundary".into(), json!(boundary.iter().map(|q| [q.x, q.y]).collect::<Vec<_>>()));
     }
     if let Some(g) = geom.masses.get(&id).cloned() {
