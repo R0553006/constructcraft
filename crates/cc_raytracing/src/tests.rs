@@ -262,6 +262,7 @@ fn hidden_elements_are_left_out() {
         isolate: false,
         elements: Default::default(),
         categories: [Category::Wall].into(),
+        ..Default::default()
     };
     let no_walls = RenderScene::build(&p, &geom, &view, &camera, &s, Some(&hide)).unwrap().triangles();
     assert_eq!(no_walls, all - walls);

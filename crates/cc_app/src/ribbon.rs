@@ -1492,6 +1492,8 @@ fn modify_tab(ui: &mut Ui, state: &mut AppState) {
     });
     group(ui, t!("group-group"), |ui| command_buttons(ui, state, &[Group, Ungroup, Explode]));
     group(ui, t!("group-phasing"), |ui| command_button(ui, state, Demolish));
+    // What Reveal Hidden (View, Hide/Isolate) lets one pick of what is hidden in the view.
+    group(ui, t!("group-reveal"), |ui| command_button(ui, state, UnhideInView));
     // The active tool's drawing modes, highlighted.
     if matches!(state.tool, Tool::Wall { .. }) {
         let draw: &[&[UiCommand]] = &[
@@ -1644,6 +1646,7 @@ fn view_tab(ui: &mut Ui, state: &mut AppState) {
             TempReset,
             TempPermanent,
             HideInView,
+            RevealHidden,
             OverrideGraphics,
         ];
         menu_of(ui, state, &label, &commands);
