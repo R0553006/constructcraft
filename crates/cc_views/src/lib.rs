@@ -38,6 +38,7 @@ pub mod rebar_view;
 pub mod region;
 mod schedule;
 mod shadow;
+pub mod shaping;
 mod sheet;
 pub mod sheet_fields;
 pub mod sun_path;
