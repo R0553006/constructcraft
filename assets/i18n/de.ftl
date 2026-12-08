@@ -1093,6 +1093,7 @@ units-currency-hint = z. B. €
 units-style = Dezimaltrennzeichen und Zifferngruppierung:
 units-style-language = Aus der Sprache
 units-diameter-point = Stabdurchmesser mit Dezimalpunkt (Ø12.5)
+units-suppress-zero-feet = 0 Fuß bei Längen unter 1 Fuß weglassen (5" statt 0'-5")
 unit-millimeter = Millimeter (mm)
 unit-centimeter = Zentimeter (cm)
 unit-meter = Meter (m)
