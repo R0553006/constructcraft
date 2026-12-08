@@ -204,6 +204,7 @@ pub fn line_of(e: &Element) -> Option<(DVec2, DVec2)> {
         ElementKind::Wall(w) => Some((w.start, w.end)),
         ElementKind::Beam(b) => Some((b.start, b.end)),
         ElementKind::Grid(g) => Some((g.start, g.end)),
+        ElementKind::RoomSeparator(l) => Some((l.start, l.end)),
         _ => None,
     }
 }
@@ -213,6 +214,7 @@ fn set_line(e: &mut Element, start: DVec2, end: DVec2) {
         ElementKind::Wall(w) => (w.start, w.end) = (start, end),
         ElementKind::Beam(b) => (b.start, b.end) = (start, end),
         ElementKind::Grid(g) => (g.start, g.end) = (start, end),
+        ElementKind::RoomSeparator(l) => (l.start, l.end) = (start, end),
         _ => {}
     }
 }

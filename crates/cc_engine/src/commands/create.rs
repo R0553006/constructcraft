@@ -812,6 +812,58 @@ impl Command for RoomCreate {
     }
 }
 
+/// Draw a room separation line from `start` to `end` on a level: a line
+/// with no body that bounds rooms exactly like a room-bounding wall, so
+/// spaces open to each other (a hall open to a corridor, a kitchen open to
+/// the living room) are rooms of their own, each with its name, number and
+/// area. Rooms on either side stop at it and follow it when it is moved,
+/// trimmed or deleted. Plans of its level draw it as a thin line of the
+/// category `roomseparator`, which view graphics hide; 3D views, sections
+/// and exports of solids do not show it. A project without a room
+/// separation line type gets one.
+#[derive(Debug, Deserialize, Serialize, JsonSchema, Default)]
+#[serde(deny_unknown_fields)]
+pub struct RoomSeparatorCreate {
+    /// Start point.
+    pub start: Point,
+    /// End point.
+    pub end: Point,
+    /// Level id or name (default: the lowest level).
+    #[serde(default)]
+    pub level: Option<Ref>,
+}
+
+impl Command for RoomSeparatorCreate {
+    const NAME: &'static str = "room_separator_create";
+    const KIND: CommandKind = CommandKind::Edit;
+    fn run(self, s: &mut Session) -> Result<Value> {
+        let line = cc_core::RoomSeparator { start: point(self.start)?, end: point(self.end)? };
+        if !line.is_valid() {
+            return Err(EngineError::invalid("the line has no length"));
+        }
+        let p = s.project();
+        let level = refs::level_or_first(p, self.level.as_ref())?;
+        let existing = p.default_type(Category::RoomSeparator);
+        let id = edit(s, t!("tx-create-room-separator"), |e| {
+            let type_id = match existing {
+                Some(t) => t,
+                None => {
+                    let id = cc_core::ElementTypeId(e.alloc_id());
+                    e.add_type(cc_core::ElementType {
+                        id,
+                        name: t!("tpl-type-room-separator"),
+                        data: cc_core::TypeData::RoomSeparator {},
+                        info: Default::default(),
+                        uid: Default::default(),
+                    })
+                }
+            };
+            Ok(add_element(e, level, type_id, ElementKind::RoomSeparator(line)))
+        })?;
+        Ok(created(s, id))
+    }
+}
+
 /// The grids of `p` with their ids.
 pub fn grids(p: &Project) -> impl Iterator<Item = (ElementId, &Grid)> {
     p.elements.values().filter_map(|e| match &e.kind {

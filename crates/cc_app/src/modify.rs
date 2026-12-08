@@ -322,6 +322,7 @@ pub(crate) fn axis_of(state: &AppState, id: ElementId) -> Option<(DVec2, DVec2)>
         }
         ElementKind::Wall(w) => Some(state.project().wall_axis(e, w)),
         ElementKind::Grid(g) => Some((g.start, g.end)),
+        ElementKind::RoomSeparator(l) => Some((l.start, l.end)),
         ElementKind::Beam(b) => Some((b.start, b.end)),
         ElementKind::Railing(r) => Some((*r.path.first()?, *r.path.last()?)),
         _ => None,

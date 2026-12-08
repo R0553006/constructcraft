@@ -322,6 +322,14 @@ Cortinas de vidro são paredes de um tipo cortina (um projeto sem tipo cortina g
 - A parede é atravessada como numa porta: é dividida em volta do vão, e o volume e a área descontam o vão. As plantas mostram a interrupção onde o corte passa pela abertura, com a verga tracejada nas duas faces (nenhuma quando a abertura vai até o topo da parede); uma abertura toda acima do corte mostra os batentes tracejados através da parede. Elevações, cortes e vistas 3D mostram o vão. Ela acompanha a parede, é copiada, faseada e excluída com ela, e um quantitativo da categoria *Aberturas em parede* lista cada uma com medidas, peitoril e parede.
 - A exportação IFC escreve a abertura como um `IfcOpeningElement` (`OPENING`) que vaza a parede, com o nome do tipo, sem preenchimento, e as medidas no conjunto de propriedades `ConstructCAD_WallOpening`. As aberturas são retangulares; vergas em arco ainda não estão disponíveis.
 
+## Linhas de separação de ambientes
+
+Espaços abertos entre si, sem parede entre eles (um hall aberto para o corredor, a cozinha aberta para a sala), são um ambiente só, a não ser que uma linha de separação os divida.
+
+- **Arquitetura → Ambiente → Separador de ambientes** (numa planta): clique no início e no fim da linha; a próxima começa onde a última terminou, de modo que uma sequência fecha um espaço, até Esc. O comprimento digitado e Shift (ortogonal) funcionam como nas paredes. A linha se prende às faces das paredes e a outras linhas de separação.
+- Uma linha de separação delimita ambientes exatamente como uma parede que delimita ambientes: o ambiente de cada lado para nela, e os ambientes a acompanham quando ela é movida, aparada, estendida, arrastada por uma ponta ou apagada. Uma linha que não chega à parede não delimita nada.
+- Ela não tem altura nem corpo: as plantas do seu nível a desenham como uma linha fina; vistas 3D, cortes, elevações e exportações dos sólidos do modelo não a mostram. A sua categoria, *Linhas de separação de ambientes*, pode ser ocultada ou ter o traço alterado nos gráficos da vista.
+
 ## Shafts
 
 *Arquitetura → Pisos e coberturas → Shaft* (`SF`) esboça em planta o contorno de uma abertura vertical (um shaft de instalações, um poço de elevador ou de escada, um vazio de iluminação), como o contorno de um piso; ela sobe do seu nível até o nível mais alto acima (ou até um nível ou altura definidos nas propriedades). Um projeto sem tipo de shaft ganha um na primeira vez.

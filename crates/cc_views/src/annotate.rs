@@ -28,7 +28,7 @@ const PICK_AREA: [u8; 4] = [255, 255, 255, 1];
 #[cfg(test)]
 pub type TagOffsets = std::collections::BTreeMap<cc_core::ElementId, DVec2>;
 
-/// Tags of rooms and openings, and grids, for a floor or ceiling plan of
+/// Tags of rooms and openings, room separation lines and grids, for a floor or ceiling plan of
 /// `level`; `label` translates the keys some tag fields give.
 #[allow(clippy::too_many_arguments)]
 pub fn plan_annotations(
@@ -59,6 +59,10 @@ pub fn plan_annotations(
                     // Not enclosed: the tag is crossed out.
                     tag::draw(d, &ctx, &tag, spot, boundary.is_none());
                 }
+            }
+            // A room separation line has no body: plans of its level draw the line itself.
+            ElementKind::RoomSeparator(l) if e.level == level && !structural => {
+                d.line(l.start, l.end, LineStyle::Thin, Some(e.id));
             }
             ElementKind::Grid(grid) => {
                 let placement = view.tags.get(&e.id).copied().unwrap_or_default();

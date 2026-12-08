@@ -643,7 +643,13 @@ impl AppState {
     pub fn typing_segment(&self) -> bool {
         let segment = matches!(
             self.tool,
-            Tool::Wall { .. } | Tool::Grid { .. } | Tool::Move | Tool::Copy | Tool::Array | Tool::PushPull
+            Tool::Wall { .. }
+                | Tool::Grid { .. }
+                | Tool::RoomSeparator
+                | Tool::Move
+                | Tool::Copy
+                | Tool::Array
+                | Tool::PushPull
         ) && self.interaction.anchor.is_some();
         // A spline wall's next point, from the last one.
         let spline = matches!(self.tool, Tool::Wall { .. })
