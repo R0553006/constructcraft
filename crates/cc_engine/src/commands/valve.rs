@@ -50,9 +50,11 @@ fn type_of_kind(p: &Project, kind: ValveKind) -> Option<ElementTypeId> {
 /// (default: its middle). `type` picks a valve type; else `kind` (`gate`,
 /// `ball`, `check` or `globe`) picks the first type of that kind, created
 /// when the project has none; else the first valve type (a gate valve type
-/// is created when there is none). The valve takes the pipe's diameter and
-/// system and splits its network there; it moves, is copied and is deleted
-/// with the pipe.
+/// is created when there is none). `rotation` turns the stem and handle
+/// about the pipe, to face a room or a wall (`element_set` changes it later,
+/// as `rotation_deg`). The valve takes the pipe's diameter and system and
+/// splits its network there; it moves, is copied and is deleted with the
+/// pipe.
 #[derive(Debug, Deserialize, Serialize, JsonSchema, Default)]
 #[serde(deny_unknown_fields)]
 pub struct ValvePlace {
@@ -70,6 +72,11 @@ pub struct ValvePlace {
     /// Valve type id or name.
     #[serde(default, rename = "type")]
     pub type_ref: Option<Ref>,
+    /// Turn of the stem about the pipe, degrees, counterclockwise seen from
+    /// the pipe's end looking back to its start (default 0: the stem points
+    /// up, or to +Y on a vertical pipe).
+    #[serde(default)]
+    pub rotation: Option<f64>,
 }
 
 impl Command for ValvePlace {
@@ -114,7 +121,8 @@ impl Command for ValvePlace {
             (None, None) => p.default_type(Category::Valve),
         };
         let material = metal(p);
-        let valve = Valve { host, at };
+        let rotation_deg = finite(self.rotation.unwrap_or(0.0), "rotation")?.rem_euclid(360.0);
+        let valve = Valve { host, at, rotation_deg };
         let id = edit(s, t!("tx-place-valve"), |e| {
             let type_id = match chosen {
                 Some(t) => t,

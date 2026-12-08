@@ -537,6 +537,8 @@ pub(crate) fn element_json(s: &mut Session, id: ElementId) -> Option<Value> {
         derived.insert("point".into(), json!(v.point.to_array()));
         derived.insert("kind".into(), json!(v.kind.name()));
         derived.insert("diameter".into(), json!(v.diameter));
+        // Unit direction of the stem.
+        derived.insert("stem".into(), json!(v.up.to_array()));
     }
     if let Some(c) = geom.connections.get(&id) {
         super::connection::derived(c, &mut derived);

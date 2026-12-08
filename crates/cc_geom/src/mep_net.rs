@@ -537,7 +537,11 @@ mod tests {
         let mut doc = Document::new(Project::from_template());
         add_type(&mut doc, cc_core::TypeData::Valve { kind: cc_core::ValveKind::Ball, material: String::new() });
         let pipe = add(&mut doc, ElementKind::Pipe(run([0.0, 0.0], [4.0, 0.0], 0.5)), Category::Pipe);
-        let valve = add(&mut doc, ElementKind::Valve(cc_core::Valve { host: pipe, at: 1.0 }), Category::Valve);
+        let valve = add(
+            &mut doc,
+            ElementKind::Valve(cc_core::Valve { host: pipe, at: 1.0, rotation_deg: 0.0 }),
+            Category::Valve,
+        );
         let geom = crate::ModelGeometry::build(&doc.project);
         assert!(geom.mep.fittings.is_empty());
         assert_eq!(geom.mep.edges.len(), 2);

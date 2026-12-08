@@ -1711,6 +1711,16 @@ fn valve_props(ui: &mut Ui, state: &mut AppState, el: &Element, v: &cc_core::Val
                 v.at = x.clamp(0.0, length);
             }
         });
+        let mut rot = v.rotation_deg;
+        let r = row(ui, &t!("prop-rotation"), |ui| ui.add(DragValue::new(&mut rot).speed(1.0).suffix("°")));
+        if r.changed() {
+            modify(state, id, "valve-rotation", |e| {
+                if let ElementKind::Valve(v) = &mut e.kind {
+                    v.rotation_deg = rot.rem_euclid(360.0);
+                }
+            });
+        }
+        finish(state, &r);
     });
     section(ui, "mep-system", t!("section-mep"), |ui| {
         if let Some(kind) = kind {
