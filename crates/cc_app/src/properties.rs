@@ -3823,6 +3823,34 @@ fn viewport_props(ui: &mut Ui, state: &mut AppState, sheet: ViewId, index: usize
             finish(state, &r);
         }
     });
+    // A 3D view's projection, the view's own: changed here, the view changes
+    // too. Analytical and reinforcement views are drawn orthographic on sheets.
+    let three_d = state.project().view(vp.view).map(|v| v.kind.clone());
+    if let Some(ViewKind::ThreeD { camera, analytical, rebar, .. }) = three_d {
+        let current = camera.sheet_projection(analytical, rebar);
+        let fixed = analytical || rebar;
+        let mut projection = current;
+        section(ui, "viewport-graphics", t!("section-graphics"), |ui| {
+            let r = row(ui, &t!("prop-projection"), |ui| {
+                ui.add_enabled_ui(!fixed, |ui| {
+                    egui::ComboBox::from_id_salt(("viewport-projection", sheet.0, index))
+                        .selected_text(tr(current.key()))
+                        .show_ui(ui, |ui| {
+                            for p in cc_core::CameraProjection::ALL {
+                                ui.selectable_value(&mut projection, p, tr(p.key()));
+                            }
+                        });
+                })
+                .response
+            });
+            if fixed {
+                r.on_hover_text(t!("tip-projection-orthographic-only"));
+            }
+        });
+        if projection != current {
+            crate::view3d::set_projection(state, vp.view, projection);
+        }
+    }
     let set_vp = |state: &mut AppState, k: Option<u64>, f: &dyn Fn(&mut cc_core::Viewport)| {
         crate::engine_edit::view(state, sheet, k, |x| {
             if let ViewKind::Sheet { viewports, .. } = &mut x.kind

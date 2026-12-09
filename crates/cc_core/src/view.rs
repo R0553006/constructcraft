@@ -133,6 +133,18 @@ impl Default for CameraState {
 pub const VIEW_FOV_DEG: f64 = 45.0;
 
 impl CameraState {
+    /// The same camera projecting in parallel.
+    pub fn orthographic(&self) -> Self {
+        Self { projection: CameraProjection::Orthographic, ..*self }
+    }
+
+    /// Whether the views drawn from this camera on sheets (and in exports)
+    /// of a 3D view with these settings can be in perspective: analytical
+    /// and reinforcement views are always drawn orthographic.
+    pub fn sheet_projection(&self, analytical: bool, rebar: bool) -> CameraProjection {
+        if analytical || rebar { CameraProjection::Orthographic } else { self.projection }
+    }
+
     /// Whether it projects in parallel.
     pub fn is_orthographic(&self) -> bool {
         self.projection == CameraProjection::Orthographic
