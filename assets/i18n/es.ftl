@@ -4424,3 +4424,12 @@ comp-action-values = Valores
 comp-action-values-tip = Los valores que recorre cada clic, separados por ";" (dos números o más)
 comp-action-none = Las acciones cambian parámetros de ejemplar: marque primero Ejemplar en un parámetro numérico o de sí/no.
 comp-action-name = Acción
+
+# Live link for AI agents (MCP)
+pref-group-live = Agentes de IA (MCP)
+pref-live-link = Permitir que los agentes de IA trabajen en el proyecto abierto
+pref-live-link-hint = Un agente de IA conectado mediante el servidor MCP (ccad mcp) ejecuta comandos en el proyecto abierto en esta ventana, y usted ve cada cambio. Las ediciones esperan mientras haya un diálogo con Cancelar abierto. Desactivado, el agente trabaja en un proyecto propio, sin ventana.
+live-ran = Agente: { $command }
+live-opened = Agente: { $command } sustituyó el proyecto abierto
+live-connected = { $count } agente(s) de IA conectado(s)
+live-connected-hint = Un agente de IA conectado por MCP puede modificar este proyecto. Cada cambio es un paso de deshacer. Desactívelo en Preferencias.

@@ -159,7 +159,8 @@ ccad [opções] lua <arquivo|-> [args] executa um script Lua
 ccad [opções] plugins              lista os plugins carregados com --plugins
 ccad plugins install <zip> <pasta>  instala um arquivo de plugin numa pasta de plugins
 ccad plugins remove <id> <pasta>    remove um plugin instalado
-ccad [opções] mcp                  serve os comandos por MCP (stdio)
+ccad [opções] mcp                  serve os comandos por MCP (stdio); com o
+                                   aplicativo aberto, atuam no projeto dele
 
 -p, --project <arquivo>   abre um projeto antes (.ccad, ou .ifc para importar)
 --save                    salva o projeto no fim (no próprio arquivo)
@@ -1193,6 +1194,14 @@ A dica de cada botão do ribbon mostra o comando do motor que ele executa, para 
 ## Servidor MCP
 
 `ccad mcp` é um servidor [Model Context Protocol](https://modelcontextprotocol.io/) na entrada/saída padrão. Cada comando é uma ferramenta com o mesmo nome, descrição e esquema de entrada; as consultas são marcadas como somente leitura. O servidor mantém uma sessão, então um agente abre ou cria um projeto, trabalha nele ao longo de várias chamadas e o salva.
+
+**Trabalhando no aplicativo aberto.** Quando o ConstructCraft está aberto, o `ccad mcp` se conecta a ele e as ferramentas atuam no projeto aberto na janela: o usuário vê cada alteração enquanto o agente a faz, e cada alteração é um passo de desfazer no aplicativo. A ferramenta extra `app_context` diz ao agente se ele está conectado e o que o usuário vê: o arquivo e o nome do projeto, se há alterações não salvas, a vista e o nível ativos, os elementos selecionados (ids e categorias) e a última alteração. A ligação é local e restrita ao usuário: o aplicativo escuta numa porta local e grava a porta e um token aleatório em `live.json` na sua pasta de dados, que só o usuário lê; a barra de status mostra *agente de IA conectado* enquanto houver um. No aplicativo:
+
+- As edições esperam um momento tranquilo: enquanto está aberto um diálogo cujo *Cancelar* as desfaria, um componente está sendo editado, uma macro está sendo gravada ou uma tarefa longa roda, elas são recusadas com o motivo, e o agente pode tentar de novo. Consultas sempre respondem.
+- `project_new`, `project_open` e `ifc_import` substituem o projeto da janela, a não ser que ele tenha alterações não salvas (aí são recusados); na tela inicial só rodam consultas e esses comandos.
+- A ligação vem ligada; *Preferências ▸ Locais de arquivos ▸ Agentes de IA (MCP)* a desliga.
+
+O servidor procura o aplicativo antes de cada pedido até ter editado um projeto próprio, então um agente iniciado antes do aplicativo passa a usá-lo quando ele abre; se o aplicativo fecha, as ferramentas falham (em vez de editar outro projeto) até ele ser aberto de novo. `-p`, `--plugins` e `--no-app` mantêm o servidor num projeto próprio, como antes; `CCAD_LIVE_DIR` indica outra pasta onde procurar o `live.json`.
 
 **Claude Code:**
 

@@ -4424,3 +4424,12 @@ comp-action-values = Values
 comp-action-values-tip = The values a click steps through, split by ";" (two or more numbers)
 comp-action-none = Actions change instance parameters: tick Instance on a number or a yes/no parameter first.
 comp-action-name = Action
+
+# Live link for AI agents (MCP)
+pref-group-live = AI agents (MCP)
+pref-live-link = Let AI agents work on the open project
+pref-live-link-hint = An AI agent connected through the MCP server (ccad mcp) runs commands in the project open in this window, and you see each change. Edits wait while a dialog with Cancel is open. Off, the agent works on a project of its own, without a window.
+live-ran = Agent: { $command }
+live-opened = Agent: { $command } replaced the open project
+live-connected = { $count } AI agent(s) connected
+live-connected-hint = An AI agent connected over MCP can change this project. Each change is one undo step. Turn it off in Preferences.

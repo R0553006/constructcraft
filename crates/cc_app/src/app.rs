@@ -32,6 +32,8 @@ pub struct ConstructApp {
     look: crate::preferences::Look,
     /// The window title last sent (see [`set_title`]).
     title: String,
+    /// The live link for AI agents (`ccad mcp`).
+    live: crate::live_link::Link,
 }
 
 /// Set the window title when it changed. Every viewport command asks egui
@@ -111,7 +113,8 @@ impl ConstructApp {
         let dock = if named.is_empty() { initial_dock(state.project()) } else { named_dock(&named) };
         let dock_generation = state.generation;
         let recovery = crate::recovery::Recovery::new(crate::recovery::folder());
-        Self { state, dock, dock_generation, recovery, look, title: String::new() }
+        let live = crate::live_link::Link::default();
+        Self { state, dock, dock_generation, recovery, look, title: String::new(), live }
     }
 }
 
@@ -497,6 +500,8 @@ impl ConstructApp {
         self.recovery.tick(&self.state);
         self.state.updates.poll();
         crate::jobs::poll(&mut self.state);
+        self.live.follow(&ctx, self.state.prefs.live_link);
+        self.live.poll(&mut self.state);
         self.state.follow_selection();
         self.state.hint.begin_frame();
         if !self.state.textures_to_free.is_empty()

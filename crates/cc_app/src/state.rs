@@ -243,6 +243,8 @@ pub struct AppState {
     pub section_selection: Option<ViewId>,
     /// Status bar message.
     pub message: String,
+    /// AI agents connected over the live link (see [`crate::live_link`]).
+    pub live_clients: usize,
     /// A transient status bar text shown in place of the message (see [`StatusHint`]).
     pub hint: StatusHint,
     /// Cursor position in the active 2D view's coordinates.
@@ -403,6 +405,7 @@ impl AppState {
             sheet_selection: None,
             section_selection: None,
             message: String::new(),
+            live_clients: 0,
             hint: StatusHint::default(),
             cursor: None,
             key_buffer: String::new(),
