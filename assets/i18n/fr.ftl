@@ -3037,6 +3037,7 @@ prop-title-line-auto = Automatique
 prop-title-reset = Réinitialiser la position du titre
 prop-viewport-show-crop = Afficher la limite de cadrage
 tip-viewport-show-crop = Dessine la limite de cadrage de la vue autour de cette fenêtre sur la feuille, ses impressions et exports.
+tip-projection-orthographic-only = Les vues 3D d'armatures et analytiques sont toujours dessinées en orthogonal sur les feuilles et dans les exports.
 prop-crop-rotation = Rotation du cadrage
 action-edit-crop = Modifier le cadrage
 tip-edit-crop = Transforme le cadrage en sommets à faire glisser : un double clic sur un côté ajoute un sommet, sur un sommet le retire.

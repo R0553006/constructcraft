@@ -3037,6 +3037,7 @@ prop-title-line-auto = 自动
 prop-title-reset = 重置标题位置
 prop-viewport-show-crop = 显示裁剪边界
 tip-viewport-show-crop = 在图纸、打印和导出中围绕此视口绘制视图的裁剪边界。
+tip-projection-orthographic-only = 钢筋和分析三维视图在图纸和导出中始终以正交方式绘制。
 prop-crop-rotation = 裁剪旋转
 action-edit-crop = 编辑裁剪
 tip-edit-crop = 将裁剪变为可拖动的顶点：双击边添加顶点，双击顶点删除。

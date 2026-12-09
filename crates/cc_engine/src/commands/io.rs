@@ -316,7 +316,7 @@ impl Command for SheetExport {
 }
 
 /// Export any view with a drawing (plan, elevation, section, 3D view as a
-/// hidden-line axonometric, legend, drafting view, diagram or sheet) as a
+/// hidden-line drawing in its projection, perspective or orthographic, legend, drafting view, diagram or sheet) as a
 /// PNG image, as vector SVG or PDF, or as DXF for other CAD programs (by
 /// `format`, else by the file extension). The view is drawn at its scale as
 /// printed, without temporary hiding, on a page that fits it; sheets keep

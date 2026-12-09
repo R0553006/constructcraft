@@ -3037,6 +3037,7 @@ prop-title-line-auto = Auto
 prop-title-reset = Reset Title Position
 prop-viewport-show-crop = Show Crop Boundary
 tip-viewport-show-crop = Draw the view's crop boundary around this viewport on the sheet, its prints and exports.
+tip-projection-orthographic-only = Reinforcement and analytical 3D views are always drawn orthographic on sheets and in exports.
 prop-crop-rotation = Crop Rotation
 action-edit-crop = Edit Crop
 tip-edit-crop = Turn the crop into corners to drag: a double click on a side adds a corner, on a corner removes it.
