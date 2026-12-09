@@ -89,4 +89,4 @@ pub use extension::{Event, EventKind, Extension, JobInfo, ModelChange, Outcome};
 pub use files::{FileAccess, Grants, PluginScope, ScopeEdits};
 pub use refs::{Ref, category_name};
 pub use registry::{Command, CommandInfo, CommandKind, catalog, checks_paths, command_kind, describe};
-pub use session::{Job, Session, new_project, new_project_with};
+pub use session::{Job, REDRAW_DELAY, Session, new_project, new_project_with};

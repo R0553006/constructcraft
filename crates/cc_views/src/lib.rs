@@ -56,7 +56,7 @@ pub use drawing::{
 pub use drawing_index::DrawingIndex;
 pub use legend::legend;
 pub use plan::{is_structural, plan, plan_of, section_pieces};
-pub use projected::{Frame, Look, axonometric, elevation, section, view_frame};
+pub use projected::{Frame, Look, axonometric, elevation, section, view_frame, with_stop};
 pub use schedule::{Cell, Row, Table, field_value, schedule, schedule_where, to_csv, totaled_by_default};
 pub use shadow::{Catch as ShadowCatch, Indoors, Shadows, Skip as ShadowSkip, Storey};
 pub use sheet::{MARGIN, PlacedTitle, PlacedViewport, Sheet, SheetEnv, compose as compose_sheet, title_block_drawing};

@@ -875,10 +875,14 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId, render_state: Op
         || ui.input(|i| i.smooth_scroll_delta != egui::Vec2::ZERO || i.zoom_delta() != 1.0)
         || cube.orbit.is_some()
         || cube.turn != 0.0;
+    // Its drawing (on sheets) is redrawn in the background once the camera
+    // has rested a moment, not after each drag or scroll step.
     if v3.camera_dirty && !interacting {
         v3.camera_dirty = false;
         let camera = v3.camera;
-        state.session.set_view_camera(view_id, camera);
+        state.session.set_view_camera_later(view_id, camera);
+    } else if interacting {
+        state.session.hold_redraw(view_id);
     }
 }
 
