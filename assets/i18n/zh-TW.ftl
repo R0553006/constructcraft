@@ -4424,3 +4424,12 @@ comp-action-values = 數值
 comp-action-values-tip = 每次點選依序採用的數值，以「;」分隔（兩個以上的數字）
 comp-action-none = 動作會變更實例參數：請先在數字或是/否參數上勾選「實例」。
 comp-action-name = 動作
+
+# Live link for AI agents (MCP)
+pref-group-live = AI 代理程式 (MCP)
+pref-live-link = 允許 AI 代理程式處理開啟的專案
+pref-live-link-hint = 透過 MCP 伺服器 (ccad mcp) 連線的 AI 代理程式會在此視窗開啟的專案中執行指令，您可看到每項變更。有含「取消」的對話方塊開啟時，編輯會等待。關閉時，代理程式會在自己的專案中工作，沒有視窗。
+live-ran = 代理程式：{ $command }
+live-opened = 代理程式：{ $command } 已取代開啟的專案
+live-connected = 已連線 { $count } 個 AI 代理程式
+live-connected-hint = 透過 MCP 連線的 AI 代理程式可以變更此專案。每項變更都是一個復原步驟。可在偏好設定中關閉。

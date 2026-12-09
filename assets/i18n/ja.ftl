@@ -4424,3 +4424,12 @@ comp-action-values = 値
 comp-action-values-tip = クリックごとに順に取る値。「;」で区切ります（二つ以上の数値）
 comp-action-none = アクションはインスタンス パラメーターを変更します。先に数値または はい/いいえ のパラメーターで「インスタンス」をオンにしてください。
 comp-action-name = アクション
+
+# Live link for AI agents (MCP)
+pref-group-live = AI エージェント (MCP)
+pref-live-link = AI エージェントに開いているプロジェクトでの作業を許可する
+pref-live-link-hint = MCP サーバー (ccad mcp) で接続した AI エージェントが、このウィンドウで開いているプロジェクトでコマンドを実行し、各変更を確認できます。「キャンセル」のあるダイアログが開いている間、編集は待機します。オフにすると、エージェントはウィンドウのない独自のプロジェクトで作業します。
+live-ran = エージェント: { $command }
+live-opened = エージェント: { $command } が開いているプロジェクトを置き換えました
+live-connected = AI エージェント { $count } 件が接続中
+live-connected-hint = MCP で接続した AI エージェントはこのプロジェクトを変更できます。各変更は 1 つの元に戻す操作です。環境設定でオフにできます。

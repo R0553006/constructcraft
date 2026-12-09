@@ -52,6 +52,8 @@ pub struct Session {
     /// Whether the document was replaced during the top-level command
     /// running ([`Session::replace`]).
     replaced: bool,
+    /// How many times the document was replaced (see [`Session::replacements`]).
+    replacements: u64,
     /// Whether the event being handled follows an edit command that left its
     /// own undo step on top, which handlers' edits join (see
     /// [`Session::with_event_scope`]).
@@ -157,6 +159,7 @@ impl Session {
             scopes: Vec::new(),
             firing: false,
             replaced: false,
+            replacements: 0,
             fold_events: false,
             blocking: true,
             job: None,
@@ -182,8 +185,10 @@ impl Session {
         let scopes = std::mem::take(&mut self.scopes);
         let firing = self.firing;
         let blocking = self.blocking;
+        let replacements = self.replacements;
         *self = Self::new(doc);
         self.blocking = blocking;
+        self.replacements = replacements.wrapping_add(1);
         self.extension = extension;
         self.nesting = nesting;
         self.files = files;
@@ -195,6 +200,13 @@ impl Session {
 
     pub fn project(&self) -> &Project {
         &self.doc.project
+    }
+
+    /// How many times a command replaced the document (new, open, import):
+    /// a holder of the session that keeps state about the document (the app)
+    /// compares it before and after a command it did not choose.
+    pub fn replacements(&self) -> u64 {
+        self.replacements
     }
 
     /// Format quantities with the project's units (drawings, schedules).

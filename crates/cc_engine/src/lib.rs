@@ -24,6 +24,7 @@ pub mod gltf_export;
 pub mod graph;
 pub mod i18n;
 pub mod import_material;
+pub mod live;
 pub mod obj;
 pub mod osm;
 pub mod reference;

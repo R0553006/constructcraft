@@ -2432,6 +2432,12 @@ pub fn status_bar(ui: &mut Ui, state: &mut AppState) {
                 .unwrap_or_else(|| t!("status-unsaved-file"));
             let dirty = if state.session.doc.is_dirty() { " *" } else { "" };
             ui.label(RichText::new(format!("{file}{dirty}")).color(PALETTE.text_faint));
+            if state.live_clients > 0 {
+                ui.separator();
+                let text = t!("live-connected", "count" => state.live_clients);
+                ui.label(RichText::new(format!("● {text}")).color(PALETTE.accent))
+                    .on_hover_text(t!("live-connected-hint"));
+            }
         });
     });
 }

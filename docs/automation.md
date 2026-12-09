@@ -161,7 +161,8 @@ ccad plugins install <zip> <folder> install a plugin archive into a plugins fold
 ccad plugins remove <id> <folder>   remove an installed plugin
 ccad plugins new <folder> <id> [name=<name>]   a new plugin from the template
 ccad plugins test <plugin folder> [--filter <text>]   run its tests/*_test.lua
-ccad [options] mcp                  serve the commands over MCP (stdio)
+ccad [options] mcp                  serve the commands over MCP (stdio); while the
+                                    app runs, they work on the project open in it
 
 -p, --project <file>   open a project (.ccad, or .ifc to import) first
 --save                 save the project afterwards (to its file)
@@ -1194,6 +1195,14 @@ Every ribbon button's tooltip names the engine command it runs, so what you do b
 ## MCP server
 
 `ccad mcp` is a [Model Context Protocol](https://modelcontextprotocol.io/) server on standard input/output. Every command is a tool with the same name, description and input schema; queries are marked read-only. The server keeps one session, so an agent opens or creates a project, works on it over many calls and saves it.
+
+**Working in the open app.** When the ConstructCraft app is running, `ccad mcp` connects to it and the tools work on the project open in its window: the user sees each change as the agent makes it, and each change is one undo step in the app. The extra tool `app_context` tells the agent whether it is connected and what the user sees: the project's file and name, unsaved changes, the active view and level, the selected elements (ids and categories) and the last change. The link is local and private to the user: the app listens on a local port and writes the port and a random token to `live.json` in its data folder, which only the user can read; the status bar shows *AI agent connected* while one is. In the app:
+
+- Edits wait for a quiet moment: while a dialog whose *Cancel* would undo them is open, a component is being edited, a macro is being recorded or a long task runs, they are refused with the reason, and the agent can retry. Queries always answer.
+- `project_new`, `project_open` and `ifc_import` replace the project in the window, unless it has unsaved changes (they are refused then); on the home screen only queries and those commands run.
+- The link is on by default; *Preferences ▸ File locations ▸ AI agents (MCP)* turns it off.
+
+The server looks for the app before each request until it has edited a project of its own, so an agent started before the app joins it when it opens; if the app closes, the tools fail (rather than edit another project) until it is opened again. `-p`, `--plugins` and `--no-app` keep the server on a project of its own, as before; `CCAD_LIVE_DIR` names another folder to look for `live.json` in.
 
 **Claude Code:**
 

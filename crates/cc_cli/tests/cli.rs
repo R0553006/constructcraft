@@ -11,6 +11,8 @@ fn ccad(args: &[&str], stdin: &str) -> (i32, Value, String) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_ccad"))
         .args(args)
         .env("CCAD_LANG", "en")
+        // Never the link of an app running on this machine.
+        .env("CCAD_LIVE_DIR", std::env::temp_dir().join(format!("ccad-cli-nolink-{}", std::process::id())))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -145,6 +147,8 @@ fn mcp_session() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_ccad"))
         .args(["mcp"])
         .env("CCAD_LANG", "en")
+        // Never the link of an app running on this machine.
+        .env("CCAD_LIVE_DIR", std::env::temp_dir().join(format!("ccad-cli-nolink-{}", std::process::id())))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -160,7 +164,9 @@ fn mcp_session() {
     assert_eq!(by_id(1)["result"]["protocolVersion"], "2025-06-18");
     assert!(by_id(1)["result"]["capabilities"]["tools"].is_object());
     let tools = by_id(2)["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), cc_count());
+    // The engine's commands and app_context.
+    assert_eq!(tools.len(), cc_count() + 1);
+    assert!(tools.iter().any(|t| t["name"] == "app_context"));
     let list = tools.iter().find(|t| t["name"] == "elements_list").unwrap();
     assert_eq!(list["annotations"]["readOnlyHint"], true);
     assert_eq!(list["annotations"]["openWorldHint"], false);
@@ -660,4 +666,78 @@ fn revit_files_are_converted_in_a_child_process() {
     assert_eq!(code, 1);
     assert!(out["Err"]["read"].is_string(), "{out}");
     assert_eq!(ccad(&["rvt-to-ifc", rvt], "").0, 2);
+}
+
+/// `ccad mcp` with an app listening (a live link server answering from a
+/// session on a thread, as the app does): the tools run in that session.
+#[test]
+fn mcp_works_on_the_project_of_a_running_app() {
+    use cc_engine::live::Server;
+    let dir = std::env::temp_dir().join(format!("ccad-cli-{}-live", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let server = Server::start(&dir, std::sync::Arc::new(|| {})).unwrap();
+    let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+    let app = std::thread::spawn(move || {
+        let mut session = cc_engine::Session::default();
+        let mut walls = 0;
+        loop {
+            if done_rx.try_recv().is_ok() {
+                return walls;
+            }
+            let Some(request) = server.try_recv() else {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                continue;
+            };
+            let answer = match request.method.as_str() {
+                "hello" => Ok(json!({})),
+                "commands" => Ok(serde_json::to_value(session.commands()).unwrap()),
+                "context" => Ok(json!({ "file": "app.ccad" })),
+                "execute" => {
+                    let name = request.params["name"].as_str().unwrap().to_string();
+                    let out = session.execute(&name, request.params["args"].clone());
+                    if name == "wall_create" && out.is_ok() {
+                        walls += 1;
+                    }
+                    out
+                }
+                other => Err(cc_engine::EngineError::invalid(format!("no method {other}"))),
+            };
+            request.answer(answer);
+        }
+    });
+    let messages = [
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}),
+        json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+        json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "wall_create", "arguments": {"start": [0, 0], "end": [3, 0]}}}),
+        json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "app_context", "arguments": {}}}),
+        json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "nope", "arguments": {}}}),
+    ];
+    let input: String = messages.iter().map(|m| format!("{m}\n")).collect();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ccad"))
+        .args(["mcp"])
+        .env("CCAD_LANG", "en")
+        .env("CCAD_LIVE_DIR", &dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+    let out = child.wait_with_output().unwrap();
+    done_tx.send(()).unwrap();
+    let walls = app.join().unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let replies: Vec<Value> =
+        String::from_utf8_lossy(&out.stdout).lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    let by_id = |id: i64| replies.iter().find(|r| r["id"] == id).unwrap_or_else(|| panic!("{replies:?} {stderr}"));
+    assert!(stderr.contains("connected to the ConstructCraft app"), "{stderr}");
+    assert_eq!(by_id(1)["result"]["capabilities"]["tools"]["listChanged"], true);
+    assert!(by_id(2)["result"]["tools"].as_array().unwrap().iter().any(|t| t["name"] == "wall_create"));
+    assert_eq!(by_id(3)["result"]["isError"], false, "{replies:?}");
+    assert_eq!(walls, 1, "the wall was made in the app's session");
+    let context = &by_id(4)["result"]["structuredContent"];
+    assert_eq!(context["connected"], true);
+    assert_eq!(context["file"], "app.ccad");
+    assert_eq!(by_id(5)["error"]["code"], -32602);
+    let _ = std::fs::remove_dir_all(&dir);
 }
