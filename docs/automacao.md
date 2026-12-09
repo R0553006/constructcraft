@@ -1083,6 +1083,25 @@ A saída é uma linha por teste, `PASS <nome>` ou `FAIL <nome>: <mensagem>` segu
 
 **No aplicativo.** *Recarregar plugins*, na janela Plugins, carrega de novo todos os plugins a partir dos arquivos (as permissões ficam; não enquanto um comando de plugin roda). Em *Preferências → Locais de arquivos*, o **Modo de desenvolvedor de plugins** verifica a pasta de plugins e a **Pasta de desenvolvimento** a cada segundo (o tamanho e a data dos arquivos `.lua`, `.toml` e `.svg`) e recarrega os plugins quando algum mudou, com uma mensagem na barra de status; a recarga espera enquanto um comando de plugin roda. A pasta de desenvolvimento (a pasta de um plugin ou uma pasta de plugins) carrega no modo de desenvolvedor como a pasta de plugins, com as mesmas permissões por id; um plugin nas duas carrega da pasta de desenvolvimento, e o console avisa. O **Console de plugins** (*Gerenciar → Plugins*, ou *Console de plugins* na janela Plugins) lista, com o tempo desde que o aplicativo abriu e o plugin, o que os plugins imprimem, seus erros de carregamento, os erros de seus tratadores de eventos e os tratadores desligados, e cada carregamento; mostra um plugin ou todos, *Limpar* o esvazia e *Copiar* copia o que ele mostra; guarda as últimas 2000 entradas ([Plugins](interface.pt-BR.md#plugins)).
 
+## Componentes interativos
+
+Um componente pode mudar de estado quando é clicado, mostrar ou deixar de fora peças por uma condição, e dizer como as suas opções são listadas, tudo com expressões, sem script.
+
+**Condições.** As expressões comparam com `<`, `<=`, `>`, `>=`, `==` e `!=` (1 quando verdadeiro, 0 quando falso) e aceitam `if(condição, então, senão)`, `not(x)`, `and(a, b, …)` e `or(a, b, …)`. Um parâmetro de sim/não (`component_param_add` com `"kind": "boolean"`) vale 1 ou 0, então já é uma condição. O `visible` de uma peça (`component_piece_add`, `component_piece_set`) é uma condição: a peça faz parte do componente só enquanto ela não for zero.
+
+**Ações.** `component_action_add` dá ao componente uma ação sobre um dos seus parâmetros de instância: um parâmetro de sim/não inverte, uma escolha passa para a próxima, e um comprimento, ângulo ou número percorre `values` (voltando ao primeiro depois do último). `component_interact` executa uma ação num componente inserido (a primeira, por padrão), como faz um clique com a ferramenta Interagir; só aquele elemento muda. `component_action_set` e `component_action_delete` alteram e removem ações; `component_params_get` as lista.
+
+**Opções.** `component_param_set` (e `component_param_add`) aceitam um `label`, o `group` em que o parâmetro é listado, `hidden` para deixá-lo fora das opções de um componente inserido, e `min`/`max` (`clear_range` os remove); `component_params_set` recusa um valor fora da faixa.
+
+```text
+// Um armário cuja gaveta desliza com um clique, e uma prateleira que ele tem ou não.
+{"command": "component_param_add", "args": {"type": "Cabinet", "name": "Out", "instance": true, "value": 0, "label": "Gaveta", "group": "Ferragens", "min": 0, "max": 0.4}}
+{"command": "component_action_add", "args": {"type": "Cabinet", "name": "Slide", "param": "Out", "values": [0, 0.2, 0.4]}}
+{"command": "component_param_add", "args": {"type": "Cabinet", "name": "Shelf", "kind": "boolean", "instance": true}}
+{"command": "component_piece_set", "args": {"type": "Cabinet", "index": 2, "visible": "Shelf"}}
+{"command": "component_interact", "args": {"element": 120}}
+```
+
 ## Componentes com script
 
 Uma peça de componente pode ser um **script**: código Lua que declara os parâmetros e os hotspots do componente e monta as peças a partir dos valores deles. O script é puro: ele vê os valores e nada mais (nem comandos, nem arquivos, nem o modelo), então roda uma vez para cada conjunto de valores; mover ou girar um componente já colocado não o roda de novo. [`examples/components/cabinet.lua`](../examples/components/cabinet.lua) é um exemplo completo.

@@ -285,6 +285,8 @@ pub enum UiCommand {
     DesignOptions,
     ActiveOption,
     Demolish,
+    /// Click placed components to run their actions.
+    Interact,
     CurtainGrid,
     ProjectInfo,
     SiteLocation,
@@ -533,6 +535,7 @@ impl UiCommand {
             DesignOptions,
             ActiveOption,
             Demolish,
+            Interact,
             CurtainGrid,
             ProjectInfo,
             SiteLocation,
@@ -747,6 +750,7 @@ impl UiCommand {
             DesignOptions => Icon::DesignOptions,
             ActiveOption => Icon::ActiveOption,
             Demolish => Icon::Demolish,
+            Interact => Icon::Interact,
             CurtainGrid => Icon::CurtainGrid,
             ProjectInfo => Icon::ProjectInfo,
             SiteLocation => Icon::SiteLocation,
@@ -1002,6 +1006,7 @@ impl UiCommand {
             DesignOptions => t!("action-design-options"),
             ActiveOption => crate::design_options_ui::active_label(state),
             Demolish => t!("tool-demolish"),
+            Interact => t!("tool-interact"),
             CurtainGrid => t!("tool-curtain-grid"),
             ProjectInfo => t!("dlg-project-info"),
             SiteLocation => t!("dlg-site-location"),
@@ -1258,6 +1263,7 @@ impl UiCommand {
             DesignOptions => t!("cmd-desc-design-options"),
             ActiveOption => t!("hint-active-option"),
             Demolish => t!("cmd-desc-demolish"),
+            Interact => t!("cmd-desc-interact"),
             CurtainGrid => t!("cmd-desc-curtain-grid"),
             ProjectInfo => t!("cmd-desc-project-info"),
             SiteLocation => t!("cmd-desc-site-location"),
@@ -1563,6 +1569,7 @@ impl UiCommand {
             DesignOptions => "option_set",
             ActiveOption => "option_active_set",
             Demolish => "elements_demolish",
+            Interact => "component_interact",
             CurtainGrid => "curtain_grid_set",
             Units => "units_set",
             Levels => "level_set",
@@ -1911,6 +1918,7 @@ impl UiCommand {
             EditGroup => crate::group_ui::editing(state).is_some(),
             MatchType => *tool == Tool::MatchType,
             Demolish => *tool == Tool::Demolish,
+            Interact => *tool == Tool::Interact,
             CurtainGrid => *tool == Tool::CurtainGrid,
             Section => *tool == Tool::Section,
             Callout => *tool == Tool::Callout,
@@ -2569,6 +2577,7 @@ pub fn run(state: &mut AppState, ctx: &egui::Context, command: UiCommand) {
         // A menu in the ribbon; from the palette, the Design Options dialog.
         ActiveOption => crate::design_options_ui::open(state),
         Demolish => crate::phases_dialog::start_demolish(state),
+        Interact => crate::interact::start(state),
         CurtainGrid => {
             state.set_tool(Tool::CurtainGrid);
             state.message = t!("hint-curtain-grid");

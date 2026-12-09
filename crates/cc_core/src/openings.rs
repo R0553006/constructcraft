@@ -143,6 +143,7 @@ fn piece(name: &str, material: &str, [x, y, z, width, depth, height]: [String; 6
         void: false,
         plan_only: false,
         detail: Default::default(),
+        visible: String::new(),
     }
 }
 

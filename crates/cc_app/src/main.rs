@@ -39,6 +39,7 @@ mod group_ui;
 mod home;
 mod i18n;
 mod icons;
+mod interact;
 mod interior_ui;
 mod jobs;
 mod level_head_ui;

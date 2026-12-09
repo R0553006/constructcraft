@@ -1591,8 +1591,23 @@ pub fn param_editor(
         }
         ParamKind::Length | ParamKind::Angle | ParamKind::Number => {
             let mut v = number;
+            // A parameter with both ends of a range has a slider before its value.
+            let slider = match p.range() {
+                (Some(lo), Some(hi)) if hi > lo => {
+                    let label = p.display().to_string();
+                    let r = ui.add(egui::Slider::new(&mut v, lo..=hi).show_value(false));
+                    r.widget_info(|| egui::WidgetInfo::slider(true, v, label.as_str()));
+                    Some(r)
+                }
+                _ => None,
+            };
             let r = ui.add(param_value(&mut v, p.kind));
-            let changed = r.changed().then_some(ParamEdit::Number(v));
+            let r = match slider {
+                Some(s) => s.union(r),
+                None => r,
+            };
+            // The value stays in its range, typed or dragged.
+            let changed = r.changed().then_some(ParamEdit::Number(p.clamped(v)));
             (r, changed)
         }
     }
@@ -2120,7 +2135,11 @@ fn component_props(ui: &mut Ui, state: &mut AppState, el: &Element, c: &cc_core:
             }
         });
     }
-    let instance: Vec<_> = def.params.iter().filter(|p| p.instance).cloned().collect();
+    // The options of the placed component: its instance parameters, but the hidden ones
+    // (values it computes with, set in its editor or by its actions).
+    let instance: Vec<_> = def.params.iter().filter(|p| p.instance && !p.hidden).cloned().collect();
+    let actions: Vec<(String, String)> =
+        def.actions.iter().map(|a| (a.name.clone(), a.display().to_string())).collect();
     let shared: Vec<_> = def.params.iter().filter(|p| !p.instance && p.from_script).cloned().collect();
     let materials: Vec<String> = state.project().materials.iter().map(|m| m.name.clone()).collect();
     if def.has_script()
@@ -2137,8 +2156,37 @@ fn component_props(ui: &mut Ui, state: &mut AppState, el: &Element, c: &cc_core:
             });
         }
     }
-    if !instance.is_empty() {
-        section(ui, "comp-params", t!("section-instance-params"), |ui| {
+    // What a click with the Interact tool does, as buttons named after the actions.
+    if !actions.is_empty() {
+        section(ui, "comp-actions", t!("section-actions"), |ui| {
+            for (name, label) in actions {
+                let clicked =
+                    row(ui, &t!("action-run"), |ui| ui.button(label.as_str()).on_hover_text(t!("hint-action-run")))
+                        .clicked();
+                if clicked {
+                    let command =
+                        cc_engine::commands::component_script::ComponentInteract { element: id.0, action: Some(name) };
+                    crate::actions::run_command(state, command);
+                }
+            }
+        });
+    }
+    // Ungrouped options first, then one section per group, in the order the component lists them.
+    let mut groups: Vec<String> = Vec::new();
+    for p in &instance {
+        if !groups.contains(&p.group) {
+            groups.push(p.group.clone());
+        }
+    }
+    groups.sort_by_key(|g| !g.is_empty());
+    for group in groups {
+        let instance: Vec<_> = instance.iter().filter(|p| p.group == group).cloned().collect();
+        let (section_id, title) = if group.is_empty() {
+            ("comp-params".to_string(), t!("section-instance-params"))
+        } else {
+            (format!("comp-params-{group}"), group.clone())
+        };
+        section(ui, &section_id, title, |ui| {
             for p in instance {
                 let number = c.overrides.get(&p.name).copied();
                 let text = c.text_overrides.get(&p.name).filter(|t| p.accepts_text(t)).cloned();

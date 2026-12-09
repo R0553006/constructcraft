@@ -26,6 +26,22 @@ pub(crate) fn validate(def: &ComponentDef) -> Result<()> {
             return Err(EngineError::invalid(format!("parameter '{}' is repeated", p.name)));
         }
     }
+    // Actions: named, unique, each on an instance parameter it can give a next value.
+    if def.actions.len() > cc_core::component::MAX_ACTIONS {
+        return Err(EngineError::invalid("too many actions"));
+    }
+    for (i, a) in def.actions.iter().enumerate() {
+        let long = |t: &str| t.chars().count() > cc_core::component::MAX_ACTION_TEXT;
+        if a.name.trim().is_empty() || long(&a.name) || long(&a.label) {
+            return Err(EngineError::invalid("an action needs a name (64 characters at most, like its label)"));
+        }
+        if def.actions[..i].iter().any(|b| b.name == a.name) {
+            return Err(EngineError::invalid(format!("action '{}' is repeated", a.name)));
+        }
+        if let Some(problem) = a.problem(def) {
+            return Err(EngineError::invalid(problem));
+        }
+    }
     let title_block = def.kind == cc_core::ComponentKind::TitleBlock;
     let two_d = def.kind.is_2d();
     let detail = def.kind == cc_core::ComponentKind::Detail;
@@ -449,6 +465,7 @@ pub fn starter_def(kind: ComponentKind) -> Option<ComponentDef> {
         void: false,
         plan_only: false,
         detail: Default::default(),
+        visible: String::new(),
     };
     // A box standing on the origin, centered in plan.
     let boxed = |[w, d, h]: [&str; 3]| ComponentShape::Box {

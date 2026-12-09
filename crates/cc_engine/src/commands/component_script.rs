@@ -91,6 +91,7 @@ impl Command for ComponentScriptSet {
                         void: false,
                         plan_only: false,
                         detail: DetailLevels::default(),
+                        visible: String::new(),
                     });
                     def.items.len() - 1
                 }
@@ -172,6 +173,11 @@ fn param_json(p: &ComponentParam) -> serde_json::Map<String, Value> {
     m.insert("kind".into(), json!(p.kind.name()));
     m.insert("instance".into(), json!(p.instance));
     m.insert("from_script".into(), json!(p.from_script));
+    m.insert("group".into(), json!(p.group));
+    m.insert("hidden".into(), json!(p.hidden));
+    let (min, max) = p.range();
+    m.insert("min".into(), json!(min));
+    m.insert("max".into(), json!(max));
     if p.kind == ParamKind::Choice {
         let choices: Vec<Value> = p.choices.iter().map(|c| json!({ "key": c.key, "label": c.label })).collect();
         m.insert("choices".into(), json!(choices));
@@ -295,7 +301,201 @@ impl Command for ComponentParamsGet {
                 })
             })
             .collect();
-        Ok(json!({ "params": params, "hotspots": hotspots, "errors": errors }))
+        let actions: Vec<Value> = first
+            .actions
+            .iter()
+            .map(|a| json!({ "name": a.name, "label": a.display(), "param": a.param, "values": a.values }))
+            .collect();
+        Ok(json!({ "params": params, "hotspots": hotspots, "actions": actions, "errors": errors }))
+    }
+}
+
+/// Give a component an action: what a click on a placed component with the
+/// Interact tool (or `component_interact`) does. It gives the instance
+/// parameter `param` its next value: a boolean flips, a choice takes its
+/// next choice, and a length, angle or number the next of `values` (back
+/// to the first after the last), so a door swings open and shut
+/// (`"values": [0, 90]` on its angle) or a drawer slides out without the
+/// element's properties being edited. The first action is the default one.
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ComponentActionAdd {
+    /// A type of the component: id or name.
+    #[serde(rename = "type")]
+    pub type_ref: Ref,
+    /// Name, unique in the component.
+    pub name: String,
+    /// The instance parameter it changes.
+    pub param: String,
+    /// Shown instead of the name.
+    #[serde(default)]
+    pub label: Option<String>,
+    /// The values a length, angle or number steps through (two or more; meters, degrees).
+    #[serde(default)]
+    pub values: Vec<f64>,
+}
+
+impl Command for ComponentActionAdd {
+    const NAME: &'static str = "component_action_add";
+    const KIND: CommandKind = CommandKind::Edit;
+    fn run(self, s: &mut Session) -> Result<Value> {
+        let name = self.name.trim().to_string();
+        let action = cc_core::component::ComponentAction {
+            name: name.clone(),
+            label: self.label.as_deref().unwrap_or_default().trim().to_string(),
+            param: self.param.trim().to_string(),
+            values: self.values.clone(),
+        };
+        // Checked with the definition (`types::validate`): the name, the parameter, the values.
+        edit_def(s, &self.type_ref, &[], |def| {
+            def.actions.push(action);
+            Ok(())
+        })?;
+        Ok(json!({ "name": name }))
+    }
+}
+
+/// Change an action of a component: its name, label, the parameter it
+/// changes or the values it steps through (see `component_action_add`).
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ComponentActionSet {
+    /// A type of the component: id or name.
+    #[serde(rename = "type")]
+    pub type_ref: Ref,
+    /// The action's current name.
+    pub name: String,
+    /// New name.
+    #[serde(default)]
+    pub rename: Option<String>,
+    /// New label (empty: the name is shown).
+    #[serde(default)]
+    pub label: Option<String>,
+    /// The instance parameter it changes.
+    #[serde(default)]
+    pub param: Option<String>,
+    /// The values a length, angle or number steps through.
+    #[serde(default)]
+    pub values: Option<Vec<f64>>,
+}
+
+impl Command for ComponentActionSet {
+    const NAME: &'static str = "component_action_set";
+    const KIND: CommandKind = CommandKind::Edit;
+    fn run(self, s: &mut Session) -> Result<Value> {
+        let name = edit_def(s, &self.type_ref, &[], |def| {
+            let Some(action) = def.actions.iter_mut().find(|a| a.name == self.name) else {
+                return Err(EngineError::not_found(format!("no action '{}'", self.name)));
+            };
+            if let Some(n) = &self.rename {
+                action.name = n.trim().to_string();
+            }
+            if let Some(l) = &self.label {
+                action.label = l.trim().to_string();
+            }
+            if let Some(p) = &self.param {
+                action.param = p.trim().to_string();
+            }
+            if let Some(v) = &self.values {
+                action.values.clone_from(v);
+            }
+            Ok(action.name.clone())
+        })?;
+        Ok(json!({ "name": name }))
+    }
+}
+
+/// Remove an action of a component.
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ComponentActionDelete {
+    /// A type of the component: id or name.
+    #[serde(rename = "type")]
+    pub type_ref: Ref,
+    /// The action's name.
+    pub name: String,
+}
+
+impl Command for ComponentActionDelete {
+    const NAME: &'static str = "component_action_delete";
+    const KIND: CommandKind = CommandKind::Edit;
+    fn run(self, s: &mut Session) -> Result<Value> {
+        edit_def(s, &self.type_ref, &[], |def| {
+            let before = def.actions.len();
+            def.actions.retain(|a| a.name != self.name);
+            if def.actions.len() == before {
+                return Err(EngineError::not_found(format!("no action '{}'", self.name)));
+            }
+            Ok(())
+        })?;
+        Ok(json!({ "name": self.name }))
+    }
+}
+
+/// Run an action of a placed component, as a click with the Interact tool
+/// does: its parameter takes its next value on this element alone (see
+/// `component_action_add`). Without `action`, the component's first one.
+/// One undo step.
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ComponentInteract {
+    /// The placed component.
+    pub element: u64,
+    /// The action's name (default: the component's first action).
+    #[serde(default)]
+    pub action: Option<String>,
+}
+
+impl Command for ComponentInteract {
+    const NAME: &'static str = "component_interact";
+    const KIND: CommandKind = CommandKind::Edit;
+    fn run(self, s: &mut Session) -> Result<Value> {
+        use cc_core::component::ActionValue;
+        let p = s.project();
+        let id = refs::element(p, self.element)?;
+        let (Some(ElementKind::Component(c)), Some(def)) = (
+            p.element(id).map(|e| &e.kind),
+            p.element(id).and_then(|e| p.element_type(e.type_id)).and_then(|t| match &t.data {
+                TypeData::Component { def, .. } => Some(def),
+                _ => None,
+            }),
+        ) else {
+            return Err(EngineError::invalid(format!("element {} is not a component", id.0)));
+        };
+        let action = match &self.action {
+            Some(name) => def.actions.iter().find(|a| a.name == *name),
+            None => def.actions.first(),
+        };
+        let Some(action) = action else {
+            return Err(match &self.action {
+                Some(name) => EngineError::not_found(format!("no action '{name}'")),
+                None => EngineError::rejected(t!("msg-no-actions")),
+            });
+        };
+        let number = def.values(&c.overrides).get(&action.param).copied().unwrap_or(0.0);
+        let text = def.texts(&c.text_overrides).get(&action.param).cloned().unwrap_or_default();
+        let Some(next) = action.next(def, number, &text) else {
+            return Err(EngineError::rejected(action.problem(def).unwrap_or_else(|| t!("msg-no-actions"))));
+        };
+        let (name, param) = (action.name.clone(), action.param.clone());
+        edit(s, t!("tx-interact"), |e| {
+            if let Some(ElementKind::Component(c)) = e.element_mut(id).map(|e| &mut e.kind) {
+                match &next {
+                    ActionValue::Number(n) => {
+                        c.overrides.insert(param.clone(), *n);
+                    }
+                    ActionValue::Text(t) => {
+                        c.text_overrides.insert(param.clone(), t.clone());
+                    }
+                }
+            }
+            Ok(())
+        })?;
+        let value = match next {
+            ActionValue::Number(n) => json!(n),
+            ActionValue::Text(t) => json!(t),
+        };
+        Ok(json!({ "element": id.0, "action": name, "param": param, "value": value }))
     }
 }
 
@@ -318,8 +518,18 @@ fn new_value(p: &Project, param: &ComponentParam, value: &Value) -> Result<NewVa
             _ => Err(wrong("true or false")),
         },
         ParamKind::Length | ParamKind::Angle | ParamKind::Number => {
-            let v = value.as_f64().ok_or_else(|| wrong("a number"))?;
-            Ok(NewValue::Number(refs::finite(v, &param.name)?))
+            let v = refs::finite(value.as_f64().ok_or_else(|| wrong("a number"))?, &param.name)?;
+            if param.clamped(v) != v {
+                let (lo, hi) = param.range();
+                let bound = |b: Option<f64>| b.map_or("…".to_string(), |b| b.to_string());
+                return Err(EngineError::invalid(format!(
+                    "'{}' takes a value from {} to {}",
+                    param.name,
+                    bound(lo),
+                    bound(hi)
+                )));
+            }
+            Ok(NewValue::Number(v))
         }
         ParamKind::Text => {
             let t = value.as_str().ok_or_else(|| wrong("a text"))?;

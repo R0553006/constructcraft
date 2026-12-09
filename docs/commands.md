@@ -12,7 +12,7 @@ Every command runs the same way from the desktop app, `ccad run` / `ccad script`
 - **Building services**: [`pipe_create`](#pipe_create), [`conduit_create`](#conduit_create), [`cable_tray_create`](#cable_tray_create), [`cable_tray_type_create`](#cable_tray_type_create), [`valve_place`](#valve_place), [`valve_type_create`](#valve_type_create), [`device_type_create`](#device_type_create), [`lps_conductor_create`](#lps_conductor_create), [`lps_conductor_type_create`](#lps_conductor_type_create), [`earth_ring_create`](#earth_ring_create), [`air_terminal_place`](#air_terminal_place), [`earth_electrode_place`](#earth_electrode_place), [`lps_check`](#lps_check), [`rack_place`](#rack_place), [`data_outlet_place`](#data_outlet_place), [`cabling_list`](#cabling_list), [`systems_list`](#systems_list), [`system_create`](#system_create), [`system_set`](#system_set), [`system_delete`](#system_delete), [`system_assign`](#system_assign), [`circuit_loads`](#circuit_loads), [`mep_fittings`](#mep_fittings), [`mep_connect`](#mep_connect), [`mep_sizing`](#mep_sizing), [`mep_size_apply`](#mep_size_apply), [`pipe_catalog`](#pipe_catalog), [`pipe_series_list`](#pipe_series_list), [`pipe_series_get`](#pipe_series_get), [`pipe_series_import`](#pipe_series_import), [`pipe_series_export`](#pipe_series_export), [`pipe_series_delete`](#pipe_series_delete), [`pipe_type_create`](#pipe_type_create)
 - **Modifying elements**: [`elements_delete`](#elements_delete), [`elements_move`](#elements_move), [`elements_copy`](#elements_copy), [`elements_rotate`](#elements_rotate), [`elements_mirror`](#elements_mirror), [`elements_pin`](#elements_pin), [`element_flip`](#element_flip), [`wall_flip`](#wall_flip), [`elements_turn`](#elements_turn), [`elements_export`](#elements_export), [`elements_paste`](#elements_paste), [`wall_join`](#wall_join), [`wall_attach`](#wall_attach), [`wall_profile_set`](#wall_profile_set), [`wall_profile_slope`](#wall_profile_slope), [`wall_profile_remove`](#wall_profile_remove), [`geometry_join`](#geometry_join), [`geometry_unjoin`](#geometry_unjoin), [`group_create`](#group_create), [`group_ungroup`](#group_ungroup), [`group_rename`](#group_rename), [`group_add`](#group_add), [`group_remove`](#group_remove), [`group_delete`](#group_delete), [`group_place`](#group_place), [`trim_corner`](#trim_corner), [`trim_extend`](#trim_extend), [`element_split`](#element_split), [`element_offset`](#element_offset), [`element_align`](#element_align), [`element_move_end`](#element_move_end), [`grids_align_ends`](#grids_align_ends), [`element_set`](#element_set), [`elements_set`](#elements_set), [`elements_set_type`](#elements_set_type)
 - **Dimensions and text**: [`dimension_create`](#dimension_create), [`tag_move`](#tag_move), [`tag_type_create`](#tag_type_create), [`tag_set`](#tag_set), [`tag_get`](#tag_get), [`fitting_tag_set`](#fitting_tag_set), [`fitting_tags`](#fitting_tags), [`view_mark_type_create`](#view_mark_type_create), [`mark_move`](#mark_move), [`dimension_chain_create`](#dimension_chain_create), [`dimension_ordinate_create`](#dimension_ordinate_create), [`dimension_set_value`](#dimension_set_value), [`dimension_lock`](#dimension_lock), [`text_create`](#text_create), [`detail_line_create`](#detail_line_create), [`detail_line_fillet`](#detail_line_fillet), [`detail_component_create`](#detail_component_create), [`detail_component_place`](#detail_component_place), [`browser_schemes_list`](#browser_schemes_list), [`browser_scheme_create`](#browser_scheme_create), [`browser_scheme_set`](#browser_scheme_set), [`browser_scheme_delete`](#browser_scheme_delete), [`browser_scheme_use`](#browser_scheme_use), [`browser_tree`](#browser_tree), [`line_styles_list`](#line_styles_list), [`line_style_create`](#line_style_create), [`line_style_set`](#line_style_set), [`line_style_delete`](#line_style_delete), [`filled_region_create`](#filled_region_create), [`masking_region_create`](#masking_region_create), [`filled_region_type_create`](#filled_region_type_create), [`level_mark_create`](#level_mark_create), [`level_mark_type_create`](#level_mark_type_create), [`text_add_leader`](#text_add_leader), [`text_remove_leader`](#text_remove_leader)
-- **Types, components, materials**: [`type_set`](#type_set), [`type_duplicate`](#type_duplicate), [`type_delete`](#type_delete), [`component_create`](#component_create), [`component_get`](#component_get), [`component_param_add`](#component_param_add), [`component_param_set`](#component_param_set), [`component_param_delete`](#component_param_delete), [`component_ref_plane_add`](#component_ref_plane_add), [`component_ref_plane_set`](#component_ref_plane_set), [`component_ref_plane_delete`](#component_ref_plane_delete), [`component_ref_line_add`](#component_ref_line_add), [`component_ref_line_delete`](#component_ref_line_delete), [`component_dimension_add`](#component_dimension_add), [`component_dimension_set`](#component_dimension_set), [`component_dimension_delete`](#component_dimension_delete), [`component_equal_add`](#component_equal_add), [`component_equal_delete`](#component_equal_delete), [`component_piece_add`](#component_piece_add), [`component_piece_set`](#component_piece_set), [`component_piece_delete`](#component_piece_delete), [`component_connector_add`](#component_connector_add), [`component_connector_set`](#component_connector_set), [`component_connector_delete`](#component_connector_delete), [`component_script_set`](#component_script_set), [`component_params_get`](#component_params_get), [`component_params_set`](#component_params_set), [`component_hotspot_move`](#component_hotspot_move), [`material_create`](#material_create), [`material_duplicate`](#material_duplicate), [`material_rename`](#material_rename), [`material_set`](#material_set), [`material_delete`](#material_delete), [`material_texture_set`](#material_texture_set), [`material_texture_clear`](#material_texture_clear), [`material_catalog`](#material_catalog), [`material_library_import`](#material_library_import), [`material_library_export`](#material_library_export), [`fill_patterns_list`](#fill_patterns_list), [`fill_pattern_get`](#fill_pattern_get), [`fill_pattern_create`](#fill_pattern_create), [`fill_pattern_set`](#fill_pattern_set), [`fill_pattern_duplicate`](#fill_pattern_duplicate), [`fill_pattern_delete`](#fill_pattern_delete), [`fill_pattern_import`](#fill_pattern_import), [`fill_pattern_export`](#fill_pattern_export), [`profiles_list`](#profiles_list), [`profile_get`](#profile_get), [`profile_create`](#profile_create), [`profile_set`](#profile_set), [`profile_duplicate`](#profile_duplicate), [`profile_delete`](#profile_delete), [`profile_catalog`](#profile_catalog), [`profile_import`](#profile_import), [`profile_type_create`](#profile_type_create), [`structural_type_for`](#structural_type_for), [`steel_building_create`](#steel_building_create), [`wall_framing_create`](#wall_framing_create), [`paint`](#paint), [`paint_remove`](#paint_remove), [`paints_list`](#paints_list)
+- **Types, components, materials**: [`type_set`](#type_set), [`type_duplicate`](#type_duplicate), [`type_delete`](#type_delete), [`component_create`](#component_create), [`component_get`](#component_get), [`component_param_add`](#component_param_add), [`component_param_set`](#component_param_set), [`component_param_delete`](#component_param_delete), [`component_ref_plane_add`](#component_ref_plane_add), [`component_ref_plane_set`](#component_ref_plane_set), [`component_ref_plane_delete`](#component_ref_plane_delete), [`component_ref_line_add`](#component_ref_line_add), [`component_ref_line_delete`](#component_ref_line_delete), [`component_dimension_add`](#component_dimension_add), [`component_dimension_set`](#component_dimension_set), [`component_dimension_delete`](#component_dimension_delete), [`component_equal_add`](#component_equal_add), [`component_equal_delete`](#component_equal_delete), [`component_piece_add`](#component_piece_add), [`component_piece_set`](#component_piece_set), [`component_piece_delete`](#component_piece_delete), [`component_connector_add`](#component_connector_add), [`component_connector_set`](#component_connector_set), [`component_connector_delete`](#component_connector_delete), [`component_script_set`](#component_script_set), [`component_params_get`](#component_params_get), [`component_params_set`](#component_params_set), [`component_hotspot_move`](#component_hotspot_move), [`component_action_add`](#component_action_add), [`component_action_set`](#component_action_set), [`component_action_delete`](#component_action_delete), [`component_interact`](#component_interact), [`material_create`](#material_create), [`material_duplicate`](#material_duplicate), [`material_rename`](#material_rename), [`material_set`](#material_set), [`material_delete`](#material_delete), [`material_texture_set`](#material_texture_set), [`material_texture_clear`](#material_texture_clear), [`material_catalog`](#material_catalog), [`material_library_import`](#material_library_import), [`material_library_export`](#material_library_export), [`fill_patterns_list`](#fill_patterns_list), [`fill_pattern_get`](#fill_pattern_get), [`fill_pattern_create`](#fill_pattern_create), [`fill_pattern_set`](#fill_pattern_set), [`fill_pattern_duplicate`](#fill_pattern_duplicate), [`fill_pattern_delete`](#fill_pattern_delete), [`fill_pattern_import`](#fill_pattern_import), [`fill_pattern_export`](#fill_pattern_export), [`profiles_list`](#profiles_list), [`profile_get`](#profile_get), [`profile_create`](#profile_create), [`profile_set`](#profile_set), [`profile_duplicate`](#profile_duplicate), [`profile_delete`](#profile_delete), [`profile_catalog`](#profile_catalog), [`profile_import`](#profile_import), [`profile_type_create`](#profile_type_create), [`structural_type_for`](#structural_type_for), [`steel_building_create`](#steel_building_create), [`wall_framing_create`](#wall_framing_create), [`paint`](#paint), [`paint_remove`](#paint_remove), [`paints_list`](#paints_list)
 - **Levels and views**: [`level_create`](#level_create), [`level_set`](#level_set), [`level_delete`](#level_delete), [`level_head_set`](#level_head_set), [`view_create`](#view_create), [`view_set`](#view_set), [`schedule_get`](#schedule_get), [`schedule_set`](#schedule_set), [`view_duplicate`](#view_duplicate), [`view_delete`](#view_delete), [`callout_create`](#callout_create), [`callout_remove`](#callout_remove), [`callouts_list`](#callouts_list), [`sun_position`](#sun_position), [`sun_frames`](#sun_frames), [`sun_presets_list`](#sun_presets_list), [`sun_preset_save`](#sun_preset_save), [`sun_preset_rename`](#sun_preset_rename), [`sun_preset_delete`](#sun_preset_delete), [`sheet_place_view`](#sheet_place_view), [`sheet_remove_viewport`](#sheet_remove_viewport), [`sheet_set`](#sheet_set), [`sheet_fields`](#sheet_fields), [`title_block_create`](#title_block_create), [`component_sheet_piece_add`](#component_sheet_piece_add), [`component_sheet_piece_set`](#component_sheet_piece_set), [`component_sheet_piece_delete`](#component_sheet_piece_delete)
 - **View graphics**: [`view_graphics_get`](#view_graphics_get), [`view_graphics_set`](#view_graphics_set), [`element_override_set`](#element_override_set), [`element_hide_in_view`](#element_hide_in_view), [`filters_list`](#filters_list), [`filter_create`](#filter_create), [`filter_set`](#filter_set), [`filter_delete`](#filter_delete), [`filter_elements`](#filter_elements), [`view_filter_add`](#view_filter_add), [`view_filter_set`](#view_filter_set), [`view_filter_remove`](#view_filter_remove), [`view_filter_move`](#view_filter_move), [`templates_list`](#templates_list), [`template_create`](#template_create), [`template_set`](#template_set), [`template_delete`](#template_delete), [`view_template_apply`](#view_template_apply), [`view_template_assign`](#view_template_assign), [`view_temporary`](#view_temporary), [`view_temporary_apply`](#view_temporary_apply)
 - **Phases**: [`phases_list`](#phases_list), [`phase_create`](#phase_create), [`phase_set`](#phase_set), [`phase_delete`](#phase_delete), [`elements_phase_set`](#elements_phase_set), [`elements_demolish`](#elements_demolish), [`phase_creation_set`](#phase_creation_set), [`phase_filters_list`](#phase_filters_list), [`phase_filter_create`](#phase_filter_create), [`phase_filter_set`](#phase_filter_set), [`phase_filter_delete`](#phase_filter_delete), [`phase_graphics_get`](#phase_graphics_get), [`phase_graphics_set`](#phase_graphics_set)
@@ -2890,21 +2890,32 @@ No parameters.
 |---|---|---|---|
 | `name` | string | required | Name used in expressions (letters, digits and `_`, not starting with a digit). |
 | `type` | id or name | required | A type of the component: id or name. |
+| `group` | string | optional | The heading it is listed under among a placed component's options. |
+| `hidden` | boolean | optional | Left out of a placed component's options (a value the component computes with). |
 | `instance` | boolean | optional | Elements may override the value (sheets, for a title block's text parameter). |
-| `kind` | string | optional | `length` (default), `angle`, `number` or `text` (a title block's per-sheet field, with `instance`). |
+| `kind` | string | optional | `length` (default), `angle`, `number`, `boolean` (yes or no: value 1 or 0, which expressions and piece conditions read) or `text` (a title block's per-sheet field, with `instance`). |
+| `label` | string | optional | Shown instead of the name among a placed component's options. |
+| `max` | number | optional | The most a numeric value may be (with `min`, the options show a slider). |
+| `min` | number | optional | The least a numeric value may be. |
 | `text` | string | optional | Value of a `text` parameter (default empty). |
 | `value` | number | optional | Value (meters for lengths, degrees for angles; default 0). |
 
 ### `component_param_set`
 
-*edit* — Change a component parameter: its value (for the type named only), kind, whether elements may override it, or its name (every expression, dimension and type follows a rename).
+*edit* — Change a component parameter: its value (for the type named only), kind, whether elements may override it, its name (every expression, dimension, action and type follows a rename), or how a placed component's options show it: its `label`, the `group` it is listed under, whether it is `hidden` there, and the range (`min`, `max`) its value stays in.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
 | `name` | string | required | The parameter's current name. |
 | `type` | id or name | required | A type of the component: id or name (the value changes for this type). |
+| `clear_range` | boolean | optional | Remove the range (`min` and `max`). |
+| `group` | string | optional | The heading it is listed under among a placed component's options (empty: none). |
+| `hidden` | boolean | optional | Left out of a placed component's options. |
 | `instance` | boolean | optional | Elements may override the value. |
-| `kind` | string | optional | `length`, `angle` or `number`. |
+| `kind` | string | optional | `length`, `angle`, `number` or `boolean`. |
+| `label` | string | optional | Shown instead of the name among a placed component's options (empty: the name). |
+| `max` | number | optional | The most a numeric value may be. |
+| `min` | number | optional | The least a numeric value may be. |
 | `rename` | string | optional | New name. |
 | `value` | number | optional | New value for the type named. |
 
@@ -3030,7 +3041,7 @@ No parameters.
 
 ### `component_piece_add`
 
-*edit* — Add a piece drawn as a sketch on the `plan`, `front` or `side` plane: an `extrusion` of the closed outline from `start` to `end` along the plane's normal (Z for the plan, Y for the front, X for the side); a `revolution` about the line u = `axis` of the plane, `angle` degrees (default 360); a `sweep` of the closed outline (`points`: u to the left of the path, v along the normal) along the open `path` drawn on the plane at `start`, mitered at its corners; or a `blend` from the outline at `start` to the `top` outline at `end`. Coordinates are numbers or expressions; a reference plane's name locks a coordinate (or `start`, `end`, `axis`) to that plane, so the piece follows it. With `void`, the piece is cut out of the solid pieces it overlaps.
+*edit* — Add a piece drawn as a sketch on the `plan`, `front` or `side` plane: an `extrusion` of the closed outline from `start` to `end` along the plane's normal (Z for the plan, Y for the front, X for the side); a `revolution` about the line u = `axis` of the plane, `angle` degrees (default 360); a `sweep` of the closed outline (`points`: u to the left of the path, v along the normal) along the open `path` drawn on the plane at `start`, mitered at its corners; or a `blend` from the outline at `start` to the `top` outline at `end`. Coordinates are numbers or expressions; a reference plane's name locks a coordinate (or `start`, `end`, `axis`) to that plane, so the piece follows it. With `void`, the piece is cut out of the solid pieces it overlaps. With `visible`, the piece is part of the component only while that condition is not zero.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
@@ -3046,6 +3057,7 @@ No parameters.
 | `path` | [object, …] | optional | Sweeps: the open path the section follows. |
 | `start` | number or string | optional | Where the sketch plane stands along its normal (default 0). |
 | `top` | [object, …] | optional | Blends: the closed outline at `end`. |
+| `visible` | string | optional | A condition over the parameters (an expression, such as `Open` or `Width > 1.2`): the piece is part of the component only while it is not zero (default: always). |
 | `void` | boolean | optional | Cut out of the solid pieces it overlaps. |
 
 ### `component_piece_set`
@@ -3067,6 +3079,7 @@ No parameters.
 | `points` | [object, …] | optional | New outline (a sweep's section, a blend's bottom). |
 | `start` | number or string | optional | Where the sketch plane stands along its normal. |
 | `top` | [object, …] | optional | Blends: new top outline. |
+| `visible` | string | optional | A condition over the parameters (an expression): the piece is part of the component only while it is not zero; empty for always. |
 | `void` | boolean | optional | Cut out of the solid pieces it overlaps. |
 
 ### `component_piece_delete`
@@ -3160,6 +3173,49 @@ No parameters.
 | `name` | string | required | The hotspot's name. |
 | `point` | [number, …] | required | The new position `[x, y, z]`. |
 | `world` | boolean | optional | The point is in project coordinates (z absolute) instead of the component's frame. |
+
+### `component_action_add`
+
+*edit* — Give a component an action: what a click on a placed component with the Interact tool (or `component_interact`) does. It gives the instance parameter `param` its next value: a boolean flips, a choice takes its next choice, and a length, angle or number the next of `values` (back to the first after the last), so a door swings open and shut (`"values": [0, 90]` on its angle) or a drawer slides out without the element's properties being edited. The first action is the default one.
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `name` | string | required | Name, unique in the component. |
+| `param` | string | required | The instance parameter it changes. |
+| `type` | id or name | required | A type of the component: id or name. |
+| `label` | string | optional | Shown instead of the name. |
+| `values` | [number, …] | optional | The values a length, angle or number steps through (two or more; meters, degrees). |
+
+### `component_action_set`
+
+*edit* — Change an action of a component: its name, label, the parameter it changes or the values it steps through (see `component_action_add`).
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `name` | string | required | The action's current name. |
+| `type` | id or name | required | A type of the component: id or name. |
+| `label` | string | optional | New label (empty: the name is shown). |
+| `param` | string | optional | The instance parameter it changes. |
+| `rename` | string | optional | New name. |
+| `values` | [number, …] | optional | The values a length, angle or number steps through. |
+
+### `component_action_delete`
+
+*edit* — Remove an action of a component.
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `name` | string | required | The action's name. |
+| `type` | id or name | required | A type of the component: id or name. |
+
+### `component_interact`
+
+*edit* — Run an action of a placed component, as a click with the Interact tool does: its parameter takes its next value on this element alone (see `component_action_add`). Without `action`, the component's first one. One undo step.
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `element` | integer | required | The placed component. |
+| `action` | string | optional | The action's name (default: the component's first action). |
 
 ### `material_create`
 

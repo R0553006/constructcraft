@@ -557,6 +557,7 @@ fn piece(m: &Map<String, Value>, index: usize, points: &mut usize) -> Result<Com
         void: flag("void", false),
         plan_only: flag("plan_only", false),
         detail,
+        visible: String::new(),
     })
 }
 

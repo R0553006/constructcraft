@@ -101,6 +101,7 @@ fn tool_icon(tool: &Tool) -> Icon {
         Tool::Dimension { mode, .. } => dimension_icon(*mode),
         Tool::MatchType => Icon::MatchType,
         Tool::Demolish => Icon::Demolish,
+        Tool::Interact => Icon::Interact,
         Tool::CurtainGrid => Icon::CurtainGrid,
         Tool::Paint { .. } => Icon::Paint,
         Tool::AddLeader { .. } => Icon::Leader,
@@ -1477,7 +1478,7 @@ fn modify_tab(ui: &mut Ui, state: &mut AppState) {
         crate::sketch_mode::groups(ui, state, true);
         return;
     }
-    group(ui, t!("group-selection"), |ui| command_buttons(ui, state, &[Select, SelectInstances]));
+    group(ui, t!("group-selection"), |ui| command_buttons(ui, state, &[Select, SelectInstances, Interact]));
     group(ui, t!("group-clipboard"), |ui| clipboard_group(ui, state));
     group(ui, t!("group-modify"), |ui| {
         let transforms: &[UiCommand] = &[Move, CopyElements, Rotate, MirrorPick, MirrorDraw, Array];
@@ -2272,6 +2273,9 @@ pub fn options_bar(ui: &mut Ui, state: &mut AppState) {
             }
             Tool::Demolish => {
                 ui.label(theme::muted(t!("hint-demolish")));
+            }
+            Tool::Interact => {
+                ui.label(theme::muted(t!("hint-interact")));
             }
             Tool::CurtainGrid => crate::curtain_ui::options_bar(ui, state),
             Tool::Paint { remove } => crate::paint_ui::options_bar(ui, state, remove),

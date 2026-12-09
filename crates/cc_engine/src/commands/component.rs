@@ -136,7 +136,10 @@ fn param_kind(name: &str) -> Result<ParamKind> {
         "length" => Ok(ParamKind::Length),
         "angle" => Ok(ParamKind::Angle),
         "number" => Ok(ParamKind::Number),
-        other => Err(EngineError::invalid(format!("unknown parameter kind '{other}' (length, angle or number)"))),
+        "boolean" => Ok(ParamKind::Boolean),
+        other => {
+            Err(EngineError::invalid(format!("unknown parameter kind '{other}' (length, angle, number or boolean)")))
+        }
     }
 }
 
@@ -224,8 +227,9 @@ pub struct ComponentParamAdd {
     /// Value (meters for lengths, degrees for angles; default 0).
     #[serde(default)]
     pub value: Option<f64>,
-    /// `length` (default), `angle`, `number` or `text` (a title block's
-    /// per-sheet field, with `instance`).
+    /// `length` (default), `angle`, `number`, `boolean` (yes or no: value 1
+    /// or 0, which expressions and piece conditions read) or `text` (a
+    /// title block's per-sheet field, with `instance`).
     #[serde(default)]
     pub kind: Option<String>,
     /// Elements may override the value (sheets, for a title block's text parameter).
@@ -234,6 +238,45 @@ pub struct ComponentParamAdd {
     /// Value of a `text` parameter (default empty).
     #[serde(default)]
     pub text: Option<String>,
+    /// Shown instead of the name among a placed component's options.
+    #[serde(default)]
+    pub label: Option<String>,
+    /// The heading it is listed under among a placed component's options.
+    #[serde(default)]
+    pub group: Option<String>,
+    /// Left out of a placed component's options (a value the component computes with).
+    #[serde(default)]
+    pub hidden: Option<bool>,
+    /// The least a numeric value may be.
+    #[serde(default)]
+    pub min: Option<f64>,
+    /// The most a numeric value may be (with `min`, the options show a slider).
+    #[serde(default)]
+    pub max: Option<f64>,
+}
+
+/// The label or group of a parameter, trimmed and within its length.
+fn option_text(text: &str, what: &str) -> Result<String> {
+    let text = text.trim();
+    if text.chars().count() > cc_core::component::MAX_ACTION_TEXT {
+        return Err(EngineError::invalid(format!("the {what} is too long")));
+    }
+    Ok(text.to_string())
+}
+
+/// `min` and `max` of a parameter of `kind`, checked: numbers, in order, on a numeric parameter.
+fn option_range(kind: ParamKind, min: Option<f64>, max: Option<f64>) -> Result<()> {
+    if min.is_none() && max.is_none() {
+        return Ok(());
+    }
+    if !matches!(kind, ParamKind::Length | ParamKind::Angle | ParamKind::Number) {
+        return Err(EngineError::invalid("only a length, angle or number parameter takes a range"));
+    }
+    let (lo, hi) = (min.map(|v| refs::finite(v, "min")).transpose()?, max.map(|v| refs::finite(v, "max")).transpose()?);
+    match (lo, hi) {
+        (Some(lo), Some(hi)) if lo > hi => Err(EngineError::invalid("min is greater than max")),
+        _ => Ok(()),
+    }
 }
 
 impl Command for ComponentParamAdd {
@@ -253,10 +296,29 @@ impl Command for ComponentParamAdd {
         if text.chars().count() > cc_core::title_block::MAX_SHEET_TEXT {
             return Err(EngineError::invalid("the text is too long"));
         }
+        if kind == ParamKind::Boolean && value != 0.0 && value != 1.0 {
+            return Err(EngineError::invalid("a boolean parameter's value is 0 or 1"));
+        }
+        option_range(kind, self.min, self.max)?;
+        let label = option_text(self.label.as_deref().unwrap_or_default(), "label")?;
+        let group = option_text(self.group.as_deref().unwrap_or_default(), "group")?;
         let name = edit_def(s, &self.type_ref, &[], |def| {
             let name = check_name(def, &self.name)?;
             let instance = self.instance.unwrap_or(false);
-            def.params.push(ComponentParam { name: name.clone(), value, kind, instance, text, ..Default::default() });
+            let mut param = ComponentParam {
+                name: name.clone(),
+                kind,
+                instance,
+                text,
+                label,
+                group,
+                hidden: self.hidden.unwrap_or(false),
+                min: self.min,
+                max: self.max,
+                ..Default::default()
+            };
+            param.value = param.clamped(value);
+            def.params.push(param);
             Ok(name)
         })?;
         Ok(json!({ "name": name }))
@@ -264,8 +326,10 @@ impl Command for ComponentParamAdd {
 }
 
 /// Change a component parameter: its value (for the type named only), kind,
-/// whether elements may override it, or its name (every expression,
-/// dimension and type follows a rename).
+/// whether elements may override it, its name (every expression, dimension,
+/// action and type follows a rename), or how a placed component's options
+/// show it: its `label`, the `group` it is listed under, whether it is
+/// `hidden` there, and the range (`min`, `max`) its value stays in.
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ComponentParamSet {
@@ -277,7 +341,7 @@ pub struct ComponentParamSet {
     /// New value for the type named.
     #[serde(default)]
     pub value: Option<f64>,
-    /// `length`, `angle` or `number`.
+    /// `length`, `angle`, `number` or `boolean`.
     #[serde(default)]
     pub kind: Option<String>,
     /// Elements may override the value.
@@ -286,6 +350,24 @@ pub struct ComponentParamSet {
     /// New name.
     #[serde(default)]
     pub rename: Option<String>,
+    /// Shown instead of the name among a placed component's options (empty: the name).
+    #[serde(default)]
+    pub label: Option<String>,
+    /// The heading it is listed under among a placed component's options (empty: none).
+    #[serde(default)]
+    pub group: Option<String>,
+    /// Left out of a placed component's options.
+    #[serde(default)]
+    pub hidden: Option<bool>,
+    /// The least a numeric value may be.
+    #[serde(default)]
+    pub min: Option<f64>,
+    /// The most a numeric value may be.
+    #[serde(default)]
+    pub max: Option<f64>,
+    /// Remove the range (`min` and `max`).
+    #[serde(default)]
+    pub clear_range: bool,
 }
 
 impl Command for ComponentParamSet {
@@ -298,6 +380,13 @@ impl Command for ComponentParamSet {
         let Some(param) = def.param(&self.name) else {
             return Err(EngineError::not_found(format!("no parameter '{}'", self.name)));
         };
+        let label = self.label.as_deref().map(|t| option_text(t, "label")).transpose()?;
+        let group = self.group.as_deref().map(|t| option_text(t, "group")).transpose()?;
+        if self.clear_range && (self.min.is_some() || self.max.is_some()) {
+            return Err(EngineError::invalid("give `min`/`max` or `clear_range`, not both"));
+        }
+        let (min, max) = if self.clear_range { (None, None) } else { (self.min.or(param.min), self.max.or(param.max)) };
+        option_range(kind.unwrap_or(param.kind), min, max)?;
         if param.from_script && (self.kind.is_some() || self.instance.is_some() || self.rename.is_some()) {
             return Err(EngineError::rejected(format!(
                 "'{}' is declared by the component's script: change it there",
@@ -321,6 +410,19 @@ impl Command for ComponentParamSet {
             }
             if let Some(i) = self.instance {
                 p.instance = i;
+            }
+            if let Some(l) = &label {
+                p.label.clone_from(l);
+            }
+            if let Some(g) = &group {
+                p.group.clone_from(g);
+            }
+            if let Some(h) = self.hidden {
+                p.hidden = h;
+            }
+            (p.min, p.max) = (min, max);
+            if matches!(p.kind, ParamKind::Length | ParamKind::Angle | ParamKind::Number) {
+                p.value = p.clamped(p.value);
             }
             if let Some(new) = &rename {
                 def.rename(&self.name, new);

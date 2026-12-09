@@ -581,6 +581,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId, render_state: Op
 
     // Picking (the Demolish tool takes the clicked element instead, once the view state is released).
     let mut demolish_pick = None;
+    let mut interact_pick = None;
     let mut attach_pick = None;
     let mut paint_pick = None;
     let mut form_pick = None;
@@ -613,6 +614,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId, render_state: Op
             (cc_geom::pad::pad_at(project, id, hit.truncate()).unwrap_or(id), t)
         });
         let demolishing = state.tool == crate::tools::Tool::Demolish;
+        let interacting = state.tool == crate::tools::Tool::Interact;
         let attaching = state.tool == crate::tools::Tool::AttachTop;
         let form_picking = matches!(state.tool, crate::tools::Tool::Pick { .. });
         let painting = match state.tool {
@@ -623,6 +625,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId, render_state: Op
             _ if menu_click => menu_pick = Some(picked.map(|(id, _)| id)),
             _ if painting.is_some() => paint_pick = painting.map(|remove| (remove, picked.map(|(id, _)| id), ray)),
             _ if demolishing => demolish_pick = Some(picked.map(|(id, _)| id)),
+            _ if interacting => interact_pick = Some(picked.map(|(id, _)| id)),
             _ if attaching => attach_pick = Some(picked.map(|(id, _)| id)),
             _ if form_picking => form_pick = Some(picked.map(|(id, _)| id)),
             Some((id, _)) if ctrl => {
@@ -773,6 +776,10 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId, render_state: Op
     if let Some(picked) = demolish_pick {
         let ids = crate::phases_dialog::demolishable(state, view_id, picked);
         crate::phases_dialog::demolish(state, view_id, &ids);
+    }
+    // The Interact tool runs the clicked component's action.
+    if let Some(picked) = interact_pick {
+        crate::interact::click(state, picked);
     }
     if let Some(projection) = cube.projection {
         set_projection(state, view_id, projection);

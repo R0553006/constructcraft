@@ -406,6 +406,7 @@ mod tests {
                 void: false,
                 plan_only: false,
                 detail: Default::default(),
+                visible: String::new(),
             }],
             ..Default::default()
         }

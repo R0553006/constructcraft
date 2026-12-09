@@ -170,6 +170,8 @@ pub enum Tool {
     },
     /// Click elements to demolish them in the view's phase.
     Demolish,
+    /// Click placed components to run their actions (see [`crate::interact`]).
+    Interact,
     /// Click curtain walls to edit their grids and panels (options in `AppState::curtain`).
     CurtainGrid,
     /// Click faces in a 3D view to paint them with `AppState::paint_material`
@@ -262,6 +264,7 @@ impl Tool {
             Tool::PlaceGroup { .. } => "action-place-group",
             Tool::MatchType => "tool-match-type",
             Tool::Demolish => "tool-demolish",
+            Tool::Interact => "tool-interact",
             Tool::CurtainGrid => "tool-curtain-grid",
             Tool::Paint { remove: false } => "tool-paint",
             Tool::Paint { remove: true } => "tool-remove-paint",
@@ -1768,6 +1771,8 @@ pub fn handle(
         (Tool::MatchType, _) => crate::clipboard::match_type_tool(resp, painter, state, xf, drawing),
         // Demolishing works in plans, elevations and sections.
         (Tool::Demolish, _) => crate::phases_dialog::demolish_tool(resp, painter, state, view, xf, drawing),
+        // Components are clicked wherever they are drawn.
+        (Tool::Interact, _) => crate::interact::tool(ui, resp, painter, state, xf, drawing),
         // Curtain grids are edited in plans, elevations and sections.
         (Tool::CurtainGrid, _) => crate::curtain_ui::grid_tool(resp, painter, state, view, xf),
         // Dimensions work in any 2D view.

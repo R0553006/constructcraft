@@ -446,6 +446,7 @@ fn create(
                 axis: None,
                 angle: None,
                 detail: None,
+                visible: None,
             };
             crate::actions::run_command(state, command).map(|_| index)
         }
@@ -470,6 +471,7 @@ fn create(
                 void: piece.void,
                 name: None,
                 material: None,
+                visible: None,
             };
             crate::actions::run_command(state, command).and_then(|o| o["index"].as_u64()).map(|i| i as usize)
         }
