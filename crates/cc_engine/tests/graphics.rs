@@ -532,6 +532,53 @@ fn a_3d_camera_redraws_only_what_shows_it() {
     assert!(!s.doc.is_dirty());
 }
 
+/// A camera moved in the app keeps the view's drawing, and its sheet's, until
+/// it has rested: then it is redrawn on another thread and swapped in, as
+/// drawn at once; moving it again or exporting starts over.
+#[test]
+fn a_3d_camera_moved_later_is_redrawn_in_the_background() {
+    use std::rc::Rc;
+    use std::time::{Duration, Instant};
+    let (mut s, _, _, _, _) = house();
+    let view = ViewId(id(&run(&mut s, "view_create", json!({"kind": "three_d"}))));
+    let sheet = id(&run(&mut s, "view_create", json!({"kind": "sheet"})));
+    run(&mut s, "sheet_place_view", json!({"sheet": sheet, "view": view.0}));
+    let sheet = ViewId(sheet);
+    let (drawing, composed) = (s.drawing(view).unwrap(), s.sheet(sheet).unwrap());
+    let camera = cc_core::CameraState { yaw_deg: 70.0, pitch_deg: 20.0, ..Default::default() };
+    s.set_view_camera_later(view, camera);
+    // Kept as drawn, while the camera rests.
+    assert!(s.redrawing(view));
+    assert!(Rc::ptr_eq(&drawing, &s.drawing(view).unwrap()));
+    assert!(Rc::ptr_eq(&composed, &s.sheet(sheet).unwrap()));
+    let wait = s.poll_redraws().unwrap();
+    assert!(wait > Duration::ZERO && wait <= cc_engine::REDRAW_DELAY);
+    s.hold_redraw(view);
+    assert!(Rc::ptr_eq(&drawing, &s.drawing(view).unwrap()));
+    // Rested: drawn on another thread, then swapped in.
+    let start = Instant::now();
+    while s.redrawing(view) {
+        assert!(start.elapsed() < Duration::from_secs(30), "the redraw never came in");
+        let wait = s.poll_redraws().unwrap_or_default();
+        std::thread::sleep(wait.max(Duration::from_millis(10)));
+    }
+    assert!(start.elapsed() >= cc_engine::REDRAW_DELAY);
+    let redrawn = s.drawing(view).unwrap();
+    assert!(!Rc::ptr_eq(&drawing, &redrawn));
+    assert!(!Rc::ptr_eq(&composed, &s.sheet(sheet).unwrap()));
+    s.invalidate_drawings();
+    let at_once = s.drawing(view).unwrap();
+    assert_eq!(format!("{:?}", redrawn.prims), format!("{:?}", at_once.prims));
+    // Moved again, then exported before it rested: drawn at once for the export.
+    let turned = cc_core::CameraState { yaw_deg: 160.0, ..camera };
+    s.set_view_camera_later(view, turned);
+    let path = std::env::temp_dir().join(format!("cc-redraw-{}.svg", std::process::id()));
+    run(&mut s, "view_export", json!({"view": view.0, "path": path.to_string_lossy()}));
+    let _ = std::fs::remove_file(&path);
+    assert!(!s.redrawing(view));
+    assert!(!Rc::ptr_eq(&at_once, &s.drawing(view).unwrap()));
+}
+
 /// Issue #332: an elevation draws the grids square to it, a dimension
 /// between two of them follows them, and the view hides them by category.
 #[test]

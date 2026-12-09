@@ -67,6 +67,38 @@ pub struct Session {
     /// Set by another thread to ask the running command to stop (see
     /// [`Session::set_stop_flag`]).
     stop: Option<Arc<AtomicBool>>,
+    /// 3D views whose camera moved, redrawn on another thread once it rests
+    /// (see [`Session::set_view_camera_later`]).
+    redraws: HashMap<ViewId, Redraw>,
+}
+
+/// How long a 3D view's camera rests before its drawing is redrawn (see
+/// [`Session::set_view_camera_later`]).
+pub const REDRAW_DELAY: Duration = Duration::from_secs(1);
+
+/// A 3D view's drawing to redraw on another thread.
+struct Redraw {
+    /// When to start: [`REDRAW_DELAY`] after the camera last moved.
+    due: Instant,
+    /// The redraw running: the revision it draws and its drawing (`None`
+    /// when it failed or was stopped).
+    running: Option<(u64, std::sync::mpsc::Receiver<Option<Drawing2D>>)>,
+    /// Stops it (see [`cc_views::with_stop`]).
+    stop: Arc<AtomicBool>,
+}
+
+impl Redraw {
+    fn waiting() -> Self {
+        Self { due: Instant::now() + REDRAW_DELAY, running: None, stop: Arc::new(AtomicBool::new(false)) }
+    }
+}
+
+impl Drop for Redraw {
+    /// A redraw dropped (the camera moved again, the view was drawn at once,
+    /// the document replaced) stops at once: its drawing would be thrown away.
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
 }
 
 /// What [`Session::execute`] noted before a command ran, to finish it when
@@ -164,6 +196,7 @@ impl Session {
             blocking: true,
             job: None,
             stop: None,
+            redraws: HashMap::new(),
         }
     }
 
@@ -337,6 +370,8 @@ impl Session {
         {
             return Some(d.clone());
         }
+        // Drawn now: a redraw waiting or running is no longer needed.
+        self.redraws.remove(&view);
         self.sync_units();
         let key = self.sync_view(view);
         let v = self.doc.project.view(view)?;
@@ -386,7 +421,139 @@ impl Session {
                 *c = camera;
             }
         });
+        self.redraws.remove(&view);
         self.drawings.remove(&view);
+        self.drop_sheets_showing(view);
+    }
+
+    /// Keep the camera of 3D view `view` (not undoable), like
+    /// [`Session::set_view_camera`], but leave its drawing, and the sheets
+    /// showing it, as they are until the camera has rested for
+    /// [`REDRAW_DELAY`]: then [`Session::poll_redraws`] redraws it on
+    /// another thread, and swaps it in when done. Moving the camera again
+    /// (or [`Session::hold_redraw`]) stops that and waits again. A view not
+    /// drawn yet is drawn when asked for, as usual.
+    pub fn set_view_camera_later(&mut self, view: ViewId, camera: cc_core::CameraState) {
+        if !self.drawings.contains_key(&view) {
+            self.set_view_camera(view, camera);
+            return;
+        }
+        self.doc.set_view_state(|p| {
+            if let Some(ViewKind::ThreeD { camera: c, .. }) = p.views.get_mut(&view).map(|v| &mut v.kind) {
+                *c = camera;
+            }
+        });
+        self.redraws.insert(view, Redraw::waiting());
+    }
+
+    /// The camera of 3D view `view` is moving: a redraw waiting for it waits
+    /// [`REDRAW_DELAY`] again, and one running stops, to start over then.
+    pub fn hold_redraw(&mut self, view: ViewId) {
+        if let Some(redraw) = self.redraws.get_mut(&view) {
+            if redraw.running.is_some() {
+                *redraw = Redraw::waiting();
+            } else {
+                redraw.due = Instant::now() + REDRAW_DELAY;
+            }
+        }
+    }
+
+    /// Whether 3D view `view`'s drawing waits to be, or is being, redrawn.
+    pub fn redrawing(&self, view: ViewId) -> bool {
+        self.redraws.contains_key(&view)
+    }
+
+    /// Start the redraws whose camera has rested, and take in those done
+    /// (the sheets showing them are composed again). Returns how soon to
+    /// call again and paint (at once when a redraw came in), or `None` when
+    /// no redraw is left.
+    pub fn poll_redraws(&mut self) -> Option<Duration> {
+        const CHECK: Duration = Duration::from_millis(50);
+        let now = Instant::now();
+        let mut again: Option<Duration> = None;
+        let views: Vec<ViewId> = self.redraws.keys().copied().collect();
+        for view in views {
+            let Some(redraw) = self.redraws.get(&view) else { continue };
+            let wait = match &redraw.running {
+                None if now < redraw.due => Some(redraw.due - now),
+                None => {
+                    self.start_redraw(view);
+                    Some(CHECK)
+                }
+                Some((rev, done)) => match done.try_recv() {
+                    Err(std::sync::mpsc::TryRecvError::Empty) => Some(CHECK),
+                    result => {
+                        let rev = *rev;
+                        self.redraws.remove(&view);
+                        match result.ok().flatten() {
+                            // Drawn for the model as it still is.
+                            Some(d) if rev == self.doc.revision() => {
+                                self.drawings.insert(view, (rev, Rc::new(d)));
+                            }
+                            // Failed, or the model changed meanwhile: drawn when next asked for.
+                            _ => {
+                                self.drawings.remove(&view);
+                            }
+                        }
+                        self.drop_sheets_showing(view);
+                        // Shown at once.
+                        Some(Duration::ZERO)
+                    }
+                },
+            };
+            if let Some(wait) = wait {
+                again = Some(again.map_or(wait, |a| a.min(wait)));
+            }
+        }
+        again
+    }
+
+    /// Redraw at once, when next asked for, what waits to be or is being
+    /// redrawn on another thread (a command that exports or prints needs the
+    /// drawings as they are).
+    pub fn finish_redraws(&mut self) {
+        let views: Vec<ViewId> = self.redraws.keys().copied().collect();
+        self.redraws.clear();
+        for view in views {
+            self.drawings.remove(&view);
+            self.drop_sheets_showing(view);
+        }
+    }
+
+    /// Start redrawing `view` on another thread, with copies of the model
+    /// and of the geometry it shows.
+    fn start_redraw(&mut self, view: ViewId) {
+        self.sync_units();
+        let key = self.sync_view(view);
+        let rev = self.doc.revision();
+        let project = self.doc.project.clone();
+        let geom = self.geom_of(key).clone();
+        let temporary = self.temporary.get(&view).cloned();
+        let Some(redraw) = self.redraws.get_mut(&view) else { return };
+        let stop = redraw.stop.clone();
+        let (send, done) = std::sync::mpsc::channel();
+        let spawned = std::thread::Builder::new().name("redraw".into()).spawn(move || {
+            cc_views::format::set_units(&project.units);
+            let drawing = cc_views::with_stop(stop.clone(), || {
+                let v = project.view(view)?;
+                cc_views::generate_temporary(&project, &geom, v, &crate::i18n::tr, temporary.as_ref())
+            });
+            // A stopped drawing is incomplete.
+            let _ = send.send(drawing.filter(|_| !stop.load(Ordering::Relaxed)));
+        });
+        match spawned {
+            Ok(_) => redraw.running = Some((rev, done)),
+            // No thread: drawn when next asked for.
+            Err(_) => {
+                self.redraws.remove(&view);
+                self.drawings.remove(&view);
+                self.drop_sheets_showing(view);
+            }
+        }
+    }
+
+    /// Forget the composed sheets that show `view`.
+    fn drop_sheets_showing(&mut self, view: ViewId) {
         let project = &self.doc.project;
         self.sheets.retain(|sheet, _| {
             !matches!(project.view(*sheet).map(|v| &v.kind),
@@ -853,6 +1020,10 @@ impl Session {
             return Err(refused);
         }
         let top = self.top_level();
+        // What is exported or printed shows each 3D view's camera as it is now.
+        if name.ends_with("_export") || name.contains("print") || name == "view_render" {
+            self.finish_redraws();
+        }
         if top && name == "project_save" {
             let path = args.get("path").and_then(Value::as_str).map(std::path::PathBuf::from);
             if let Some(path) = path.or_else(|| self.doc.path.clone()) {

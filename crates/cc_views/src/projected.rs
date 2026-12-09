@@ -865,11 +865,13 @@ fn triangles(pts: &[DVec2]) -> Vec<[DVec2; 3]> {
         .collect()
 }
 
-/// A point strictly inside the overlap of two faces on screen: the centroid of
-/// the largest overlap between their triangles.
-fn overlap_point(a: &[[DVec2; 3]], b: &[[DVec2; 3]]) -> Option<DVec2> {
+/// A point strictly inside the overlap of two faces on screen (the centroid
+/// of the largest overlap between their triangles), and the area of their
+/// whole overlap.
+fn overlap_point(a: &[[DVec2; 3]], b: &[[DVec2; 3]]) -> Option<(DVec2, f64)> {
     const MIN_AREA: f64 = 1e-8;
     let mut best: Option<(f64, DVec2)> = None;
+    let mut total = 0.0;
     for ta in a {
         for tb in b {
             let clipped = clip_convex(ta, tb);
@@ -877,13 +879,184 @@ fn overlap_point(a: &[[DVec2; 3]], b: &[[DVec2; 3]]) -> Option<DVec2> {
                 continue;
             }
             let area = signed_area(&clipped).abs();
+            total += area;
             if area > MIN_AREA && best.is_none_or(|(a, _)| area > a) {
                 let centroid = clipped.iter().copied().sum::<DVec2>() / clipped.len() as f64;
                 best = Some((area, centroid));
             }
         }
     }
-    best.map(|(_, p)| p)
+    best.map(|(_, p)| (p, total))
+}
+
+/// That face `front` hides part of a face, over `area` of the screen; `live`
+/// until a cycle is broken there.
+#[derive(Debug, Clone, Copy)]
+struct Hides {
+    front: usize,
+    area: f64,
+    live: bool,
+}
+
+/// The strongly connected components (Tarjan, without recursion) of the
+/// faces reached from `roots` but not `out`, over the orderings still in
+/// force: one number per face, `usize::MAX` for those not reached.
+fn components(before: &[Vec<Hides>], roots: &[usize], out: &[bool]) -> Vec<usize> {
+    const UNSEEN: usize = usize::MAX;
+    let n = before.len();
+    let (mut index, mut low, mut on) = (vec![UNSEEN; n], vec![0usize; n], vec![false; n]);
+    let mut comp = vec![UNSEEN; n];
+    let (mut stack, mut next, mut count) = (Vec::new(), 0usize, 0usize);
+    for &root in roots {
+        if out[root] || index[root] != UNSEEN {
+            continue;
+        }
+        index[root] = next;
+        low[root] = next;
+        next += 1;
+        stack.push(root);
+        on[root] = true;
+        let mut call: Vec<(usize, usize)> = vec![(root, 0)];
+        while let Some(&(v, i)) = call.last() {
+            if let Some(e) = before[v].get(i) {
+                if let Some(top) = call.last_mut() {
+                    top.1 += 1;
+                }
+                let w = e.front;
+                if !e.live || out[w] {
+                    continue;
+                }
+                if index[w] == UNSEEN {
+                    index[w] = next;
+                    low[w] = next;
+                    next += 1;
+                    stack.push(w);
+                    on[w] = true;
+                    call.push((w, 0));
+                } else if on[w] {
+                    low[v] = low[v].min(index[w]);
+                }
+            } else {
+                call.pop();
+                if let Some(&(u, _)) = call.last() {
+                    low[u] = low[u].min(low[v]);
+                }
+                if low[v] == index[v] {
+                    while let Some(w) = stack.pop() {
+                        on[w] = false;
+                        comp[w] = count;
+                        if w == v {
+                            break;
+                        }
+                    }
+                    count += 1;
+                }
+            }
+        }
+    }
+    comp
+}
+
+/// Breaks every cycle among the faces: in each, the ordering over the
+/// smallest overlap is given up, so the part drawn wrong is as small as it
+/// can be (forcing a whole face through instead can let a large roof cover a
+/// member it lies under), until none is left. Each round looks only at the
+/// faces still in a cycle.
+fn make_acyclic(before: &mut [Vec<Hides>], pending: &mut [usize]) {
+    let n = before.len();
+    // The search below finds the same cycles whatever order the faces were compared in.
+    for list in before.iter_mut() {
+        list.sort_by_key(|e| e.front);
+    }
+    // Faces known to be in no cycle any more.
+    let mut out = vec![false; n];
+    let mut roots: Vec<usize> = (0..n).collect();
+    while !roots.is_empty() && !stopped() {
+        let comp = components(before, &roots, &out);
+        let mut size = vec![0usize; n];
+        for &k in &roots {
+            if let Some(s) = size.get_mut(comp[k]) {
+                *s += 1;
+            }
+        }
+        let cyclic = |k: usize| size.get(comp[k]).is_some_and(|&s| s > 1);
+        // A search through the faces of each cycle: an ordering back to a
+        // face still on the search's path closes a cycle (that path and the
+        // ordering), whose weakest ordering is given up unless the cycle is
+        // broken already. Many cycles go in one round, not one per component:
+        // a tangle of thousands of faces (a roof's sheet, ribs and purlins
+        // seen at a slant) would take as many rounds.
+        const NEW: u8 = 0;
+        const OPEN: u8 = 1;
+        const CLOSED: u8 = 2;
+        let mut state = vec![NEW; n];
+        // The ordering the search came to each face by: its face and slot.
+        let mut parent = vec![(usize::MAX, 0usize); n];
+        // Weaker: the smaller overlap; ties go to the lower pair of faces,
+        // whatever order the lists hold them in.
+        let weaker = |a: (f64, usize, usize), b: (f64, usize, usize)| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))).is_lt();
+        for &root in roots.iter().filter(|&&k| cyclic(k)) {
+            if state[root] != NEW {
+                continue;
+            }
+            state[root] = OPEN;
+            let mut call: Vec<(usize, usize)> = vec![(root, 0)];
+            while let Some(&(v, i)) = call.last() {
+                let Some(e) = before[v].get(i).copied() else {
+                    state[v] = CLOSED;
+                    call.pop();
+                    continue;
+                };
+                if let Some(top) = call.last_mut() {
+                    top.1 += 1;
+                }
+                let w = e.front;
+                if !e.live || comp[w] != comp[v] {
+                    continue;
+                }
+                match state[w] {
+                    NEW => {
+                        state[w] = OPEN;
+                        parent[w] = (v, i);
+                        call.push((w, 0));
+                    }
+                    OPEN => {
+                        // The cycle w → … → v → w, walked back from v.
+                        let mut weakest = ((e.area, v, w), (v, i));
+                        let mut at = v;
+                        let mut broken = false;
+                        while at != w {
+                            let (p, slot) = parent[at];
+                            let Some(pe) = before.get(p).and_then(|l| l.get(slot)) else {
+                                broken = true;
+                                break;
+                            };
+                            if !pe.live {
+                                broken = true;
+                                break;
+                            }
+                            if weaker((pe.area, p, at), weakest.0) {
+                                weakest = ((pe.area, p, at), (p, slot));
+                            }
+                            at = p;
+                        }
+                        if !broken {
+                            let (b, s) = weakest.1;
+                            let e = &mut before[b][s];
+                            e.live = false;
+                            pending[e.front] = pending[e.front].saturating_sub(1);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let next: Vec<usize> = roots.iter().copied().filter(|&k| cyclic(k)).collect();
+        for &k in &roots {
+            out[k] = !cyclic(k);
+        }
+        roots = next;
+    }
 }
 
 /// Back-to-front painting order: a face is painted after every face it hides.
@@ -894,20 +1067,20 @@ fn paint_order(frame: &Frame, faces: &[ProjectedFace]) -> Vec<usize> {
         faces.iter().map(|f| f.pts.iter().fold((f.pts[0], f.pts[0]), |(lo, hi), p| (lo.min(*p), hi.max(*p)))).collect();
     let tris: Vec<Vec<[DVec2; 3]>> = faces.iter().map(|f| triangles(&f.pts)).collect();
     // `before[i]` lists the faces that must be painted after face `i`.
-    let mut before: Vec<Vec<usize>> = vec![Vec::new(); n];
+    let mut before: Vec<Vec<Hides>> = vec![Vec::new(); n];
     let mut pending = vec![0usize; n];
     let mut compare = |i: usize, j: usize| {
         let (a, b) = (boxes[i], boxes[j]);
         if a.0.x >= b.1.x || b.0.x >= a.1.x || a.0.y >= b.1.y || b.0.y >= a.1.y {
             return;
         }
-        let Some(s) = overlap_point(&tris[i], &tris[j]) else { return };
+        let Some((s, area)) = overlap_point(&tris[i], &tris[j]) else { return };
         let (di, dj) = (depth_at(frame, &faces[i], s), depth_at(frame, &faces[j], s));
         if (di - dj).abs() < DEPTH_TOL {
             return;
         }
         let (back, front) = if di > dj { (i, j) } else { (j, i) };
-        before[back].push(front);
+        before[back].push(Hides { front, area, live: true });
         pending[front] += 1;
     };
     // Each pair whose boxes may overlap is compared once, the lower index
@@ -918,6 +1091,10 @@ fn paint_order(frame: &Frame, faces: &[ProjectedFace]) -> Vec<usize> {
     let (mut sweep, odd): (Vec<usize>, Vec<usize>) = (0..n).partition(|&k| finite(k));
     sweep.sort_by(|&a, &b| boxes[a].0.x.total_cmp(&boxes[b].0.x).then(a.cmp(&b)));
     for (p, &i) in sweep.iter().enumerate() {
+        // A stopped drawing is thrown away: what is left need not be compared.
+        if p % 64 == 0 && stopped() {
+            break;
+        }
         for &j in &sweep[p + 1..] {
             // This box and every later one start where this one ends or after.
             if boxes[j].0.x >= boxes[i].1.x {
@@ -931,16 +1108,7 @@ fn paint_order(frame: &Frame, faces: &[ProjectedFace]) -> Vec<usize> {
             compare(i.min(j), i.max(j));
         }
     }
-    // Kahn's algorithm, taking the farthest ready face first (the last of
-    // equally far ones). On a cycle the face waiting on the fewest others is
-    // forced (the farthest among them): forcing the farthest instead lets a
-    // large face, such as a roof with many members under it, be painted
-    // before most of what it hides.
-    let mut ready: std::collections::BinaryHeap<(Depth, usize)> =
-        (0..n).filter(|&k| pending[k] == 0).map(|k| (Depth(faces[k].depth), k)).collect();
-    let mut done = vec![false; n];
-    let mut order = Vec::with_capacity(n);
-    for _ in 0..n {
+    order_faces(faces, &mut before, &mut pending, |ready, done, _| {
         let mut next = None;
         while let Some((_, k)) = ready.pop() {
             if !done[k] {
@@ -948,6 +1116,52 @@ fn paint_order(frame: &Frame, faces: &[ProjectedFace]) -> Vec<usize> {
                 break;
             }
         }
+        next
+    })
+}
+
+thread_local! {
+    /// The flag that asks the drawing being made on this thread to stop
+    /// (see [`with_stop`]).
+    static STOP: std::cell::RefCell<Option<std::sync::Arc<std::sync::atomic::AtomicBool>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Whether the drawing being made on this thread was asked to stop.
+fn stopped() -> bool {
+    STOP.with_borrow(|s| s.as_ref().is_some_and(|s| s.load(std::sync::atomic::Ordering::Relaxed)))
+}
+
+/// Run `f`, which makes drawings, stopping their slow parts (comparing and
+/// ordering faces) as soon as `stop` is set: what they make then is
+/// incomplete and is to be thrown away. For drawings made on another thread
+/// that a newer one replaces (a 3D view's camera moved again).
+pub fn with_stop<R>(stop: std::sync::Arc<std::sync::atomic::AtomicBool>, f: impl FnOnce() -> R) -> R {
+    let was = STOP.with_borrow_mut(|s| s.replace(stop));
+    let out = f();
+    STOP.with_borrow_mut(|s| *s = was);
+    out
+}
+
+/// Kahn's algorithm over the orderings in `before`, taking the face `pick`
+/// chooses from those ready (the farthest, the last of equally far ones).
+/// Cycles are first broken at their smallest overlap ([`make_acyclic`]);
+/// should none be ready all the same (the drawing was stopped), the face
+/// waiting on the fewest others is forced (the farthest among them).
+fn order_faces(
+    faces: &[ProjectedFace],
+    before: &mut [Vec<Hides>],
+    pending: &mut [usize],
+    mut pick: impl FnMut(&mut std::collections::BinaryHeap<(Depth, usize)>, &[bool], &[usize]) -> Option<usize>,
+) -> Vec<usize> {
+    let n = faces.len();
+    make_acyclic(before, pending);
+    let mut ready: std::collections::BinaryHeap<(Depth, usize)> =
+        (0..n).filter(|&k| pending[k] == 0).map(|k| (Depth(faces[k].depth), k)).collect();
+    let mut done = vec![false; n];
+    let mut order = Vec::with_capacity(n);
+    while order.len() < n {
+        let next = pick(&mut ready, &done, pending);
         let forced = || {
             (0..n)
                 .filter(|&k| !done[k])
@@ -956,8 +1170,9 @@ fn paint_order(frame: &Frame, faces: &[ProjectedFace]) -> Vec<usize> {
         let Some(k) = next.or_else(forced) else { break };
         done[k] = true;
         order.push(k);
-        for &f in &before[k] {
-            if pending[f] > 0 {
+        for e in &before[k] {
+            let f = e.front;
+            if e.live && pending[f] > 0 {
                 pending[f] -= 1;
                 if pending[f] == 0 && !done[f] {
                     ready.push((Depth(faces[f].depth), f));
@@ -1459,6 +1674,22 @@ mod tests {
         assert_eq!(order.last(), Some(&0), "the large face hides the members: painted last, {order:?}");
     }
 
+    /// A cycle is broken at its smallest overlap, and only there: a roof
+    /// (0) under a rib (1), the rib under a gutter (2), and the roof's edge
+    /// over a sliver of the gutter (2 hides part of 0 only by 0.01).
+    #[test]
+    fn cycles_break_at_the_smallest_overlap() {
+        let hides = |front: usize, area: f64| Hides { front, area, live: true };
+        let mut before = vec![vec![hides(1, 4.0)], vec![hides(2, 0.5)], vec![hides(0, 0.01)], vec![]];
+        let mut pending = vec![1, 1, 1, 0];
+        make_acyclic(&mut before, &mut pending);
+        assert!(before[0][0].live && before[1][0].live && !before[2][0].live);
+        assert_eq!(pending, vec![0, 1, 1, 0]);
+        // Nothing left to give up.
+        make_acyclic(&mut before, &mut pending);
+        assert_eq!(pending, vec![0, 1, 1, 0]);
+    }
+
     /// The order found with a queue of ready faces and a sweep over their
     /// boxes is the one comparing every pair and scanning every face gives,
     /// with overlaps, ties in depth and cycles among many tilted faces.
@@ -1471,7 +1702,7 @@ mod tests {
                 .map(|f| f.pts.iter().fold((f.pts[0], f.pts[0]), |(lo, hi), p| (lo.min(*p), hi.max(*p))))
                 .collect();
             let tris: Vec<Vec<[DVec2; 3]>> = faces.iter().map(|f| triangles(&f.pts)).collect();
-            let mut before: Vec<Vec<usize>> = vec![Vec::new(); n];
+            let mut before: Vec<Vec<Hides>> = vec![Vec::new(); n];
             let mut pending = vec![0usize; n];
             for i in 0..n {
                 for j in i + 1..n {
@@ -1479,35 +1710,22 @@ mod tests {
                     if a.0.x >= b.1.x || b.0.x >= a.1.x || a.0.y >= b.1.y || b.0.y >= a.1.y {
                         continue;
                     }
-                    let Some(s) = overlap_point(&tris[i], &tris[j]) else { continue };
+                    let Some((s, area)) = overlap_point(&tris[i], &tris[j]) else { continue };
                     let (di, dj) = (depth_at(frame, &faces[i], s), depth_at(frame, &faces[j], s));
                     if (di - dj).abs() < 1e-6 {
                         continue;
                     }
                     let (back, front) = if di > dj { (i, j) } else { (j, i) };
-                    before[back].push(front);
+                    before[back].push(Hides { front, area, live: true });
                     pending[front] += 1;
                 }
             }
-            let mut done = vec![false; n];
-            let mut order = Vec::with_capacity(n);
-            for _ in 0..n {
-                let ready = (0..n)
+            // Scanning every face for the farthest ready one, not a queue.
+            order_faces(faces, &mut before, &mut pending, |_, done, pending| {
+                (0..n)
                     .filter(|&k| !done[k] && pending[k] == 0)
-                    .max_by(|&x, &y| faces[x].depth.total_cmp(&faces[y].depth));
-                let forced = || {
-                    (0..n)
-                        .filter(|&k| !done[k])
-                        .min_by(|&x, &y| pending[x].cmp(&pending[y]).then(faces[y].depth.total_cmp(&faces[x].depth)))
-                };
-                let Some(k) = ready.or_else(forced) else { break };
-                done[k] = true;
-                order.push(k);
-                for &f in &before[k] {
-                    pending[f] = pending[f].saturating_sub(1);
-                }
-            }
-            order
+                    .max_by(|&x, &y| faces[x].depth.total_cmp(&faces[y].depth))
+            })
         }
         let frame = Frame::looking(DVec3::new(0.0, 0.0, 50.0), -DVec3::Z);
         let mut seed = 12345u64;
