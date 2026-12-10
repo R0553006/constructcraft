@@ -290,6 +290,7 @@ pub fn type_sections(ui: &mut Ui, state: &mut AppState, ty: &ElementType) {
         TypeData::Tag { target, style } => tag_sections(ui, state, ty.id, *target, style),
         TypeData::Grid { bubble, style } => grid_sections(ui, state, ty.id, *bubble, style),
         TypeData::ViewMark { kind, style } => mark_sections(ui, state, ty.id, *kind, style),
+        TypeData::LevelHead { style } => level_head_sections(ui, state, ty.id, style),
         _ => {}
     }
 }
@@ -476,6 +477,51 @@ fn mark_sections(ui: &mut Ui, state: &mut AppState, tid: ElementTypeId, kind: Ma
         edits.changed = true;
     }
     apply(state, tid, &edits, TypeData::ViewMark { kind, style: s });
+}
+
+/// The `{Field}`s of a level head's texts.
+fn level_head_fields() -> Vec<(String, String)> {
+    vec![("Name".into(), t!("level-field-name")), ("Elevation".into(), t!("level-field-elevation"))]
+}
+
+/// A level head type, the level head "family": its symbol, texts and pen.
+fn level_head_sections(
+    ui: &mut Ui,
+    state: &mut AppState,
+    tid: ElementTypeId,
+    style: &cc_core::level_head::LevelHeadStyle,
+) {
+    use cc_core::view_mark::{MAX_TEXT, MAX_TEXT_SIZE, MIN_TEXT_SIZE};
+    let mut s = style.clone();
+    let mut edits = Edits::default();
+    let fields = level_head_fields();
+    section(ui, "level-head-type-symbol", t!("section-level-head"), |ui| {
+        let shapes = [TagSymbol::Triangle, TagSymbol::Circle, TagSymbol::Diamond, TagSymbol::None];
+        symbol_row(ui, state.project(), &mut edits, "level-head-symbol", &mut s.symbol, &shapes);
+        let r = crate::table::row_tip(ui, &t!("level-head-size"), Some(&t!("level-head-size-hint")), |ui| {
+            ui.add(paper_drag(&mut s.size).speed(0.05).range(0.0..=cc_core::level_head::MAX_SYMBOL))
+        });
+        edits.add(&r);
+    });
+    section(ui, "level-head-type-text", t!("section-text"), |ui| {
+        for (label, key, text) in
+            [(t!("level-head-name"), "name", &mut s.name), (t!("level-head-elevation"), "elevation", &mut s.elevation)]
+        {
+            let r = row(ui, &label, |ui| {
+                template_edit(ui, &mut edits, ("level-head-text", tid.0, key), &mut text.text, (MAX_TEXT, &fields))
+            });
+            edits.add(&r);
+            mm_row(ui, &mut edits, &t!("tag-line-size"), &mut text.size, (MIN_TEXT_SIZE, MAX_TEXT_SIZE));
+        }
+    });
+    section(ui, "level-head-type-graphics", t!("section-graphics"), |ui| {
+        crate::dim_type_ui::weight_row(ui, &mut edits, &t!("mark-line-weight"), &mut s.line_weight);
+        color_row(ui, &mut edits, &t!("mat-color"), &mut s.color);
+    });
+    if s != *style {
+        edits.changed = true;
+    }
+    apply(state, tid, &edits, TypeData::LevelHead { style: s });
 }
 
 // --- The Tag Types dialog ---

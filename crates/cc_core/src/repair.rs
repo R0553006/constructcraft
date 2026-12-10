@@ -208,6 +208,7 @@ impl Project {
                 TypeData::Ceiling { thickness, .. } => repairs += usize::from(fix_positive(thickness, 0.02)),
                 TypeData::Grid { bubble, style } => repairs += usize::from(fix_positive(bubble, 8.0)) + style.repair(),
                 TypeData::ViewMark { style, .. } => repairs += style.repair(),
+                TypeData::LevelHead { style } => repairs += style.repair(),
                 TypeData::Dimension { text_size, style } => {
                     repairs += usize::from(fix_positive(text_size, 2.5)) + style.repair()
                 }
@@ -1017,6 +1018,7 @@ impl Project {
             repairs += t.repair(&self.filters, &self.phase_filters, &levels);
         }
         repairs += crate::tag::repair_tag_types(&mut self.types);
+        repairs += crate::level_head::repair_level_head_types(&mut self.levels, &self.types);
         let elevations = self.elevation_ids();
         let level_ids: std::collections::BTreeSet<_> = self.levels.iter().map(|l| l.id).collect();
         let elements = &self.elements;

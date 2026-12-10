@@ -1875,12 +1875,12 @@ impl<'a> Importer<'a> {
         for (i, (id, name, elevation)) in storeys.into_iter().enumerate() {
             let level = LevelId(self.p.alloc_id());
             let name = if name.is_empty() { format!("{i}") } else { name };
-            self.p.levels.push(Level { id: level, name, elevation });
+            self.p.levels.push(Level { id: level, name, elevation, head_type: None });
             self.storeys.insert(id, level);
         }
         if self.p.levels.is_empty() {
             let level = LevelId(self.p.alloc_id());
-            self.p.levels.push(Level { id: level, name: "0".into(), elevation: 0.0 });
+            self.p.levels.push(Level { id: level, name: "0".into(), elevation: 0.0, head_type: None });
         }
         self.report.levels = self.p.levels.len();
     }
