@@ -141,6 +141,12 @@ tool-dimension = Ausgerichtet
 hint-room = Innerhalb raumbegrenzender Wände klicken, um einen Raum zu setzen · die umschlossene Fläche wird hervorgehoben
 hint-room-separator = Anfang und Ende der Trennlinie anklicken · die nächste beginnt, wo die letzte endete · Länge eingeben + Enter · Umschalt = orthogonal · Esc beendet
 hint-grid = Anfang und Ende der Rasterlinie klicken · Länge eingeben + Enter · Umschalt = orthogonal
+grid-draw = Zeichnen
+grid-draw-tip = Zeichnet die Rasterlinie mit zwei Klicks
+grid-pick-walls = Wände wählen
+grid-pick-walls-tip = Erstellt eine Rasterlinie auf der Basislinie der angeklickten Wand
+hint-grid-pick-walls = Klicken Sie auf eine gerade Wand, um auf ihrer Basislinie eine Rasterlinie zu erstellen
+msg-grid-on-wall = Diese Linie hat bereits eine Rasterlinie
 hint-dimension = Zwei Punkte klicken, dann die Lage der Maßlinie · funktioniert in jeder 2D-Ansicht
 tool-dim-linear = Linear
 tool-dim-ordinate = Steigend
@@ -224,6 +230,7 @@ msg-room-not-enclosed = Dieser Punkt ist nicht von raumbegrenzenden Wänden umsc
 tx-create-room = Raum erstellen
 tx-create-room-separator = Raumtrennlinie erstellen
 tx-create-grid = Raster erstellen
+tx-grids-from-walls = Raster aus Wänden
 tx-create-dimension = Bemaßung erstellen
 tx-create-text = Text erstellen
 tx-add-leader = Führungslinie hinzufügen

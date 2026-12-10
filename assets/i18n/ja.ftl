@@ -141,6 +141,12 @@ tool-dimension = 揃え寸法
 hint-room = 部屋を囲む壁の内側をクリックして部屋を配置 · 囲まれた領域がハイライトされます
 hint-room-separator = 区切り線の始点と終点をクリック · 次の線は前の線の終点から始まります · 長さを入力 + Enter · Shift = 直交 · Esc で終了
 hint-grid = グリッド線の始点と終点をクリック · 長さを入力して Enter · Shift = 直交
+grid-draw = 描画
+grid-draw-tip = 2回のクリックで通芯を描きます
+grid-pick-walls = 壁を選択
+grid-pick-walls-tip = クリックした壁の基準線上に通芯を作成します
+hint-grid-pick-walls = 直線の壁をクリックすると、その基準線上に通芯を作成します
+msg-grid-on-wall = その線にはすでに通芯があります
 hint-dimension = 2 つのポイントをクリックし、次に寸法線の位置をクリック · 任意の 2D ビューで動作
 tool-dim-linear = 直線
 tool-dim-ordinate = 座標
@@ -224,6 +230,7 @@ msg-room-not-enclosed = このポイントは部屋を囲む壁で閉じられ�
 tx-create-room = 部屋を作成
 tx-create-room-separator = 部屋の区切り線を作成
 tx-create-grid = グリッドを作成
+tx-grids-from-walls = 壁から通芯を作成
 tx-create-dimension = 寸法を作成
 tx-create-text = テキストを作成
 tx-add-leader = 引き出し線を追加

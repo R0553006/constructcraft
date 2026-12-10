@@ -141,6 +141,12 @@ tool-dimension = 对齐
 hint-room = 在围合房间的墙内单击以放置房间 · 封闭区域会高亮显示
 hint-room-separator = 单击分隔线的起点和终点 · 下一条从上一条的终点开始 · 输入长度 + Enter · Shift = 正交 · Esc 结束
 hint-grid = 单击轴线的起点和终点 · 输入长度后按 Enter · Shift = 正交
+grid-draw = 绘制
+grid-draw-tip = 单击两次绘制轴线
+grid-pick-walls = 拾取墙
+grid-pick-walls-tip = 在所单击墙的定位线上创建轴线
+hint-grid-pick-walls = 单击一面直墙，在其定位线上创建轴线
+msg-grid-on-wall = 该线上已有轴线
 hint-dimension = 单击两个点，再单击尺寸线的位置 · 适用于任何二维视图
 tool-dim-linear = 线性
 tool-dim-ordinate = 坐标
@@ -224,6 +230,7 @@ msg-room-not-enclosed = 此点未被房间边界墙封闭。
 tx-create-room = 创建房间
 tx-create-room-separator = 创建房间分隔线
 tx-create-grid = 创建轴网
+tx-grids-from-walls = 由墙创建轴网
 tx-create-dimension = 创建尺寸标注
 tx-create-text = 创建文字
 tx-add-leader = 添加引线

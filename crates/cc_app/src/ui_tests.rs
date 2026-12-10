@@ -1041,6 +1041,43 @@ fn strip_footing_tool_has_an_arc_mode() {
     assert!(!harness.state().strip_arc);
 }
 
+/// The grid tool draws grids or, with *Pick Walls*, puts one on the wall clicked (#551).
+#[test]
+fn grid_tool_picks_walls() {
+    use crate::tools::Tool;
+    let mut state = sample_state();
+    let type_id = state.project().default_type(cc_core::Category::Grid).unwrap();
+    state.tool = Tool::Grid { type_id };
+    let mut harness = themed_harness(state, egui::vec2(1600.0, 60.0), egui::Theme::Light, |ui, state| {
+        crate::ribbon::options_bar(ui, state)
+    });
+    assert!(!harness.state().grid_pick_walls);
+    harness.get_by_label(&t!("grid-pick-walls")).click();
+    harness.run();
+    assert!(harness.state().grid_pick_walls);
+    assert!(harness.query_by_label(&t!("hint-grid-pick-walls")).is_some());
+    let mut state = harness.into_state();
+    let y = 1.37;
+    let wall = state.session.execute("wall_create", serde_json::json!({"start": [30.0, y], "end": [34.0, y]})).unwrap()
+        ["id"]
+        .as_u64()
+        .unwrap();
+    let level = state.project().element(cc_core::ElementId(wall)).unwrap().level;
+    state.active_view = state.project().views.values().find(|v| v.is_plan() && v.level() == Some(level)).map(|v| v.id);
+    let mut harness = pick_harness(state);
+    click_plan(&mut harness, [32.0, y]);
+    let selected: Vec<_> = harness.state().selection.iter().copied().collect();
+    assert_eq!(selected.len(), 1, "the new grid is selected");
+    let Some(cc_core::ElementKind::Grid(grid)) = harness.state().project().element(selected[0]).map(|e| &e.kind) else {
+        panic!("a grid is made");
+    };
+    assert!(grid.start.distance(glam::DVec2::new(29.0, y)) < 1e-9, "{grid:?}");
+    assert!(grid.end.distance(glam::DVec2::new(35.0, y)) < 1e-9, "{grid:?}");
+    // The line has its grid now: a second click says so.
+    click_plan(&mut harness, [31.0, y]);
+    assert_eq!(harness.state().message, t!("msg-grid-on-wall"));
+}
+
 /// Aligned and linear dimensions are placed singly or in a continuous chain.
 #[test]
 fn dimension_tool_has_a_continuous_mode() {
