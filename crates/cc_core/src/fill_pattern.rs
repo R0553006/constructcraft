@@ -266,6 +266,13 @@ pub fn visit_type(t: &mut TypeData, v: &mut dyn FnMut(PatternSlot)) {
     }
 }
 
+/// Visits the patterns of an element type: those of its data
+/// ([`visit_type`]) and its coarse fill.
+pub fn visit_element_type(t: &mut crate::ElementType, v: &mut dyn FnMut(PatternSlot)) {
+    visit_type(&mut t.data, v);
+    visit_fill(&mut t.info.coarse_fill, v);
+}
+
 /// Visits the fill patterns of an override.
 pub fn visit_override(o: &mut GraphicOverride, v: &mut dyn FnMut(PatternSlot)) {
     v(PatternSlot::Override(&mut o.surface_fill.pattern));
@@ -326,13 +333,14 @@ impl PatternUsage {
     }
 }
 
-/// A type's data worth copying to look for patterns (not every type).
-fn may_hold_patterns(t: &TypeData) -> bool {
-    match t {
-        TypeData::FilledRegion { .. } => true,
-        TypeData::Component { def, .. } => !def.sheet.is_empty(),
-        _ => false,
-    }
+/// A type worth copying to look for patterns (not every type).
+fn may_hold_patterns(t: &crate::ElementType) -> bool {
+    !t.info.coarse_fill.is_empty()
+        || match &t.data {
+            TypeData::FilledRegion { .. } => true,
+            TypeData::Component { def, .. } => !def.sheet.is_empty(),
+            _ => false,
+        }
 }
 
 impl Project {
@@ -368,7 +376,7 @@ impl Project {
             types: self
                 .types
                 .values()
-                .filter(|t| may_hold_patterns(&t.data) && holds(&t.data, p, visit_type))
+                .filter(|t| may_hold_patterns(t) && holds(*t, p, visit_element_type))
                 .map(|t| t.id)
                 .collect(),
             views: self.views.values().filter(|v| holds(&v.graphics, p, visit_view_graphics)).map(|v| v.id).collect(),
@@ -389,7 +397,7 @@ impl Project {
             visit_material(m, v);
         }
         for t in self.types.values_mut() {
-            visit_type(&mut t.data, v);
+            visit_element_type(t, v);
         }
         for view in self.views.values_mut() {
             visit_view_graphics(&mut view.graphics, v);
@@ -477,5 +485,22 @@ mod tests {
         assert_eq!(project.materials[0].graphics.cut.foreground, Pattern::Custom(id));
         assert_eq!(project.phase_graphics.new.cut_fill.pattern, None);
         assert_eq!(project.repair_fill_patterns(), 0);
+    }
+
+    #[test]
+    fn coarse_fills_of_types_are_used_and_repaired() {
+        let mut project = Project::from_template();
+        let id = FillPatternId(project.max_id() + 1);
+        project.fill_patterns.insert(id, pattern(id.0));
+        let gone = Pattern::Custom(FillPatternId(id.0 + 1));
+        let mut walls = project.types.values_mut().filter(|t| matches!(t.data, TypeData::Wall { curtain: None, .. }));
+        let (Some(a), Some(b)) = (walls.next(), walls.next()) else { panic!("two wall types") };
+        a.info.coarse_fill.foreground = Pattern::Custom(id);
+        b.info.coarse_fill.background = gone;
+        let (a, b) = (a.id, b.id);
+        assert_eq!(project.fill_pattern_usage(id).types, vec![a]);
+        assert_eq!(project.repair_fill_patterns(), 1);
+        assert_eq!(project.types[&b].info.coarse_fill.background, Pattern::None);
+        assert_eq!(project.types[&a].info.coarse_fill.foreground, Pattern::Custom(id));
     }
 }
