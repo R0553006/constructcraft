@@ -33,6 +33,9 @@ pub struct Mass {
     /// What floor plans write on the mass.
     #[serde(default, skip_serializing_if = "MassLabel::is_default")]
     pub plan_label: MassLabel,
+    /// The mass's own material (its color in 3D views), instead of its type's; `None` takes the type's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub material: Option<String>,
 }
 
 /// What a floor plan writes on a mass, at the middle of its mass floor on the plan's level (of its
@@ -229,6 +232,7 @@ mod tests {
             floors: Vec::new(),
             sketch: None,
             plan_label: MassLabel::Area,
+            material: None,
         };
         assert!(m.is_valid());
         assert!((area(&m.section(0.5)) - 60.0).abs() < 1e-9);
@@ -258,6 +262,7 @@ mod tests {
             floors: Vec::new(),
             sketch: None,
             plan_label: MassLabel::Area,
+            material: None,
         };
         assert_eq!(m.pushed(MassFace::Top, 3.0).map(|m| m.height), Some(12.0));
         let b = m.pushed(MassFace::Bottom, 1.0).unwrap();

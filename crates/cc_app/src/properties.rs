@@ -2015,7 +2015,7 @@ fn slope_row(
 }
 
 /// A conceptual mass: its level, base offset and height, whether it is a
-/// loft, and its mass floors (a box per level it spans, with the area of
+/// loft, its own material (or its type's), and its mass floors (a box per level it spans, with the area of
 /// each and the totals).
 fn mass_props(ui: &mut Ui, state: &mut AppState, el: &Element, m: &cc_core::mass::Mass) {
     let id = el.id;
@@ -2033,6 +2033,33 @@ fn mass_props(ui: &mut Ui, state: &mut AppState, el: &Element, m: &cc_core::mass
         });
         let shape = if m.top.is_some() { t!("mass-loft") } else { t!("mass-extrusion") };
         readonly_row(ui, &t!("prop-mass-shape"), shape);
+    });
+    // Its own material, or its type's (#626).
+    section(ui, "materials", t!("section-materials"), |ui| {
+        let of_type = state.project().element_type(el.type_id).map_or("", |t| t.main_material()).to_string();
+        let mut by_type = m.material.is_none();
+        let mut material = m.material.clone().unwrap_or(of_type);
+        let (toggled, picked) = row(ui, &t!("prop-material"), |ui| {
+            ui.horizontal(|ui| {
+                let toggled = crate::table::labeled_checkbox(ui, &mut by_type, t!("prop-by-type")).changed();
+                let picked = ui
+                    .add_enabled_ui(!by_type, |ui| {
+                        crate::dialogs::material_combo(ui, state, ("mass-material", id.0), &mut material)
+                    })
+                    .inner;
+                (toggled, picked)
+            })
+            .inner
+        });
+        if toggled || picked {
+            let own = (!by_type && !material.is_empty()).then_some(material);
+            modify(state, id, "mass-material", |e| {
+                if let ElementKind::Mass(m) = &mut e.kind {
+                    m.material = own;
+                }
+            });
+            state.session.doc.break_merge();
+        }
     });
     let geom = state.session.geom().masses.get(&id).cloned();
     section(ui, "mass-floors", t!("section-mass-floors"), |ui| {
