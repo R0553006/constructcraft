@@ -573,6 +573,8 @@ pub enum Drag {
     LevelHead {
         level: LevelId,
         head: cc_views::LevelHeadHandle,
+        /// On its elbow's kink, which slides along the line.
+        kink: bool,
         start: DVec2,
     },
     /// An elevation's marker in a floor plan, as drawn when the drag started.
@@ -4624,9 +4626,10 @@ fn annotation_handles(
             }
             return true;
         }
-        Some(Drag::LevelHead { level, head, start }) => {
-            let held = (view_id, level, head);
-            crate::level_head_ui::drag(painter, xf, state, held, start, raw, end, stopped);
+        Some(Drag::LevelHead { level, head, kink, start }) => {
+            let held = (view_id, level, head, kink);
+            let alone = ui.input(|i| i.modifiers.shift);
+            crate::level_head_ui::drag(painter, xf, state, drawing, held, start, (raw, end), (stopped, alone));
             return true;
         }
         Some(Drag::Mark { mark, start }) => {
@@ -4681,8 +4684,8 @@ fn annotation_handles(
         if bubbles_ok && let Some(bubble) = drawing.bubble_at(w) {
             return Some(Drag::Bubble { bubble, start: w });
         }
-        if levels_ok && let Some((level, head)) = crate::level_head_ui::head_at(drawing, w) {
-            return Some(Drag::LevelHead { level, head, start: w });
+        if levels_ok && let Some((level, head, kink)) = crate::level_head_ui::head_at(drawing, w, xf) {
+            return Some(Drag::LevelHead { level, head, kink, start: w });
         }
         if marks_ok && let Some(mark) = drawing.mark_at(w) {
             return Some(Drag::Mark { mark, start: w });

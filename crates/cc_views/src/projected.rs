@@ -1060,7 +1060,9 @@ fn make_acyclic(before: &mut [Vec<Hides>], pending: &mut [usize]) {
         let mut parent = vec![(usize::MAX, 0usize); n];
         // Weaker: the smaller overlap; ties go to the lower pair of faces,
         // whatever order the lists hold them in.
-        let weaker = |a: (f64, usize, usize), b: (f64, usize, usize)| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))).is_lt();
+        let weaker = |a: (f64, usize, usize), b: (f64, usize, usize)| {
+            a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))).is_lt()
+        };
         for &root in roots.iter().filter(|&&k| cyclic(k)) {
             if state[root] != NEW {
                 continue;

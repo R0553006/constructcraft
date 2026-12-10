@@ -2428,6 +2428,7 @@ impl<'a> Exporter<'a> {
             | TypeData::BarTag { .. }
             | TypeData::Tag { .. }
             | TypeData::ViewMark { .. }
+            | TypeData::LevelHead { .. }
             | TypeData::CadImport {}
             | TypeData::DetailLine {}
             | TypeData::FilledRegion { .. }

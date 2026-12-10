@@ -18,7 +18,10 @@ const STOREY: f64 = 3.0;
 fn level_out(s: &Session, id: LevelId) -> Value {
     let p = s.project();
     p.level(id)
-        .map(|l| json!({"id": l.id.0, "name": l.name, "elevation": l.elevation, "height": height_above(p, id)}))
+        .map(|l| {
+            let head_type = l.head_type.map(|t| json!({"id": t.0, "name": p.type_name(t)}));
+            json!({"id": l.id.0, "name": l.name, "elevation": l.elevation, "height": height_above(p, id), "head_type": head_type})
+        })
         .unwrap_or(json!({ "id": id.0 }))
 }
 
@@ -116,7 +119,7 @@ impl Command for LevelCreate {
                 shift(e, levels, *dz);
             }
             let levels = e.levels_mut();
-            levels.push(Level { id, name: name.clone(), elevation });
+            levels.push(Level { id, name: name.clone(), elevation, head_type: None });
             levels.sort_by(|a, b| a.elevation.total_cmp(&b.elevation));
             if plans {
                 for kind in [ViewKind::floor_plan(id), ViewKind::ceiling_plan(id)] {
@@ -149,6 +152,10 @@ pub struct LevelSet {
     /// above move along. Refused for the highest level.
     #[serde(default)]
     pub height: Option<f64>,
+    /// The level head type its heads are drawn with in elevations and
+    /// sections (id or name; `null`: the project's first).
+    #[serde(default, deserialize_with = "refs::nullable", skip_serializing_if = "Option::is_none")]
+    pub head_type: Option<Option<Ref>>,
 }
 
 impl Command for LevelSet {
@@ -156,6 +163,11 @@ impl Command for LevelSet {
     const KIND: CommandKind = CommandKind::Edit;
     fn run(self, s: &mut Session) -> Result<Value> {
         let id = refs::level(s.project(), &self.level)?;
+        let head_type = match &self.head_type {
+            Some(Some(r)) => Some(Some(super::level_heads::level_head_type(s.project(), r)?)),
+            Some(None) => Some(None),
+            None => None,
+        };
         let elevation = self.elevation.map(|e| finite(e, "elevation")).transpose()?;
         if let Some(n) = &self.name
             && n.trim().is_empty()
@@ -187,6 +199,9 @@ impl Command for LevelSet {
                 }
                 if let Some(z) = elevation {
                     l.elevation = z;
+                }
+                if let Some(t) = head_type {
+                    l.head_type = t;
                 }
             }
             levels.sort_by(|a, b| a.elevation.total_cmp(&b.elevation));

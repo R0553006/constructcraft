@@ -505,6 +505,7 @@ registry![
         levels::LevelSet,
         levels::LevelDelete,
         level_heads::LevelHeadSet,
+        level_heads::LevelHeadTypeCreate,
         views::ViewCreate,
         views::ViewSet,
         schedule::ScheduleGet,
