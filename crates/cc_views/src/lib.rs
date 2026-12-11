@@ -83,7 +83,9 @@ pub fn schedule_on_sheet(
     Some(schedule::drawing_split(&table, &view.name, view.scale, label, split))
 }
 
-pub use sheet::{MARGIN, PlacedTitle, PlacedViewport, Sheet, SheetEnv, compose as compose_sheet, title_block_drawing};
+pub use sheet::{
+    MARGIN, PlacedCrop, PlacedTitle, PlacedViewport, Sheet, SheetEnv, compose as compose_sheet, title_block_drawing,
+};
 pub use sun_path::{SunDiagram, SunLabel, SunLabelKind, SunLine, SunLineKind, SunText, diagram as sun_diagram};
 
 use cc_core::{Project, View, ViewKind};
