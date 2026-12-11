@@ -87,6 +87,7 @@ mod roof_notch;
 mod room_separators;
 mod rvt;
 mod schedule_def;
+mod schedule_split;
 mod section_marks;
 mod shaft;
 mod sheet_numbers;
