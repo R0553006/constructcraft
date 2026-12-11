@@ -428,7 +428,7 @@ pub struct ViewBar {
     pub scale: Option<u32>,
     pub detail: Option<cc_core::DetailLevel>,
     pub style: Option<cc_core::VisualStyle>,
-    /// Crop View and Crop Region Visible, for views that can be cropped.
+    /// Clip to Crop and Show Crop Outline, for views that can be cropped.
     pub crop: Option<(bool, bool)>,
 }
 
@@ -585,7 +585,7 @@ pub fn view_toolbar(
         }
     }
 
-    // Crop View and Crop Region Visible: toggles, lit while on (the same
+    // Clip to Crop and Show Crop Outline: toggles, lit while on (the same
     // switches as the view's Graphics properties).
     if let Some((crop_on, region_on)) = bar_of.crop {
         for (what, icon, on, name) in [

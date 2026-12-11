@@ -113,8 +113,8 @@ impl CropOffsets {
     }
 }
 
-/// How a view uses its crop ([`View::crop`]) through Crop View, Crop
-/// Region Visible and Annotation Crop: whether it clips the model, whether
+/// How a view uses its crop ([`View::crop`]) through Clip to Crop, Crop
+/// Region Visible and Annotation Margin: whether it clips the model, whether
 /// its boundary shows on screen, and whether annotations are clipped at a
 /// second boundary outside it. The boundary is drawn over the view in the
 /// application only, so it never reaches sheets, prints or exports unless
@@ -124,13 +124,13 @@ impl CropOffsets {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CropSettings {
-    /// Crop View: nothing of the model is drawn outside the crop. Off, the
+    /// Clip to Crop: nothing of the model is drawn outside the crop. Off, the
     /// crop is kept (and may show) but clips nothing.
     pub active: bool,
-    /// Crop Region Visible: the crop's boundary is drawn in the view (with
+    /// Show Crop Outline: the crop's boundary is drawn in the view (with
     /// its grips when picked); it never clips by itself.
     pub visible: bool,
-    /// Annotation Crop: annotations (texts, tags, dimensions, notes, marks,
+    /// Annotation Margin: annotations (texts, tags, dimensions, notes, marks,
     /// grid bubbles, level heads) are kept when they lie within a second
     /// boundary `offsets` outside the crop, and dropped whole otherwise,
     /// instead of being cut at the crop.
@@ -140,7 +140,7 @@ pub struct CropSettings {
     /// Draw the boundary on sheets, prints and exports too (by default it is
     /// left off them, even while it shows on screen).
     pub printed: bool,
-    /// Far Clipping of an elevation: nothing farther than this from its
+    /// Depth Limit of an elevation: nothing farther than this from its
     /// marker in plan (as the lowest floor plan that moved it shows it), meters, is drawn;
     /// `None` draws all of it. (A section's far clip is its `depth`.)
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -152,7 +152,7 @@ pub struct CropSettings {
     /// annotation crop are measured in the turned view (see [`Self::frame`]).
     #[serde(skip_serializing_if = "is_zero")]
     pub rotation: f64,
-    /// Edit Crop: a polygon in the view's coordinates the view is clipped to
+    /// Edit Crop Shape: a polygon in the view's coordinates the view is clipped to
     /// instead of the rectangle (the view's `crop` is then its bounds).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shape: Option<Vec<DVec2>>,
@@ -364,7 +364,7 @@ impl CropSettings {
     }
 
     /// The rectangle around what the view shows, in the turned view: the
-    /// crop rectangle itself, upright (the shape's bounds with Edit Crop).
+    /// crop rectangle itself, upright (the shape's bounds with Edit Crop Shape).
     pub fn frame_bounds(&self, crop: CropBox) -> CropBox {
         if let Some(s) = self.shape.as_ref().filter(|s| is_simple_polygon(s)) {
             let f: Vec<DVec2> = s.iter().map(|p| self.frame(*p)).collect();

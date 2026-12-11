@@ -191,7 +191,7 @@ pub fn generate_temporary(
             d
         }
         ViewKind::Elevation { direction } => {
-            // Far Clipping: measured from the elevation's marker in plan.
+            // Depth Limit: measured from the elevation's marker in plan.
             let far = view.crop_settings.far_clip.and_then(|offset| {
                 let marker = plan::elevation_marker(project, geom, view)?;
                 Some(projected::elevation_depth(*direction, marker) + offset)
@@ -286,12 +286,12 @@ pub fn generate_temporary(
         let settings = &view.crop_settings;
         let annotation = callout::Clip::annotation(settings, rect, view.scale);
         let clip = callout::Clip::new(rect, settings.region(rect));
-        // Crop View off keeps the crop (it may still show) but clips nothing.
+        // Clip to Crop off keeps the crop (it may still show) but clips nothing.
         if settings.active {
             callout::crop(&mut d, project, view.id, &clip, annotation.as_ref());
         }
         // The boundary goes on paper only when asked: on screen the
-        // application draws it over the view (see `Crop Region Visible`).
+        // application draws it over the view (see `Show Crop Outline`).
         if settings.visible && settings.printed {
             callout::boundary(&mut d, &clip.outline(), annotation.as_ref());
         }

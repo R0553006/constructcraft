@@ -1,6 +1,6 @@
 //! The crop region in the app: the Graphics rows of a view's
-//! properties switch Crop View (the crop clips the model), Crop Region
-//! Visible (its boundary shows in the view) and Annotation Crop (with its
+//! properties switch Clip to Crop (the crop clips the model), Show Crop
+//! Outline (its boundary shows in the view) and Annotation Margin (with its
 //! offsets on paper), and whether the boundary is printed; the view bar has
 //! the first two as toggles. The boundary is drawn over the view here, so
 //! it never reaches sheets or exports unless it is printed (then the view's
@@ -11,11 +11,11 @@
 //! callout follow the view's own definition.
 //!
 //! The crop can also be turned (Crop Rotation) or edited into any simple
-//! polygon (Edit Crop: its corners are dragged, a double click on a side
-//! adds one, on a corner takes it away; Reset Crop goes back to the
+//! polygon (Edit Crop Shape: its corners are dragged, a double click on a side
+//! adds one, on a corner takes it away; Reset Crop Shape goes back to the
 //! rectangle). View breaks leave strips of the view out where it is placed
 //! on sheets: they show here as shaded strips whose sides are dragged.
-//! An elevation's Far Clipping sits with its extents.
+//! An elevation's Depth Limit sits with its extents.
 
 use crate::paint::{HIGHLIGHT, PREVIEW, Xf};
 use crate::state::AppState;
@@ -44,12 +44,12 @@ fn crop_of(view: &View) -> Option<CropBox> {
     view.kind.croppable().then_some(view.crop).flatten().filter(CropBox::is_valid)
 }
 
-/// Whether Crop View is on: the view has a crop and it clips.
+/// Whether Clip to Crop is on: the view has a crop and it clips.
 pub fn crop_view_on(view: &View) -> bool {
     crop_of(view).is_some() && view.crop_settings.active
 }
 
-/// Whether Crop Region Visible is on: the view has a crop and shows it.
+/// Whether Show Crop Outline is on: the view has a crop and shows it.
 pub fn region_visible(view: &View) -> bool {
     crop_of(view).is_some() && view.crop_settings.visible
 }
@@ -173,7 +173,7 @@ pub fn rows(ui: &mut Ui, state: &mut AppState, id: ViewId) {
             state.session.doc.break_merge();
         }
     }
-    // Edit Crop: the outline becomes corners to drag; Reset Crop, the rectangle again.
+    // Edit Crop Shape: the outline becomes corners to drag; Reset Crop Shape, the rectangle again.
     row(ui, "", |ui| {
         ui.horizontal(|ui| {
             let edit = ui.button(t!("action-edit-crop")).on_hover_text(t!("tip-edit-crop"));
@@ -260,7 +260,7 @@ pub fn rows(ui: &mut Ui, state: &mut AppState, id: ViewId) {
     }
 }
 
-/// An elevation's Far Clipping (nothing farther than the offset from the
+/// An elevation's Depth Limit (nothing farther than the offset from the
 /// elevation's marker in plan is drawn) for its Extents section.
 pub fn far_clip_rows(ui: &mut Ui, state: &mut AppState, id: ViewId) {
     let Some(view) = state.project().view(id) else { return };
@@ -652,7 +652,7 @@ pub fn handle(
         _ => {}
     }
 
-    // Edit Crop: a double click on a side adds a corner there, on a corner
+    // Edit Crop Shape: a double click on a side adds a corner there, on a corner
     // takes it away (a shape keeps three).
     if picked
         && resp.double_clicked()
@@ -688,8 +688,8 @@ pub fn handle(
     false
 }
 
-/// The view bar's crop toggles of view `id`: (Crop View, Crop Region
-/// Visible), for views that can be cropped.
+/// The view bar's crop toggles of view `id`: (Clip to Crop, Show Crop
+/// Outline), for views that can be cropped.
 pub fn bar_state(view: &View) -> Option<(bool, bool)> {
     view.kind.croppable().then(|| (crop_view_on(view), region_visible(view)))
 }

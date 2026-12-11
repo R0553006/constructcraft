@@ -3446,7 +3446,7 @@ fn view_sections(ui: &mut Ui, state: &mut AppState, id: ViewId) {
                     crate::engine_edit::view(state, id, None, |v| v.detail = detail);
                 }
             }
-            // Plans, sections and elevations: Crop View, Crop Region Visible, Annotation Crop.
+            // Plans, sections and elevations: Clip to Crop, Show Crop Outline, Annotation Margin.
             crate::crop_ui::rows(ui, state, id);
             // Plans, elevations and sections can draw the reinforcement over the model.
             if view.kind.takes_rebar() {

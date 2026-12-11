@@ -1,5 +1,5 @@
-//! Crop settings (Crop View, Crop Region Visible and Annotation
-//! Crop): Crop View switches the clipping on and off without losing the
+//! Crop settings (Clip to Crop, Show Crop Outline and Annotation
+//! Margin): Clip to Crop switches the clipping on and off without losing the
 //! crop, the boundary never reaches the drawing unless it is printed, and
 //! none of it moves the marks of the view in other views.
 
@@ -246,7 +246,7 @@ fn detail_items_clip_at_the_crop_and_notes_stay_whole() {
         .fold(f64::NEG_INFINITY, f64::max);
     assert!((reach - 4.0).abs() < 1e-9, "{reach}");
     assert!(d.prims.iter().any(|p| matches!(p, Prim::Text { text, .. } if text == "NOTE")), "the note is kept");
-    // Crop View off: the line runs its whole length.
+    // Clip to Crop off: the line runs its whole length.
     run(&mut s, "view_set", json!({"view": plan.0, "crop_settings": {"active": false}}));
     let d = s.drawing(plan).unwrap();
     assert!(d.prims.iter().any(|p| matches!(p, Prim::Line { b, element: Some(e), .. } if e.0 == line && b.x > 7.9)));

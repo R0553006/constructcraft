@@ -1,8 +1,8 @@
 //! The crop region of a 3D view on screen: the crop goes
 //! with the camera (see [`cc_core::View::drawn_crop`]), so it is a rectangle
 //! about the screen's center, as large as it is on the model at the
-//! camera's target. With Crop View on, what lies outside it is hidden; with
-//! Crop Region Visible, its boundary shows (the annotation crop dashed
+//! camera's target. With Clip to Crop on, what lies outside it is hidden; with
+//! Show Crop Outline, its boundary shows (the annotation crop dashed
 //! outside it), a click on it picks it, and with the Select tool the grips
 //! on the sides of both resize the crop or set the annotation crop's offsets.
 
@@ -199,7 +199,7 @@ fn dashed(painter: &Painter, r: Rect, stroke: Stroke) {
     painter.extend(Shape::dashed_line(&c, stroke, 6.0, 4.0));
 }
 
-/// Draw the crop of 3D `view` over its image: what Crop View hides, the
+/// Draw the crop of 3D `view` over its image: what Clip to Crop hides, the
 /// boundary and the annotation crop when visible (with their grips when
 /// `picked`), and what is being dragged (see [`Input`]).
 pub fn paint(painter: &Painter, view: &View, camera: &CameraState, rect: Rect, picked: bool, input: &Input) {
