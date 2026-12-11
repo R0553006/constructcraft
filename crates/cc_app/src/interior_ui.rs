@@ -3,20 +3,22 @@
 //! space clicked in a floor plan, four directions or a view per wall as the
 //! options bar says; *Interior Elevations* for the selected rooms (their
 //! Modify tab and right-click menu); the marker's properties (its mode, a
-//! checkbox per side or wall, its turn or distances, its room); a view's
-//! *Automatic extents*; and a double click on a marker's arrow, which opens
-//! its view.
+//! checkbox per side or wall, its turn or distances, its labels and arrows,
+//! its room); a view's *Automatic extents* and *Cut surroundings*, and its
+//! crop region resized by its sides in the view (which turns the automatic
+//! extents off); and a double click on a marker's arrow, which opens its view.
 
-use crate::paint::{PREVIEW, Xf};
+use crate::paint::{HIGHLIGHT, PREVIEW, Xf};
 use crate::state::AppState;
 use crate::t;
 use crate::table::{readonly_row, row, section};
-use cc_core::interior::{Face, FaceMode, InteriorMarker, Side};
-use cc_core::{ElementId, ElementKind, LevelId, ViewId, ViewKind};
+use cc_core::interior::{Arrows, Face, FaceMode, InteriorMarker, Labels, Side};
+use cc_core::{CropBox, ElementId, ElementKind, LevelId, ViewId, ViewKind};
 use cc_engine::Ref;
 use cc_engine::commands::interior::{InteriorElevationFacesSet, InteriorElevationModeSet, InteriorElevationsCreate};
 use cc_views::Drawing2D;
 use egui::{DragValue, Painter, Pos2, Response, Stroke, Ui};
+use glam::DVec2;
 
 /// The translated name of a side.
 fn side_label(side: Side) -> String {
@@ -31,16 +33,8 @@ fn side_label(side: Side) -> String {
 /// The label of the `index`th wall around a marker: *Wall A*, *Wall B*…
 /// (letters, so they are not taken for the numbers of the views).
 fn wall_label(index: usize) -> String {
-    let mut letters = String::new();
-    let mut n = index;
-    loop {
-        letters.insert(0, char::from(b'A' + (n % 26) as u8));
-        if n < 26 {
-            break;
-        }
-        n = n / 26 - 1;
-    }
-    format!("{} {letters}", t!("tool-wall"))
+    let n = u32::try_from(index).unwrap_or(u32::MAX - 1).saturating_add(1);
+    format!("{} {}", t!("tool-wall"), cc_core::interior::letters(n))
 }
 
 /// The walls marker `id` can show, found once per change of the document
@@ -326,6 +320,7 @@ pub fn props(ui: &mut Ui, state: &mut AppState, id: ElementId, m: &InteriorMarke
                 }
             }
         }
+        style_rows(ui, state, id, &m);
         let room = m.room.and_then(|r| match state.project().element(r).map(|e| &e.kind) {
             Some(ElementKind::Room(room)) => Some(format!("{} {}", room.number, room.name).trim().to_string()),
             _ => None,
@@ -335,11 +330,27 @@ pub fn props(ui: &mut Ui, state: &mut AppState, id: ElementId, m: &InteriorMarke
 }
 
 /// An interior elevation's own rows: *Automatic extents* (off, the view
-/// keeps the crop it has now, which can then be dragged).
+/// keeps the crop it has now, which can then be dragged) and, with them,
+/// *Cut surroundings* (the walls, floor and ceiling cut around the space).
 pub fn view_rows(ui: &mut Ui, state: &mut AppState, id: ViewId) {
     let Some(view) = state.project().view(id).cloned() else { return };
-    let ViewKind::InteriorElevation { auto_extents, .. } = view.kind else { return };
+    let ViewKind::InteriorElevation { auto_extents, surroundings, .. } = view.kind else { return };
     section(ui, "interior-extents", t!("section-extents"), |ui| {
+        if auto_extents {
+            let mut on = surroundings;
+            let label = t!("prop-interior-surroundings");
+            let r = row(ui, &label, |ui| crate::table::checkbox(ui, &mut on));
+            let checked = on;
+            r.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, checked, &label));
+            if r.on_hover_text(t!("prop-interior-surroundings-tip")).changed() {
+                crate::engine_edit::view(state, id, None, |v| {
+                    if let ViewKind::InteriorElevation { surroundings, .. } = &mut v.kind {
+                        *surroundings = on;
+                    }
+                });
+                return;
+            }
+        }
         let mut on = auto_extents;
         let label = t!("prop-auto-extents");
         let r = row(ui, &label, |ui| crate::table::checkbox(ui, &mut on));
@@ -360,4 +371,152 @@ pub fn view_rows(ui: &mut Ui, state: &mut AppState, id: ViewId) {
             }
         });
     });
+}
+
+/// The marker's labels (numbers or letters) and arrows (filled or outlined),
+/// through `element_set`.
+fn style_rows(ui: &mut Ui, state: &mut AppState, id: ElementId, m: &InteriorMarker) {
+    let labels_label = |l: Labels| match l {
+        Labels::Numbers => t!("interior-labels-numbers"),
+        Labels::Letters => t!("interior-labels-letters"),
+    };
+    let mut labels = m.labels;
+    row(ui, &t!("prop-interior-labels"), |ui| {
+        egui::ComboBox::from_id_salt(("interior-labels", id.0)).selected_text(labels_label(labels)).show_ui(ui, |ui| {
+            for option in [Labels::Numbers, Labels::Letters] {
+                ui.selectable_value(&mut labels, option, labels_label(option));
+            }
+        });
+    });
+    let arrows_label = |a: Arrows| match a {
+        Arrows::Filled => t!("interior-arrows-filled"),
+        Arrows::Outlined => t!("interior-arrows-outlined"),
+    };
+    let mut arrows = m.arrows;
+    row(ui, &t!("prop-interior-arrows"), |ui| {
+        egui::ComboBox::from_id_salt(("interior-arrows", id.0)).selected_text(arrows_label(arrows)).show_ui(ui, |ui| {
+            for option in [Arrows::Filled, Arrows::Outlined] {
+                ui.selectable_value(&mut arrows, option, arrows_label(option));
+            }
+        });
+    });
+    if labels != m.labels || arrows != m.arrows {
+        crate::engine_edit::element(state, id, None, |e| {
+            if let ElementKind::InteriorMarker(m) = &mut e.kind {
+                m.labels = labels;
+                m.arrows = arrows;
+            }
+        });
+    }
+}
+
+/// Screen distance at which a side of a crop region is grabbed, points.
+const CROP_GRIP_PX: f32 = 7.0;
+
+/// The handles of a crop region's sides: left, bottom, right and top, at
+/// the middle of each.
+fn crop_grips(rect: CropBox) -> [DVec2; 4] {
+    let mid = (rect.min + rect.max) * 0.5;
+    [
+        DVec2::new(rect.min.x, mid.y),
+        DVec2::new(mid.x, rect.min.y),
+        DVec2::new(rect.max.x, mid.y),
+        DVec2::new(mid.x, rect.max.y),
+    ]
+}
+
+/// `rect` with side `side` (as [`crop_grips`] counts them) moved to `to`.
+pub fn crop_moved(rect: CropBox, side: usize, to: DVec2) -> CropBox {
+    let (mut min, mut max) = (rect.min, rect.max);
+    match side {
+        0 => min.x = to.x,
+        1 => min.y = to.y,
+        2 => max.x = to.x,
+        _ => max.y = to.y,
+    }
+    CropBox::new(min, max)
+}
+
+/// The crop region of the active interior elevation under the Select tool:
+/// its outline and a handle on each side, even while its extents are
+/// automatic. Dragging a handle gives the view that crop as its own and
+/// turns the automatic extents off, in one `view_set` (one undo step).
+/// Returns `true` when it took the pointer this frame.
+pub fn crop_handles(
+    ui: &Ui,
+    resp: &Response,
+    painter: &Painter,
+    state: &mut AppState,
+    xf: &Xf,
+    drawing: &Drawing2D,
+) -> bool {
+    let Some(id) = state.active_view else { return false };
+    if !matches!(state.project().view(id).map(|v| &v.kind), Some(ViewKind::InteriorElevation { .. })) {
+        return false;
+    }
+    let dragging = match state.interaction.drag {
+        Some(crate::tools::Drag::InteriorCrop { view, side, rect }) if view == id => Some((side, rect)),
+        _ => None,
+    };
+    let Some(rect) = drawing.crop.filter(|r| r.is_valid()) else { return false };
+    let stroke = Stroke::new(1.0, HIGHLIGHT.gamma_multiply(0.6));
+    let c = rect.corners();
+    for i in 0..4 {
+        painter.line_segment([xf.to_screen(c[i]), xf.to_screen(c[(i + 1) % 4])], stroke);
+    }
+    let raw = resp.hover_pos().map(|p| xf.to_world(p));
+    if let Some((side, start)) = dragging {
+        let mut moved = None;
+        if let Some(raw) = raw.or(state.cursor) {
+            let step = crate::tools::round_step(xf.scale);
+            let next = crop_moved(start, side, (raw / step).round() * step);
+            let corners = next.corners();
+            for i in 0..4 {
+                painter.line_segment(
+                    [xf.to_screen(corners[i]), xf.to_screen(corners[(i + 1) % 4])],
+                    Stroke::new(2.0, PREVIEW),
+                );
+            }
+            let size = next.size();
+            crate::tools::label(
+                painter,
+                xf.to_screen(raw),
+                format!("{} × {}", cc_views::format::length(size.x), cc_views::format::length(size.y)),
+            );
+            moved = (next.is_valid() && next != start).then_some(next);
+        }
+        if resp.drag_stopped() {
+            state.interaction.drag = None;
+            if let Some(next) = moved {
+                crate::engine_edit::view(state, id, None, |v| {
+                    if let ViewKind::InteriorElevation { auto_extents, .. } = &mut v.kind {
+                        *auto_extents = false;
+                    }
+                    v.crop = Some(next);
+                });
+            }
+        }
+        return true;
+    }
+    if state.interaction.drag.is_some() {
+        return false;
+    }
+    let grips = crop_grips(rect).map(|g| xf.to_screen(g));
+    for p in grips {
+        let r = egui::Rect::from_center_size(p, egui::vec2(8.0, 8.0));
+        painter.rect_filled(r, 1.5, egui::Color32::WHITE);
+        painter.rect_stroke(r, 1.5, Stroke::new(1.5, HIGHLIGHT), egui::StrokeKind::Middle);
+    }
+    let grip_at = |p: Pos2| grips.iter().position(|g| g.distance(p) <= CROP_GRIP_PX);
+    if resp.hover_pos().and_then(grip_at).is_some() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+    }
+    if resp.drag_started_by(egui::PointerButton::Primary) {
+        let origin = ui.input(|i| i.pointer.press_origin()).unwrap_or_default();
+        if let Some(side) = grip_at(origin) {
+            state.interaction.drag = Some(crate::tools::Drag::InteriorCrop { view: id, side, rect });
+            return true;
+        }
+    }
+    false
 }
