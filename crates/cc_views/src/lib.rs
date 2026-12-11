@@ -240,7 +240,8 @@ pub fn generate_temporary(
         d.crop = Some(rect);
     }
     // The floor and the ceiling of an interior elevation's space, as cut
-    // lines over what the crop left (they are the crop's own bottom and top).
+    // lines over what the crop left (the crop's own bottom and top, or
+    // inside it when the crop takes in the surroundings).
     if let Some(rect) = space.filter(|r| r.is_valid()) {
         let [a, b, c, e] = rect.corners();
         d.line(a, b, LineStyle::Cut, None);

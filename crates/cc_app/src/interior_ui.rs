@@ -425,14 +425,19 @@ fn crop_grips(rect: CropBox) -> [DVec2; 4] {
     ]
 }
 
-/// `rect` with side `side` (as [`crop_grips`] counts them) moved to `to`.
+/// The least width or height a dragged crop keeps, meters.
+const MIN_CROP: f64 = 0.1;
+
+/// `rect` with side `side` (as [`crop_grips`] counts them) moved to `to`,
+/// stopping short of the opposite side (a side dragged past it does not
+/// turn the crop inside out).
 pub fn crop_moved(rect: CropBox, side: usize, to: DVec2) -> CropBox {
     let (mut min, mut max) = (rect.min, rect.max);
     match side {
-        0 => min.x = to.x,
-        1 => min.y = to.y,
-        2 => max.x = to.x,
-        _ => max.y = to.y,
+        0 => min.x = to.x.min(max.x - MIN_CROP),
+        1 => min.y = to.y.min(max.y - MIN_CROP),
+        2 => max.x = to.x.max(min.x + MIN_CROP),
+        _ => max.y = to.y.max(min.y + MIN_CROP),
     }
     CropBox::new(min, max)
 }

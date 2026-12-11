@@ -119,8 +119,10 @@ pub struct InteriorMarker {
 pub enum Labels {
     /// 1, 2, 3… (clockwise from north).
     #[default]
+    #[serde(alias = "numbers")]
     Numbers,
     /// A, B, C… in the order of the numbers (after Z: AA, AB…).
+    #[serde(alias = "letters")]
     Letters,
 }
 
@@ -167,8 +169,10 @@ pub fn letters(number: u32) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Arrows {
     #[default]
+    #[serde(alias = "filled")]
     Filled,
     /// Their outline alone.
+    #[serde(alias = "outlined")]
     Outlined,
 }
 

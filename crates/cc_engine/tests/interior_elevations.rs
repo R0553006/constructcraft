@@ -592,6 +592,36 @@ fn a_dragged_crop_turns_the_automatic_extents_off_in_one_step() {
     assert_eq!(s.drawing(view).unwrap().crop, Some(auto));
 }
 
+/// Turning the automatic extents off with the crop they had keeps the
+/// drawing: the walls cut beside the space stay (the crop, not the space's
+/// inner faces, bounds the drawing across).
+#[test]
+fn a_crop_set_by_hand_keeps_the_cut_walls_beside_the_space() {
+    let mut s = Session::default();
+    let (_, room) = kitchen(&mut s);
+    let out = run(&mut s, "interior_elevations_create", json!({"room": room, "sides": ["north"]}));
+    let view = view_of(&out, "north");
+    let across = |s: &mut Session| {
+        let d = s.drawing(view).unwrap();
+        d.prims
+            .iter()
+            .filter_map(|p| match p {
+                // The model's lines (not the crop's frame or the space's cut lines).
+                Prim::Line { a, b, element: Some(_), .. } => Some((a.x.min(b.x), a.x.max(b.x))),
+                _ => None,
+            })
+            .fold((f64::MAX, f64::MIN), |(lo, hi), (a, b)| (lo.min(a), hi.max(b)))
+    };
+    let auto = s.drawing(view).unwrap().crop.unwrap();
+    let before = across(&mut s);
+    let space = s.drawing(view).unwrap().crop.unwrap();
+    assert!(before.0 < space.min.x + 0.1 && before.1 > space.max.x - 0.1, "the walls beside are cut: {before:?}");
+    let crop = [[auto.min.x, auto.min.y], [auto.max.x, auto.max.y]];
+    run(&mut s, "view_set", json!({"view": view.0, "params": {"auto_extents": false}, "crop": crop}));
+    let after = across(&mut s);
+    assert!((after.0 - before.0).abs() < 1e-6 && (after.1 - before.1).abs() < 1e-6, "{before:?} {after:?}");
+}
+
 /// The texts and the arrows a plan draws for marker `marker`: each text's
 /// position and label, and each arrow's corners (fills of three points).
 fn marker_marks(s: &mut Session, marker: u64) -> (Vec<(DVec2, String)>, Vec<Vec<DVec2>>, f64) {
@@ -711,6 +741,9 @@ fn markers_label_views_with_letters_and_outline_their_arrows() {
     assert_eq!(black(&mut s), (4, 4));
     run(&mut s, "element_set", json!({"id": marker, "params": {"arrows": "Outlined"}}));
     assert_eq!(black(&mut s), (0, 4));
+    // element_set takes the lowercase codes interior_elevations_create takes.
+    run(&mut s, "element_set", json!({"id": marker, "params": {"arrows": "filled"}}));
+    assert_eq!(black(&mut s), (4, 4));
     assert_eq!(
         fails(&mut s, "interior_elevations_create", json!({"room": room, "labels": "roman"})),
         ErrorCode::InvalidArguments

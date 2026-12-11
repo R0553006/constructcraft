@@ -122,10 +122,11 @@ pub fn try_resolve(project: &Project, geom: &ModelGeometry, view: &View) -> Resu
         (None, view.crop)
     };
     // Across, the drawing keeps what the crop does (the walls beside the
-    // space with its surroundings), and no more than the space without a crop.
+    // space with its surroundings, or as far as a crop dragged by hand), and
+    // no more than the space without a crop.
     frame.crop_x = Some(match crop.filter(CropBox::is_valid) {
-        Some(c) if auto_extents => (c.min.x, c.max.x),
-        _ => (xa, xb),
+        Some(c) => (c.min.x, c.max.x),
+        None => (xa, xb),
     });
     Ok(Resolved { frame, crop: crop.filter(CropBox::is_valid), space: space.filter(CropBox::is_valid) })
 }
@@ -141,10 +142,13 @@ fn around(project: &Project, geom: &ModelGeometry, level: cc_core::LevelId, at: 
         .filter(|z| *z < z0 - 1e-6 && *z >= z0 - MAX_WALL)
         .reduce(f64::max)
         .map_or(wall, |z| z0 - z);
-    let above = faces_over(geom, at, &[Category::Ceiling, Category::Floor, Category::Roof], false)
-        .filter(|z| *z > top + 1e-6 && *z <= top + MAX_WALL)
-        .reduce(f64::min)
-        .map_or(wall, |z| z - top);
+    // Above, the slab's top (a floor or roof over a suspended ceiling's
+    // plenum), else the ceiling's own.
+    let top_of = |categories: &[Category]| {
+        faces_over(geom, at, categories, false).filter(|z| *z > top + 1e-6 && *z <= top + MAX_WALL).reduce(f64::min)
+    };
+    let above =
+        top_of(&[Category::Floor, Category::Roof]).or_else(|| top_of(&[Category::Ceiling])).map_or(wall, |z| z - top);
     let pad = |m: f64| if m.is_finite() { m.max(0.0) + SURROUNDINGS_PAD } else { SURROUNDINGS_PAD };
     CropBox::new(
         DVec2::new(space.min.x - pad(wall), z0 - pad(below)),
