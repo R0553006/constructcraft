@@ -57,9 +57,9 @@ pub enum Icon {
     ZoomFit,
     DetailLevel,
     VisualStyle,
-    /// The view bar's Crop View toggle.
+    /// The view bar's Clip to Crop toggle.
     CropView,
-    /// The view bar's Crop Region Visible toggle.
+    /// The view bar's Show Crop Outline toggle.
     CropRegion,
     ProjectInfo,
     SiteLocation,
