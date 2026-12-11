@@ -100,7 +100,7 @@ fn weight_text(mm: f64) -> String {
 /// a button that deletes it.
 fn project_styles(ui: &mut Ui, state: &mut AppState, draft: &mut Option<(LineStyleId, String)>) {
     let styles: Vec<_> = state.project().line_styles.values().cloned().collect();
-    let used: Vec<usize> = styles.iter().map(|s| state.project().line_style_users(s.id).len()).collect();
+    let used: Vec<usize> = styles.iter().map(|s| state.project().line_style_use_count(s.id)).collect();
     settings::list_title(ui, &t!("ls-project"), Some(styles.len()), |ui| {
         let r = ui.scope(|ui| {
             settings::framed(ui);

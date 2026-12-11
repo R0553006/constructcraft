@@ -220,9 +220,10 @@ impl Command for ViewGraphicsGet {
 /// their function, its subcategories. The marks a view draws of other
 /// views have categories too: `sectionmark` (sections in plans),
 /// `elevationmark` (elevation markers in plans) and `calloutmark` (callouts
-/// in their parent views); they only show or hide those marks (their
-/// overrides do not change them). Refused when the view's template
-/// controls its categories.
+/// in their parent views); of their overrides `halftone` and the
+/// `projection_lines` color go to the whole mark, the line weight and
+/// pattern to a section's line. Refused when the view's template controls
+/// its categories.
 #[derive(Debug, Deserialize, Serialize, JsonSchema, Default)]
 #[serde(deny_unknown_fields)]
 pub struct ViewGraphicsSet {

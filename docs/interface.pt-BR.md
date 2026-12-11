@@ -148,7 +148,7 @@ As teclas de duas letras funcionam com o foco numa vista e nenhum campo de texto
 
 ## Navegando nas vistas
 
-Nas vistas 2D e 3D a roda do mouse dá zoom em torno do cursor e arrastar com o botão do meio (ou, nas vistas 3D, com o direito) move a vista; um clique duplo com o botão do meio enquadra a vista. Nas vistas 3D, arrastar com o botão esquerdo (ou Shift e o botão do meio) orbita: em torno do meio do que está selecionado, que fica onde está na tela, ou em torno do alvo da vista quando nada está selecionado. No trackpad, dois dedos movem a vista e o gesto de pinça dá zoom; no Mac, Cmd com dois dedos também dá zoom. As vistas distinguem o trackpad da roda pela rolagem que ele informa (em pontos, não em linhas); *Preferências → Desenho e navegação → Rolagem do trackpad move a vista* desliga isso, e então qualquer rolagem dá zoom (para um mouse que informa a roda como um trackpad). Os editores de componente, de perfil e de carimbo, o editor de programação visual e o mapa do terreno funcionam do mesmo jeito.
+Nas vistas 2D e 3D a roda do mouse dá zoom em torno do cursor e arrastar com o botão do meio (ou, nas vistas 3D, com o direito) move a vista; um clique duplo com o botão do meio enquadra a vista. Nas vistas 3D, arrastar com o botão esquerdo (ou Shift e o botão do meio) orbita: em torno do meio do que está selecionado, que fica onde está na tela, ou em torno do alvo da vista quando nada está selecionado. Numa vista 3D as setas do teclado movem a câmera enquanto a vista é a ativa: **Cima** para a frente, **Baixo** para trás, **Esquerda** e **Direita** para os lados, na horizontal e para onde a câmera olha, mais rápido quanto mais longe a câmera está do que olha, e três vezes mais rápido com Shift (numa vista 3D ortogonal, em que ir para a frente nada mudaria, Cima e Baixo dão zoom). No trackpad, dois dedos movem a vista e o gesto de pinça dá zoom; no Mac, Cmd com dois dedos também dá zoom. As vistas distinguem o trackpad da roda pela rolagem que ele informa (em pontos, não em linhas); *Preferências → Desenho e navegação → Rolagem do trackpad move a vista* desliga isso, e então qualquer rolagem dá zoom (para um mouse que informa a roda como um trackpad). Os editores de componente, de perfil e de carimbo, o editor de programação visual e o mapa do terreno funcionam do mesmo jeito.
 
 ## Selecionar em vistas 2D
 
@@ -292,6 +292,17 @@ Um tipo de telhado define a **telha** e a **estrutura**, na seção *Cobertura e
 - **Plantas** desenham o contorno do platô com sua cota, traços sobre os taludes (longos e curtos alternados, os curtos a partir do topo do talude), a linha de offset e, tracejadas, as curvas de nível do terreno natural onde o platô o alterou. Os cortes cortam a terra conformada e tracejam a linha do terreno natural.
 - **Propriedades**: a cota, os taludes de corte e de aterro (*Do tipo*, ou a inclinação própria do platô, mostrada como 1:n), a área, os volumes de corte e de aterro e o saldo, os avisos (taludes que passam do terreno) e *Editar contorno*. O tipo define as duas inclinações. As tabelas de platôs listam a cota, a área e os volumes, com totais.
 - O platô se move e é excluído com o seu terreno. A exportação IFC guarda os platôs no conjunto de propriedades `ConstructCAD_Pads` do terreno, que a importação lê de volta.
+
+## Linhas de divisa
+
+A divisa de um lote é uma linha de divisa: uma cadeia de linhas e arcos num nível, aberta ou fechada.
+
+- **Massa e Terreno → Linha de divisa → Linha de divisa** (`PL`) a desenha numa planta com as ferramentas de esboço (linhas, arcos, retângulos…); ela pode ficar aberta (um lado junto à rua) ou fechar. *Editar contorno* a redesenha.
+- **Massa e Terreno → Linha de divisa → Por tabela** abre uma tabela de lados, um por linha: distância e rumo a partir do norte verdadeiro, digitado como rumo por quadrante (`N 45°30'00" E`, `S 12 15 30 W`, `N45.5E`) ou azimute em graus (`225.5`), e, numa curva, o raio e o sentido (a distância e o rumo passam a ser os da corda). Linhas são adicionadas e removidas; um rumo que não se lê fica vermelho. Abaixo da tabela, o erro de fechamento (do fim de volta ao início, com seu rumo), a precisão (1:N), a área e o perímetro acompanham o que se digita. *OK* cria a linha a partir do ponto inicial; com *Editar tabela…* de uma linha selecionada, o mesmo diálogo a altera.
+- Os rumos são medidos a partir do norte verdadeiro definido em *Localização do terreno* (do norte do projeto quando não há localização). A linha fica no seu lugar em planta: girar o norte verdadeiro depois muda os rumos mostrados, não a posição.
+- Uma poligonal que não volta a 0,01 m do início é desenhada aberta, sem área; as propriedades mostram o erro de fechamento, para que um levantamento que não fecha fique evidente.
+- **Plantas** do seu nível a desenham em traço ponto ponto mais grosso, com o rumo de cada trecho acima e a distância abaixo (numa curva, o comprimento do arco e o raio); *Rumos e distâncias* nas propriedades desliga os rótulos. Sua categoria, *Linhas de divisa*, pode ser ocultada ou ter o estilo alterado nos gráficos da vista.
+- **Propriedades**: área (linhas fechadas), perímetro, número de lados, erro de fechamento e precisão. Tabelas de linhas de divisa listam área, perímetro e erro de fechamento. Nenhuma vista 3D, corte ou entidade IFC a mostra.
 
 ## Guarda-corpos e seus hospedeiros
 

@@ -148,7 +148,7 @@ Two-letter keys work while a view has the focus and no text field is being edite
 
 ## Navigating views
 
-In 2D and 3D views the mouse wheel zooms around the cursor and a middle (or, in 3D views, right) drag pans; a middle double-click fits the view. In 3D views a left drag (or Shift and a middle drag) orbits: about the middle of what is selected, which stays where it is on the screen, or about the view's target when nothing is selected. On a trackpad, two fingers pan and a pinch zooms; on a Mac, Cmd and two fingers zoom too. The views tell a trackpad from a wheel by the scroll it reports (points, not lines); *Preferences → Drawing & navigation → Trackpad scrolling pans* turns this off, so that any scrolling zooms (for a mouse that reports its wheel like a trackpad). The component, profile and title block editors, the visual programming editor and the site map work the same way.
+In 2D and 3D views the mouse wheel zooms around the cursor and a middle (or, in 3D views, right) drag pans; a middle double-click fits the view. In 3D views a left drag (or Shift and a middle drag) orbits: about the middle of what is selected, which stays where it is on the screen, or about the view's target when nothing is selected. In a 3D view the arrow keys move the camera while the view is the active one: **Up** forward, **Down** back, **Left** and **Right** sideways, level and the way the camera faces, faster the farther the camera is from what it looks at, and three times as fast with Shift (in an orthographic 3D view, which going forward would not change, Up and Down zoom in and out). On a trackpad, two fingers pan and a pinch zooms; on a Mac, Cmd and two fingers zoom too. The views tell a trackpad from a wheel by the scroll it reports (points, not lines); *Preferences → Drawing & navigation → Trackpad scrolling pans* turns this off, so that any scrolling zooms (for a mouse that reports its wheel like a trackpad). The component, profile and title block editors, the visual programming editor and the site map work the same way.
 
 ## Selecting in 2D views
 
@@ -292,6 +292,17 @@ A roof type sets its **covering** and its **framing**, in the type dialog's *Cov
 - **Plans** draw the pad's outline with its elevation, ticks across its slopes (long and short in turn, the short ones from the top of the slope), the daylight line, and the existing ground's contour lines dashed where the pad changed it. Sections cut the graded earth and dash the existing ground line.
 - **Properties**: the elevation, the cut and fill slopes (*By type*, or the pad's own ratio, shown as 1:n), the area, the cut and fill volumes and the net, any warning (the slopes reach past the terrain), and *Edit Boundary*. The type sets the two ratios. Pad schedules list the elevation, area and volumes, with totals.
 - The pad moves and is deleted with its terrain. IFC export keeps its pads in the terrain's `ConstructCAD_Pads` property set, which import reads back.
+
+## Property lines
+
+The boundary of a lot is a property line: a chain of lines and arcs on a level, open or closed.
+
+- **Massing & Site → Property Line → Property Line** (`PL`) sketches it in a plan with the sketch tools (lines, arcs, rectangles…); it may stay open (one side along a street) or close. *Edit Boundary* redraws it.
+- **Massing & Site → Property Line → By Table** opens a table of courses, one row each: a distance and a bearing from true north, typed as a quadrant bearing (`N 45°30'00" E`, `S 12 15 30 W`, `N45.5E`) or an azimuth in degrees (`225.5`), and, for a curve, its radius and the way it turns (the distance and bearing are then the chord's). Rows are added and removed; a bearing that does not read turns red. Under the table the misclosure (the gap from the end back to the start, with its bearing), the precision (1:N), the area and the perimeter follow what is typed. *OK* makes the line from the start point; with a selected line's *Edit Table…* the same dialog changes it.
+- Bearings are measured from true north as *Site Location* sets it (from project north when the project has no site). The line keeps its place in plan, so turning true north later changes the bearings it shows, not where it lies.
+- A traverse that does not come back within 0.01 m of its start is drawn open, with no area; its properties show the misclosure so a survey that does not close is plain to see.
+- **Plans** of its level draw it in a heavier dash-dot-dot line, with each segment's bearing above it and its distance below (a curve's arc length and radius); *Bearings and distances* in its properties turns the labels off. Its category, *Property lines*, can be hidden or restyled in the view's graphics.
+- **Properties**: area (closed lines), perimeter, number of courses, misclosure and precision. Property line schedules list the area, perimeter and misclosure. No 3D view, section or IFC entity shows it.
 
 ## Railings and their hosts
 

@@ -436,6 +436,24 @@ fn mark_text_rows(ui: &mut Ui, edits: &mut Edits, label: &str, id: (u64, &str), 
     mm_row(ui, edits, &t!("tag-line-size"), &mut text.size, (MIN_TEXT_SIZE, MAX_TEXT_SIZE));
 }
 
+/// The row choosing the line style of a section line: its own pen (the
+/// weight and pattern rows), a built-in style or one of the project's.
+fn line_style_row(
+    ui: &mut Ui,
+    state: &AppState,
+    edits: &mut Edits,
+    tid: ElementTypeId,
+    value: &mut Option<cc_core::LineStyleRef>,
+) {
+    use cc_core::LineStyleRef;
+    use cc_core::detail::DetailStyle;
+    let mut options = vec![(None, t!("mark-line-style-own"))];
+    options.extend(DetailStyle::ALL.iter().map(|d| (Some(LineStyleRef::BuiltIn(*d)), tr(d.key()))));
+    let styles = &state.project().line_styles;
+    options.extend(styles.values().map(|d| (Some(LineStyleRef::Project(d.id)), d.name.clone())));
+    combo_row(ui, edits, &t!("mark-line-style"), ("mark-line-style", tid.0), value, &options);
+}
+
 fn mark_sections(ui: &mut Ui, state: &mut AppState, tid: ElementTypeId, kind: MarkKind, style: &MarkStyle) {
     let mut s = style.clone();
     let mut edits = Edits::default();
@@ -465,11 +483,18 @@ fn mark_sections(ui: &mut Ui, state: &mut AppState, tid: ElementTypeId, kind: Ma
         if kind == MarkKind::Section {
             let options: Vec<_> = BubbleEnds::ALL.iter().map(|e| (*e, ends_label(*e))).collect();
             combo_row(ui, &mut edits, &t!("mark-heads"), ("mark-heads", tid.0), &mut s.heads, &options);
-            let r = row(ui, &t!("mark-line-weight"), |ui| {
-                let range = cc_core::tag::MIN_PEN..=cc_core::tag::MAX_PEN;
-                ui.add(crate::properties::weight_drag(&mut s.line_weight).speed(0.01).range(range))
-            });
-            edits.add(&r);
+            line_style_row(ui, state, &mut edits, tid, &mut s.line_style);
+            // A line style gives the line its weight and pattern.
+            if s.line_style.is_none() {
+                let r = row(ui, &t!("mark-line-weight"), |ui| {
+                    let range = cc_core::tag::MIN_PEN..=cc_core::tag::MAX_PEN;
+                    ui.add(crate::properties::weight_drag(&mut s.line_weight).speed(0.01).range(range))
+                });
+                edits.add(&r);
+                let options: Vec<_> = LinePattern::ALL.iter().map(|p| (*p, tr(p.key()))).collect();
+                let id = ("mark-line-pattern", tid.0);
+                combo_row(ui, &mut edits, &t!("mark-line-pattern"), id, &mut s.line_pattern, &options);
+            }
         }
     });
     if s != *style {
