@@ -2519,6 +2519,48 @@ fn a_view_dragged_from_the_browser_lands_on_the_sheet() {
     assert!(center.cmpge(glam::DVec2::ZERO).all() && center.cmple(paper).all(), "{center} on {paper}");
 }
 
+/// A side of a placed view's crop dragged on its sheet (issue #655): the
+/// view gets that crop with Crop View on, the other sides stay where they
+/// were on the sheet, and one undo puts both back.
+#[test]
+fn a_viewport_is_cropped_by_its_sides_on_the_sheet() {
+    let mut state = sample_state();
+    let project = state.project();
+    let sheet = project
+        .views
+        .values()
+        .find(|v| matches!(v.kind, cc_core::ViewKind::Sheet { .. }))
+        .map(|v| v.id)
+        .expect("the sample has a sheet");
+    let view = project
+        .views
+        .values()
+        .find(|v| v.level().is_some() && crate::actions::sheet_of(project, v.id).is_none())
+        .map(|v| v.id)
+        .expect("a plan on no sheet");
+    crate::actions::place_on_sheet_at(&mut state, sheet, view, glam::DVec2::new(300.0, 200.0));
+    let placed = |state: &mut AppState| {
+        state.sheet(sheet).and_then(|s| s.viewports.iter().find(|p| p.view == view).cloned()).expect("placed")
+    };
+    let before = placed(&mut state);
+    let crop = before.crop.expect("a plan's crop is dragged on the sheet");
+    assert!(state.project().view(view).unwrap().crop.is_none(), "no crop of its own yet");
+    let depth = state.session.doc.undo_depth();
+    // The right side, 20 mm in.
+    let to = crate::sheet::crop_side_moved(crop.paper, 2, glam::DVec2::new(crop.paper.max.x - 20.0, 0.0));
+    crate::sheet::crop_from_sheet(&mut state, sheet, before.index, crop, 2, to);
+    assert_eq!(state.session.doc.undo_depth(), depth + 1, "one undo step");
+    let v = state.project().view(view).unwrap().clone();
+    assert!(v.crop.is_some() && v.crop_settings.active, "Crop View on with the view's own crop");
+    let after = placed(&mut state).crop.expect("still cropped");
+    assert!((after.paper.min.x - crop.paper.min.x).abs() < 1e-6, "the left side stays: {after:?} {crop:?}");
+    assert!((after.paper.min.y - crop.paper.min.y).abs() < 1e-6, "the bottom stays: {after:?} {crop:?}");
+    assert!((after.paper.max.x - (crop.paper.max.x - 20.0)).abs() < 1e-6, "{after:?} {crop:?}");
+    state.session.doc.undo();
+    assert!(state.project().view(view).unwrap().crop.is_none());
+    assert_eq!(placed(&mut state).center, before.center);
+}
+
 /// The home screen in both themes, the Open button under the pointer: the
 /// sidebar buttons take the theme's colors (they stayed white in the dark
 /// theme, their light text unreadable).
