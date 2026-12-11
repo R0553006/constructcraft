@@ -3064,6 +3064,7 @@ prop-title-line-auto = Automatisch
 prop-title-reset = Titelposition zurücksetzen
 prop-viewport-show-crop = Zuschnittgrenze zeigen
 tip-viewport-show-crop = Zeichnet die Zuschnittgrenze der Ansicht um dieses Ansichtsfenster auf dem Plan, beim Drucken und Exportieren.
+tip-projection-orthographic-only = Bewehrungs- und Analyse-3D-Ansichten werden auf Plänen und in Exporten immer orthogonal gezeichnet.
 prop-crop-rotation = Zuschnittdrehung
 action-edit-crop = Zuschnitt bearbeiten
 tip-edit-crop = Macht den Zuschnitt zu ziehbaren Ecken: Doppelklick auf eine Seite fügt eine Ecke hinzu, auf eine Ecke entfernt sie.

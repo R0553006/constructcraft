@@ -259,9 +259,14 @@ pub fn generate_temporary(
             }
             d
         }
-        ViewKind::ThreeD { camera, analytical: true, .. } => projected::analytical(project, geom, camera),
+        // Analytical and reinforcement views are drawn orthographic, whatever
+        // their projection: their conventions (a bar seen end-on is a dot) need it.
+        ViewKind::ThreeD { camera, analytical: true, .. } => {
+            projected::analytical(project, geom, &camera.orthographic())
+        }
         // The reinforcement over the model drawn faint, as the 3D view shows it.
         ViewKind::ThreeD { camera, rebar: true, .. } => {
+            let camera = &camera.orthographic();
             over_faint_model(axonometric(project, geom, camera, look), projected::rebar(geom, camera, view.scale))
         }
         ViewKind::ThreeD { camera, .. } => axonometric(project, geom, camera, look),

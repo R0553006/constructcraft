@@ -3064,6 +3064,7 @@ prop-title-line-auto = Automático
 prop-title-reset = Restaurar posição do título
 prop-viewport-show-crop = Mostrar limite do recorte
 tip-viewport-show-crop = Desenha o limite do recorte da vista em volta desta janela na folha, nas impressões e exportações.
+tip-projection-orthographic-only = Vistas 3D de armadura e analíticas são sempre desenhadas ortogonais nas pranchas e nas exportações.
 prop-crop-rotation = Rotação do recorte
 action-edit-crop = Editar recorte
 tip-edit-crop = Transforma o recorte em vértices para arrastar: um duplo clique num lado acrescenta um vértice, num vértice o retira.
