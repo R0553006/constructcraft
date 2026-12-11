@@ -90,6 +90,8 @@ fn level_head_set_refuses_what_it_cannot_do() {
         json!({"view": view.0, "levels": [level], "heads": "left"}),
         json!({"view": view.0, "levels": [level], "elbow": 1e9}),
         json!({"view": view.0, "levels": [987654], "hidden": true}),
+        json!({"view": view.0, "levels": [level], "end": 1e9}),
+        json!({"view": view.0, "levels": [level], "elbow_at": -1.0}),
     ] {
         assert!(s.execute("level_head_set", args.clone()).is_err(), "{args}");
     }
@@ -106,4 +108,55 @@ fn deleting_a_level_drops_its_heads() {
     assert!(s.project().view(view).unwrap().level_heads.contains_key(&level));
     run(&mut s, "level_delete", json!({"level": level.0}));
     assert!(s.project().view(view).unwrap().level_heads.is_empty());
+}
+
+/// Revit's level ends: aligned levels stretch together to one x, the kink
+/// of an elbow slides along the line, and `null` puts them back.
+#[test]
+fn level_ends_stretch_and_kinks_slide() {
+    let mut s = Session::default();
+    let view = elevation(&mut s);
+    let ids: Vec<u64> = s.project().levels.iter().map(|l| l.id.0).collect();
+    let out = run(&mut s, "level_head_set", json!({"view": view.0, "levels": ids, "end": 30.0}));
+    assert!(out["levels"].as_array().unwrap().iter().all(|l| l["end"] == 30.0));
+    let d = s.drawing(view).unwrap();
+    assert!(d.levels.iter().all(|l| l.b.x == 30.0));
+    run(&mut s, "level_head_set", json!({"view": view.0, "levels": [ids[0]], "elbow": 0.5, "elbow_at": 1.5}));
+    let d = s.drawing(view).unwrap();
+    let head = d.levels.iter().find(|l| l.level.0 == ids[0]).unwrap().heads[0];
+    assert!((head.tip.x - head.kink.unwrap().x - 1.5).abs() < 1e-9);
+    run(&mut s, "level_head_set", json!({"view": view.0, "levels": ids, "end": null, "elbow_at": null}));
+    let d = s.drawing(view).unwrap();
+    assert!(d.levels.iter().all(|l| l.b.x != 30.0));
+}
+
+/// Level head types: created and changed like other types, chosen per
+/// level with `level_set`, drawn with their texts' templates; a wrong type
+/// or style is refused.
+#[test]
+fn level_head_types_are_chosen_per_level() {
+    let mut s = Session::default();
+    let view = elevation(&mut s);
+    let style = json!({"symbol": "Circle", "name": {"text": "LEVEL {Name}", "size": 3.0}});
+    let made = run(&mut s, "level_head_type_create", json!({"name": "Target", "style": style}));
+    let target = made["id"].as_u64().unwrap();
+    let first = s.project().levels[0].clone();
+    // The project's first level head type draws every level.
+    assert!(texts(&mut s, view).contains(&format!("LEVEL {}", first.name)));
+    let plain = run(&mut s, "level_head_type_create", json!({"name": "Plain"}))["id"].as_u64().unwrap();
+    let out = run(&mut s, "level_set", json!({"level": first.id.0, "head_type": "Plain"}));
+    assert_eq!(out["head_type"]["id"], plain);
+    assert!(texts(&mut s, view).contains(&first.name));
+    run(&mut s, "type_set", json!({"type": plain, "params": {"style": {"elevation": {"text": "FFL {Elevation}"}}}}));
+    assert!(texts(&mut s, view).iter().any(|t| t.starts_with("FFL ")));
+    run(&mut s, "level_set", json!({"level": first.id.0, "head_type": null}));
+    assert_eq!(s.project().levels[0].head_type, None);
+    for (name, args) in [
+        ("level_set", json!({"level": first.id.0, "head_type": "Nothing"})),
+        ("level_head_type_create", json!({"name": "Target"})),
+        ("level_head_type_create", json!({"style": {"size": 1e6}})),
+        ("level_head_type_create", json!({"style": {"symbol": {"Component": target}}})),
+    ] {
+        assert!(s.execute(name, args.clone()).is_err(), "{name} {args}");
+    }
 }

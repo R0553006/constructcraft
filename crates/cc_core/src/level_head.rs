@@ -4,12 +4,18 @@
 //! [`crate::View::level_heads`]; a level with none is drawn as by default,
 //! with its head at the end (the right) of its line.
 
-use crate::{LevelId, View, ViewKind};
+use crate::tag::TagSymbol;
+use crate::view_mark::MarkText;
+use crate::{ElementType, ElementTypeId, LevelId, TypeData, View, ViewKind};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Farthest a head's elbow moves it from its line, meters in the view.
 pub const MAX_ELBOW: f64 = 1000.0;
+/// Farthest a level's line end is kept from the origin of the view, meters.
+pub const MAX_EXTENT: f64 = 1e5;
+/// Largest level head symbol, paper millimeters.
+pub const MAX_SYMBOL: f64 = 50.0;
 
 /// Which ends of a level's line carry a head.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -78,6 +84,21 @@ pub struct LevelHead {
     /// The same for the start head.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub start_elbow: f64,
+    /// Where the line ends on the right and on the left, x in the view's
+    /// drawing (meters): dragged there, as Revit's level ends are; `None`
+    /// runs the line a little past what the view draws.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<f64>,
+    /// How far back along the line from the end head its elbow's kink
+    /// reaches the head's height, meters in the view (`None`: a few paper
+    /// millimeters); the kink slants down to the line from there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elbow_at: Option<f64>,
+    /// The same for the start head.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_elbow_at: Option<f64>,
 }
 
 impl LevelHead {
@@ -122,8 +143,155 @@ pub fn repair_view_level_heads(view: &mut View, levels: &BTreeSet<LevelId>) -> u
                 n += 1;
             }
         }
+        for x in [&mut h.end, &mut h.start] {
+            if x.is_some_and(|x| !(x.is_finite() && x.abs() <= MAX_EXTENT)) {
+                *x = None;
+                n += 1;
+            }
+        }
+        for at in [&mut h.elbow_at, &mut h.start_elbow_at] {
+            if at.is_some_and(|a| !(a.is_finite() && (0.0..=MAX_ELBOW).contains(&a))) {
+                *at = None;
+                n += 1;
+            }
+        }
         !h.is_default()
     });
+    n
+}
+
+/// What a level head type (`TypeData::LevelHead`, category `Level`) draws
+/// at the ends of a level's line in elevations and sections: the level
+/// head "family". Each level is drawn with its own type
+/// ([`crate::Level::head_type`]), else the project's first, else
+/// [`LevelHeadStyle::default`], the head views have always drawn.
+///
+/// The texts are templates whose `{Field}`s are `Name` (the level's name)
+/// and `Elevation` (its elevation, as the views write it).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LevelHeadStyle {
+    /// The symbol at the head: `Triangle` (pointing down to the line),
+    /// `Circle` (a datum target), `Diamond`, `None` (the texts alone), or a
+    /// detail component drawn at paper size (a component meter being 1000
+    /// paper mm, its origin on the line's end) whose texts' fields are filled in.
+    pub symbol: TagSymbol,
+    /// Height of the symbol, paper millimeters.
+    pub size: f64,
+    /// The text above the line.
+    pub name: MarkText,
+    /// The text below the line.
+    pub elevation: MarkText,
+    /// Color of the head, its texts and the level's line (`None`: the
+    /// annotation ink, or the view's *Levels* graphics).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<[u8; 3]>,
+    /// Pen weight of the level's line and head, paper millimeters (`None`:
+    /// the annotation pen, or the view's *Levels* graphics).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line_weight: Option<f64>,
+}
+
+impl Default for LevelHeadStyle {
+    fn default() -> Self {
+        Self {
+            symbol: TagSymbol::Triangle,
+            size: 2.0,
+            name: MarkText { text: "{Name}".into(), size: 2.5 },
+            elevation: MarkText { text: "{Elevation}".into(), size: 2.0 },
+            color: None,
+            line_weight: None,
+        }
+    }
+}
+
+impl LevelHeadStyle {
+    /// Bring every value within its limits; returns how many were changed.
+    /// A component symbol is checked against the project by
+    /// [`crate::tag::repair_tag_types`].
+    pub fn repair(&mut self) -> usize {
+        let mut n = 0;
+        if !(self.size.is_finite() && (0.0..=MAX_SYMBOL).contains(&self.size)) {
+            self.size = 2.0;
+            n += 1;
+        }
+        for (t, size) in [(&mut self.name, 2.5), (&mut self.elevation, 2.0)] {
+            if t.text.chars().count() > crate::view_mark::MAX_TEXT {
+                t.text = t.text.chars().take(crate::view_mark::MAX_TEXT).collect();
+                n += 1;
+            }
+            if !(t.size.is_finite()
+                && (crate::view_mark::MIN_TEXT_SIZE..=crate::view_mark::MAX_TEXT_SIZE).contains(&t.size))
+            {
+                t.size = size;
+                n += 1;
+            }
+        }
+        if self
+            .line_weight
+            .is_some_and(|w| !(w.is_finite() && (crate::tag::MIN_PEN..=crate::tag::MAX_PEN).contains(&w)))
+        {
+            self.line_weight = None;
+            n += 1;
+        }
+        n
+    }
+}
+
+/// Whether `ty` is a level head type.
+pub fn is_level_head_type(ty: Option<&ElementType>) -> bool {
+    matches!(ty.map(|t| &t.data), Some(TypeData::LevelHead { .. }))
+}
+
+impl crate::Project {
+    /// The project's level head types, in id order.
+    pub fn level_head_types(&self) -> impl Iterator<Item = &ElementType> {
+        self.types.values().filter(|t| matches!(t.data, TypeData::LevelHead { .. }))
+    }
+
+    /// The level head type `level` is drawn with: its own, else the
+    /// project's first (`None`: there is none, and the default style applies).
+    pub fn level_head_type_for(&self, level: LevelId) -> Option<&ElementType> {
+        self.level(level)
+            .and_then(|l| l.head_type)
+            .and_then(|id| self.element_type(id))
+            .filter(|t| is_level_head_type(Some(t)))
+            .or_else(|| self.level_head_types().next())
+    }
+
+    /// The style `level`'s heads are drawn with.
+    pub fn level_head_style(&self, level: LevelId) -> std::borrow::Cow<'_, LevelHeadStyle> {
+        match self.level_head_type_for(level).map(|t| &t.data) {
+            Some(TypeData::LevelHead { style }) => std::borrow::Cow::Borrowed(style),
+            _ => std::borrow::Cow::Owned(LevelHeadStyle::default()),
+        }
+    }
+
+    /// Adds a level head type with the default style when the project has
+    /// none, named `name`; returns its id.
+    pub fn ensure_level_head_type(&mut self, name: &str) -> ElementTypeId {
+        if let Some(t) = self.level_head_types().next() {
+            return t.id;
+        }
+        let id = ElementTypeId(self.alloc_id());
+        let data = TypeData::LevelHead { style: LevelHeadStyle::default() };
+        let ty =
+            ElementType { id, name: name.to_string(), data, info: Default::default(), uid: crate::Uid::generate() };
+        self.types.insert(id, ty);
+        id
+    }
+}
+
+/// Repair the levels' head types against the project's `types`: a head
+/// type that is gone or no level head type goes. Returns how many.
+pub fn repair_level_head_types(levels: &mut [crate::Level], types: &BTreeMap<ElementTypeId, ElementType>) -> usize {
+    let mut n = 0;
+    for l in levels {
+        if l.head_type.is_some_and(|t| !is_level_head_type(types.get(&t))) {
+            l.head_type = None;
+            n += 1;
+        }
+    }
     n
 }
 
