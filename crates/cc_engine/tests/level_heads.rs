@@ -110,7 +110,7 @@ fn deleting_a_level_drops_its_heads() {
     assert!(s.project().view(view).unwrap().level_heads.is_empty());
 }
 
-/// Revit's level ends: aligned levels stretch together to one x, the kink
+/// Level ends: aligned levels stretch together to one x, the kink
 /// of an elbow slides along the line, and `null` puts them back.
 #[test]
 fn level_ends_stretch_and_kinks_slide() {
