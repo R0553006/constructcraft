@@ -9647,6 +9647,7 @@ fn an_interior_elevation_crop_is_dragged_by_its_sides() {
         screen: rect.center(),
         origin: (auto.min + auto.max) * 0.5,
         scale: 40.0,
+        turn: glam::DVec2::X,
     };
     let mut harness = themed_harness(state, egui::vec2(600.0, 400.0), egui::Theme::Light, move |ui, state| {
         let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::click_and_drag());
