@@ -2,6 +2,9 @@
 Newest entries at the top. Bump the version on every merge into construct-craft-dev.
 Tag each entry with its area, e.g. [UI], [Export], [Core].
 
+## 1.6.0 – 2026-12-11
+- [UI] Shift while dragging a straight element's end grip (wall, beam, grid…) holds it on its own line, as in Revit: the end only lengthens or shortens it, at any angle.
+
 ## 1.5.0 – 2026-12-10
 - [UI] Level heads in elevations and sections work as in Revit: a head dragged sideways stretches its line's end and the aligned levels' ends follow (Shift: one alone); an elbow keeps the head aligned above the line's end and its kink slides along the line; each level picks a level head type (the editable level head "family": symbol, size, name and elevation text templates, line weight and colour) from its right-click menu, with Edit Type….
 
@@ -48,6 +51,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Arrow keys move the camera in 3D views. While a 3D view is the active one, **Up** moves the camera forward, **Down** back, and **Left** and **Right** sideways, level and the way the camera faces; the speed follows the distance to what the camera looks at, and Shift triples it. In an orthographic view Up and Down zoom in and out. The move is one step of the view's previous/next pan and zoom.
 - 3D views in perspective on sheets. A 3D view set to *Perspective* is drawn in perspective on sheets and in its PDF, SVG, PNG and DXF exports, as it shows on screen (it was always drawn orthographic): what lies on the plane through its target at true size, nearer larger and farther smaller, within its field of view up and down and a 16:9 window sideways. A 3D view placed on a sheet has a *Projection* row in its viewport properties; the projection is the view's own, so changing it on the sheet changes the 3D view, and the other way round. Reinforcement and analytical 3D views stay orthographic there.
 - Level heads as in Revit. In elevations and sections, a level's head dragged sideways stretches its line's end, and the ends of the levels aligned with it above and below go along in one straight vertical line (Shift moves the one end alone); a head dragged up or down gets an elbow that keeps it aligned above the line's end, with a kink back along the line that is dragged to slide along it. Level head types are the level head "family": a type sets the symbol (triangle, datum target, diamond, none or any detail component), its size, the texts above and below the line (templates with `{Name}` and `{Elevation}`) and the line weight and color; a level's right-click menu chooses its type and opens *Edit Type…*. New `level_head_type_create`; `level_head_set` takes `end`, `start`, `elbow_at` and `start_elbow_at`; `level_set` takes `head_type`.
+- Shift holds a dragged end on its line, as in Revit. Dragging the end grip of a selected straight element (a wall, a beam, a grid…) with Shift held keeps the element on its own line, at whatever angle it runs: the end only lengthens or shortens it, a point snapped off the line gives its foot on it, and a dashed guide shows the line. Arc and spline walls keep Shift's horizontal or vertical lock.
 
 ### Changed
 
