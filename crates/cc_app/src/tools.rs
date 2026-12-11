@@ -436,6 +436,7 @@ impl Tool {
             | Category::Shaft
             | Category::Topography
             | Category::Pad
+            | Category::PropertyLine
             | Category::FilledRegion
             | Category::MaskingRegion => Tool::Sketch { category, type_id },
             Category::Room => Tool::Room { type_id },
