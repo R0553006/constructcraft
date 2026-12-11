@@ -106,6 +106,29 @@ pub fn generate_labeled(
     generate_temporary(project, geom, view, label, None)
 }
 
+/// Reveal Hidden's color on what the view's graphics leave as it is: the
+/// text of the elements hidden in `view` and the marks hidden in it.
+fn reveal(d: &mut Drawing2D, view: &View, marks: &std::collections::BTreeSet<cc_core::ViewId>) {
+    let ink = cc_core::REVEALED;
+    for prim in &mut d.prims {
+        let Some(id) = prim.element() else { continue };
+        let mark = marks.contains(&cc_core::ViewId(id.0));
+        if !mark && !view.graphics.hidden.contains(&id) {
+            continue;
+        }
+        match prim {
+            Prim::Text { color, .. } => *color = Some(ink),
+            Prim::Line { pen, .. } if mark => {
+                *pen = Some(Pen { color: Some(ink), ..pen.unwrap_or_default() });
+            }
+            Prim::Fill { color, .. } if mark && color[3] > 1 && color[..3] != [255, 255, 255] => {
+                *color = [ink[0], ink[1], ink[2], color[3]];
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Drawing for any graphical view with its graphics and, when given, the
 /// elements temporarily hidden or isolated in it.
 pub fn generate_temporary(
@@ -115,6 +138,15 @@ pub fn generate_temporary(
     label: &dyn Fn(&str) -> String,
     temporary: Option<&cc_core::TemporaryVisibility>,
 ) -> Option<Drawing2D> {
+    // Reveal Hidden draws the marks hidden in the view too, in its color.
+    let revealed = temporary.is_some_and(|t| t.reveal_hidden) && !view.graphics.hidden_marks.is_empty();
+    let shown = revealed.then(|| {
+        let mut v = view.clone();
+        v.graphics.hidden_marks.clear();
+        v
+    });
+    let hidden_marks = if revealed { view.graphics.hidden_marks.clone() } else { Default::default() };
+    let view = shown.as_ref().unwrap_or(view);
     let mut resolver = graphics::Resolver::new(project, geom, view, temporary);
     // What the view's graphics keep out of its sun's shadows.
     let skip = Look::casts_shadows(view).then(|| shadow_skip(geom, &mut resolver));
@@ -263,6 +295,9 @@ pub fn generate_temporary(
     bar_tags::bar_tags(&mut d, project, geom, view);
     callout::marks(&mut d, project, view);
     graphics::apply(&mut d, &mut resolver, view.scale);
+    if temporary.is_some_and(|t| t.reveal_hidden) {
+        reveal(&mut d, view, &hidden_marks);
+    }
     underlay(&mut d, project, geom, view);
     if let Some(rect) = crop.filter(|r| r.is_valid() && view.kind.croppable()) {
         let settings = &view.crop_settings;

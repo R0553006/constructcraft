@@ -4146,11 +4146,11 @@ No parameters.
 
 ### `view_temporary`
 
-*query* — Temporarily hide or isolate elements or categories in a view, or reset. This is display state, not a model change: it is not saved, not undone and not printed (sheets and exports show the view as it is); the application marks the view while it is active. `action`: `hide` and `isolate` (the elements `ids`), `hide_category` and `isolate_category` (`categories`, and the categories of `ids`), or `reset`. Hiding adds to what is already hidden; isolating replaces it.
+*query* — Temporarily hide or isolate elements or categories in a view, or reset. This is display state, not a model change: it is not saved, not undone and not printed (sheets and exports show the view as it is); the application marks the view while it is active. `action`: `hide` and `isolate` (the elements `ids`), `hide_category` and `isolate_category` (`categories`, and the categories of `ids`), or `reset`. Hiding adds to what is already hidden; isolating replaces it. `reveal_hidden` and `reveal_hidden_off` turn Reveal Hidden on and off: while it is on, the elements and marks hidden in the view (`element_hide_in_view`) are drawn too, in magenta, and everything else faint, so they can be picked and shown again; what is temporarily hidden or isolated shows meanwhile.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
-| `action` | string | required | `hide`, `isolate`, `hide_category`, `isolate_category` or `reset`. |
+| `action` | string | required | `hide`, `isolate`, `hide_category`, `isolate_category`, `reset`, `reveal_hidden` or `reveal_hidden_off`. |
 | `view` | id or name | required | View id or name. |
 | `categories` | [string, …] | optional | Category names. |
 | `ids` | [id, …] | optional | Element ids. |
