@@ -1665,7 +1665,7 @@ pub fn section_pieces(start: DVec2, end: DVec2, segments: Option<[f64; 2]>, head
 /// far extent dashed. Sizes are on paper at 1:`scale`. That is the default
 /// style ([`cc_core::view_mark::MarkKind::default_style`]); a mark type's
 /// `style` changes the heads, their texts (`fields`), the ends with one,
-/// the arrow, the line's weight and the color.
+/// the arrow, the line's weight, pattern (or line style) and the color.
 fn section_mark(
     d: &mut Drawing2D,
     project: &Project,
@@ -1680,7 +1680,8 @@ fn section_mark(
     // The triangle's base runs along the line, twice the circle wide.
     let half_base = 2.0 * r;
     let pieces = section_pieces(start, end, segments, half_base);
-    let pen = crate::Pen { weight: Some(style.line_weight), color: style.color, ..Default::default() };
+    let (weight, color, pattern) = style.line_pen(&project.line_styles);
+    let pen = crate::Pen { weight: Some(weight), color, pattern: Some(pattern), ..Default::default() };
     for &(a, b) in &pieces {
         d.prims.push(crate::Prim::Line { a, b, style: LineStyle::Center, element: None, pen: Some(pen) });
     }

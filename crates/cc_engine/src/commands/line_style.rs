@@ -11,7 +11,7 @@ use crate::registry::{Command, CommandKind};
 use crate::session::Session;
 use crate::t;
 use cc_core::detail::{DetailStyle, LineStyleDef, LineStyleRef, MAX_LINE_STYLES, MAX_WEIGHT_MM, MIN_WEIGHT_MM};
-use cc_core::{ElementKind, LinePattern, LineStyleId, Project};
+use cc_core::{ElementKind, LinePattern, LineStyleId, Project, TypeData};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -30,7 +30,7 @@ pub fn pattern_code(p: LinePattern) -> &'static str {
     }
 }
 
-fn pattern_arg(code: &str) -> Result<LinePattern> {
+pub(crate) fn pattern_arg(code: &str) -> Result<LinePattern> {
     LinePattern::ALL.into_iter().find(|p| pattern_code(*p).eq_ignore_ascii_case(code.trim())).ok_or_else(|| {
         let codes: Vec<&str> = LinePattern::ALL.iter().map(|p| pattern_code(*p)).collect();
         EngineError::invalid(format!("unknown line pattern '{code}' ({})", codes.join(", ")))
@@ -227,6 +227,13 @@ impl Command for LineStyleDelete {
         }
         let users = p.line_style_users(id);
         let old = Some(LineStyleRef::Project(id));
+        // Section marks drawn with it take the replacement too.
+        let marks: Vec<_> = p
+            .types
+            .values()
+            .filter(|t| matches!(&t.data, TypeData::ViewMark { style, .. } if style.line_style == old))
+            .map(|t| t.id)
+            .collect();
         edit(s, t!("tx-line-style-delete"), |e| {
             for u in &users {
                 match e.element_mut(*u).map(|x| &mut x.kind) {
@@ -235,6 +242,11 @@ impl Command for LineStyleDelete {
                         r.boundary = Some(with)
                     }
                     _ => {}
+                }
+            }
+            for &t in &marks {
+                if let Some(TypeData::ViewMark { style, .. }) = e.type_mut(t).map(|t| &mut t.data) {
+                    style.line_style = Some(with);
                 }
             }
             e.line_styles_mut().remove(&id);

@@ -42,8 +42,32 @@ fn mark_type(p: &Project, kind: MarkKind, r: &Ref) -> Result<ElementTypeId> {
     Ok(id)
 }
 
-/// The style is within its limits and a component symbol is a detail component.
-fn check_style(p: &Project, style: &MarkStyle) -> Result<()> {
+/// `patch` (a style's fields) with a `line_style` given by code (a built-in
+/// line style's code or a project line style's name, as detail lines take
+/// them) and a `line_pattern` by code turned into what the style holds.
+pub(crate) fn resolve_line_style(p: &Project, patch: &Value) -> Result<Value> {
+    let mut out = patch.clone();
+    // Patterns by the codes line styles take (`dash_dot`) or by name (`DashDot`).
+    if let Some(code) = patch.get("line_pattern").and_then(Value::as_str)
+        && let Ok(pattern) = super::line_style::pattern_arg(code)
+    {
+        out["line_pattern"] = serde_json::to_value(pattern).map_err(|e| EngineError::invalid(e.to_string()))?;
+    }
+    if let Some(code) = patch.get("line_style").and_then(Value::as_str) {
+        let r = super::detail::style_arg(p, code)?;
+        out["line_style"] = serde_json::to_value(r).map_err(|e| EngineError::invalid(e.to_string()))?;
+    }
+    Ok(out)
+}
+
+/// The style is within its limits, a component symbol is a detail
+/// component and a line style exists.
+pub(crate) fn check_style(p: &Project, style: &MarkStyle) -> Result<()> {
+    if let Some(r) = style.line_style
+        && !r.exists(&p.line_styles)
+    {
+        return Err(EngineError::not_found("line style"));
+    }
     if style.clone().repair() > 0 {
         return Err(EngineError::invalid(format!(
             "a mark style has a head from 0 to {} mm, texts of at most {} characters from {} to {} mm high \
@@ -78,8 +102,12 @@ fn check_style(p: &Project, style: &MarkStyle) -> Result<()> {
 /// `{Sheet}` (its sheet's number, else a dash), `{Name}` and `{Letter}`
 /// (the last word of the name), `arrow` (`Filled`, `Narrow`, `Open`,
 /// `None`), `heads` (the ends of a section line with a head: `End`,
-/// `Start`, `Both`, `None`), `line_weight` (mm), `color` and `arrow_color`
-/// ([r, g, b]). A section or an elevation is marked with its own type
+/// `Start`, `Both`, `None`), `line_weight` (mm), `line_pattern` (the
+/// section line's dashes: `solid`, `dash`, `short_dash`, `dot`, `dash_dot`,
+/// the default), `line_style` (a line style the section line is drawn with,
+/// its weight, color and pattern taking the place of the type's: a built-in
+/// code such as `dashed` or a project line style's name; null for the
+/// type's own pen), `color` and `arrow_color` ([r, g, b]). A section or an elevation is marked with its own type
 /// (`view_set` `mark_type`), else the project's first of its kind, else the
 /// default style; `type_set` changes a mark type.
 #[derive(Debug, Deserialize, Serialize, JsonSchema, Default)]
@@ -103,9 +131,8 @@ impl Command for ViewMarkTypeCreate {
         let p = s.project();
         let base = kind.default_style();
         let style: MarkStyle = match &self.style {
-            Some(patch) => {
-                super::patch_value(&base, patch).map_err(|e| EngineError::invalid(format!("style: {}", e.message)))?
-            }
+            Some(patch) => super::patch_value(&base, &resolve_line_style(p, patch)?)
+                .map_err(|e| EngineError::invalid(format!("style: {}", e.message)))?,
             None => base,
         };
         check_style(p, &style)?;

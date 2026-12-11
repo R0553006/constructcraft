@@ -11,9 +11,10 @@
 //! its sheet, else a dash), `Sheet` (its sheet's number, else a dash),
 //! `Name` (the view's name) and `Letter` (the last word of its name).
 
+use crate::detail::{LineStyleRef, LineStyles};
 use crate::grid::BubbleEnds;
 use crate::tag::TagSymbol;
-use crate::{ElementType, ElementTypeId, TypeData, View, ViewId, ViewKind};
+use crate::{ElementType, ElementTypeId, LinePattern, TypeData, View, ViewId, ViewKind};
 use glam::DVec2;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -150,6 +151,14 @@ pub struct MarkStyle {
     pub heads: BubbleEnds,
     /// Pen weight of a section line, paper millimeters.
     pub line_weight: f64,
+    /// Dash pattern of a section line (dash-dot, as plans always drew it).
+    pub line_pattern: LinePattern,
+    /// A line style (built-in or the project's) the section line is drawn
+    /// with: its weight, color and pattern take the place of `line_weight`,
+    /// `color` and `line_pattern` for the line (the heads keep `color`).
+    /// One that no longer exists is reset by repair.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line_style: Option<LineStyleRef>,
     /// Color of the head, its texts and the section line (`None`: the annotation ink).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<[u8; 3]>,
@@ -170,6 +179,8 @@ impl Default for MarkStyle {
             arrow: MarkArrow::Filled,
             heads: BubbleEnds::Both,
             line_weight: 0.7,
+            line_pattern: LinePattern::DashDot,
+            line_style: None,
             color: None,
             arrow_color: None,
         }
@@ -201,6 +212,19 @@ impl MarkStyle {
             n += 1;
         }
         n
+    }
+
+    /// The pen of a section line: weight (paper mm), color (`None`: the
+    /// annotation ink) and dash pattern, from the line style when it has
+    /// one (a project style that is gone reads as the thin built-in style).
+    pub fn line_pen(&self, styles: &LineStyles) -> (f64, Option<[u8; 3]>, LinePattern) {
+        match self.line_style {
+            Some(r) => {
+                let (weight, color, pattern) = r.pen(styles);
+                (weight, Some(color), pattern)
+            }
+            None => (self.line_weight, self.color, self.line_pattern),
+        }
     }
 }
 
@@ -301,6 +325,29 @@ mod tests {
             assert_eq!(kind.default_style().repair(), 0, "{kind:?}");
             assert_eq!(MarkKind::from_code(&kind.code().to_uppercase()), Some(kind));
         }
+    }
+
+    #[test]
+    fn old_styles_read_with_a_dash_dot_line_and_dangling_line_styles_are_reset() {
+        // A mark type saved before the line pattern existed draws what plans always drew.
+        let old: MarkStyle = ron::from_str("(head: 10.0, line_weight: 0.5)").unwrap();
+        assert_eq!((old.line_pattern, old.line_style), (LinePattern::DashDot, None));
+        assert_eq!(old.line_pen(&Default::default()), (0.5, None, LinePattern::DashDot));
+
+        let mut p = crate::Project::from_template();
+        let id = ElementTypeId(p.alloc_id());
+        let gone = crate::LineStyleId(p.alloc_id());
+        let style = MarkStyle { line_style: Some(LineStyleRef::Project(gone)), ..MarkStyle::default() };
+        let data = TypeData::ViewMark { kind: MarkKind::Section, style };
+        p.types.insert(id, ElementType { id, name: "S".into(), data, info: Default::default(), uid: crate::Uid::generate() });
+        assert!(p.repair() >= 1);
+        let Some(TypeData::ViewMark { style, .. }) = p.types.get(&id).map(|t| &t.data) else { panic!("mark type") };
+        assert_eq!(style.line_style, None);
+        let built_in = MarkStyle {
+            line_style: Some(LineStyleRef::BuiltIn(crate::detail::DetailStyle::Dashed)),
+            ..MarkStyle::default()
+        };
+        assert_eq!(built_in.line_pen(&Default::default()), (0.18, Some([0, 0, 0]), LinePattern::Dash));
     }
 
     #[test]
