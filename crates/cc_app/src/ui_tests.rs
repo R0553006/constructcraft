@@ -10190,7 +10190,7 @@ fn wall_opening_jambs_are_dragged_in_a_plan() {
     let mut harness = pick_harness_at(state, origin);
     harness.run();
     let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, PICK_SIZE);
-    let xf = crate::paint::Xf { screen: rect.center(), origin, scale: PICK_SCALE };
+    let xf = crate::paint::Xf { screen: rect.center(), origin, scale: PICK_SCALE, turn: glam::DVec2::X };
     let at = |u: f64| xf.to_screen(glam::DVec2::new(60.0 + u, 0.0));
     let button = |h: &mut Harness<'static, AppState>, pos: egui::Pos2, pressed: bool| {
         let (button, modifiers) = (egui::PointerButton::Primary, egui::Modifiers::NONE);

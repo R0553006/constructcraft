@@ -236,7 +236,7 @@ pub enum Icon {
 
 impl Icon {
     #[cfg(test)]
-    pub const ALL: [Icon; 215] = [
+    pub const ALL: [Icon; 217] = [
         Icon::New,
         Icon::Open,
         Icon::Save,
