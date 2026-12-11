@@ -14,6 +14,8 @@ pub enum Category {
     /// Room separation lines: lines in plan that bound rooms like a wall,
     /// with no body (see [`crate::RoomSeparator`]).
     RoomSeparator,
+    /// Property lines: the boundaries of lots on the site (see [`crate::property_line`]).
+    PropertyLine,
     Grid,
     /// Levels as drawn in elevations and sections: a line across the view
     /// with a head (name and elevation) at its ends (see [`crate::level_head`]).
@@ -100,7 +102,7 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Category; 49] = [
+    pub const ALL: [Category; 50] = [
         Category::Wall,
         Category::Door,
         Category::Window,
@@ -127,6 +129,7 @@ impl Category {
         Category::Component,
         Category::Room,
         Category::RoomSeparator,
+        Category::PropertyLine,
         Category::Grid,
         Category::Level,
         Category::Dimension,
@@ -198,7 +201,7 @@ impl Category {
     ];
 
     /// Categories that can be listed in a schedule.
-    pub const SCHEDULABLE: [Category; 28] = [
+    pub const SCHEDULABLE: [Category; 29] = [
         Category::Wall,
         Category::Door,
         Category::Window,
@@ -227,6 +230,7 @@ impl Category {
         Category::Mass,
         Category::Topography,
         Category::Pad,
+        Category::PropertyLine,
     ];
 
     pub fn is_model(self) -> bool {
@@ -252,6 +256,7 @@ impl Category {
             Category::Roof => "category-roof",
             Category::Room => "category-room",
             Category::RoomSeparator => "category-room-separator",
+            Category::PropertyLine => "category-property-line",
             Category::Grid => "category-grid",
             Category::Level => "category-level",
             Category::Dimension => "category-dimension",
@@ -386,7 +391,7 @@ impl WallFunction {
     }
 }
 
-/// Descriptive data shared by all instances of a type.
+/// Descriptive data, and graphics, shared by all instances of a type.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TypeInfo {
@@ -403,6 +408,12 @@ pub struct TypeInfo {
     pub comments: String,
     /// Unit cost in the project currency.
     pub cost: Option<f64>,
+    /// How the cut of a layered type (walls, floors, ceilings, roofs) is
+    /// filled at the coarse detail level, where its layers are not drawn: a
+    /// pattern and its color. Empty: the neutral poche. See
+    /// [`ElementType::coarse_fill`].
+    #[serde(skip_serializing_if = "crate::PatternFill::is_empty")]
+    pub coarse_fill: crate::PatternFill,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -452,6 +463,8 @@ pub enum TypeData {
     Room {},
     /// Room separation lines have no type parameters.
     RoomSeparator {},
+    /// Property lines have no type parameters.
+    PropertyLine {},
     /// Grid line with a bubble of `bubble` paper millimeters, drawn as `style` says.
     Grid {
         bubble: f64,
@@ -777,6 +790,7 @@ impl TypeData {
                 .collect(),
             TypeData::Room {}
             | TypeData::RoomSeparator {}
+            | TypeData::PropertyLine {}
             | TypeData::Grid { .. }
             | TypeData::Dimension { .. }
             | TypeData::Text { .. }
@@ -861,6 +875,7 @@ impl TypeData {
             }
             TypeData::Room {}
             | TypeData::RoomSeparator {}
+            | TypeData::PropertyLine {}
             | TypeData::Grid { .. }
             | TypeData::Dimension { .. }
             | TypeData::Text { .. }
@@ -1092,6 +1107,7 @@ impl ElementType {
             TypeData::Roof { .. } => Category::Roof,
             TypeData::Room {} => Category::Room,
             TypeData::RoomSeparator {} => Category::RoomSeparator,
+            TypeData::PropertyLine {} => Category::PropertyLine,
             TypeData::Grid { .. } => Category::Grid,
             TypeData::Dimension { .. } => Category::Dimension,
             TypeData::Text { .. } => Category::Text,
@@ -1129,6 +1145,24 @@ impl ElementType {
             TypeData::Topography { .. } => Category::Topography,
             TypeData::Pad { .. } => Category::Pad,
         }
+    }
+
+    /// Whether the type's cut takes a coarse fill ([`TypeInfo::coarse_fill`]):
+    /// walls (not curtain walls), floors, ceilings and roofs.
+    pub fn takes_coarse_fill(&self) -> bool {
+        matches!(
+            self.data,
+            TypeData::Wall { curtain: None, .. }
+                | TypeData::Floor { .. }
+                | TypeData::Ceiling { .. }
+                | TypeData::Roof { .. }
+        )
+    }
+
+    /// The fill of the type's cut at the coarse detail level, when it has
+    /// one (and takes one): `None` draws the neutral poche.
+    pub fn coarse_fill(&self) -> Option<crate::PatternFill> {
+        Some(self.info.coarse_fill).filter(|f| self.takes_coarse_fill() && !f.is_empty())
     }
 
     /// The layers of a layered type (none for curtain walls).
@@ -1290,6 +1324,7 @@ impl ElementType {
             }
             TypeData::Room {}
             | TypeData::RoomSeparator {}
+            | TypeData::PropertyLine {}
             | TypeData::Grid { .. }
             | TypeData::Dimension { .. }
             | TypeData::Text { .. }

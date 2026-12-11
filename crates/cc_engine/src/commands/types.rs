@@ -126,6 +126,15 @@ fn check_layer_extents(data: &TypeData) -> Result<()> {
     }
 }
 
+/// A mark type's `params` with its style's `line_style` given by code
+/// resolved (see `view_mark_type_create`).
+fn mark_patch(p: &cc_core::Project, mut patch: Value) -> Result<Value> {
+    if let Some(style) = patch.get("style") {
+        patch["style"] = super::view_marks::resolve_line_style(p, style)?;
+    }
+    Ok(patch)
+}
+
 pub(crate) fn type_out(s: &Session, id: ElementTypeId) -> Value {
     super::query::type_json(s, id).unwrap_or_else(|| json!({ "id": id.0 }))
 }
@@ -151,8 +160,14 @@ pub(crate) fn type_out(s: &Session, id: ElementTypeId) -> Value {
 /// (`[r, g, b]`, 0–255; null: the annotation ink), and its notes follow.
 /// A dimension type's `style` takes `color` (its lines and marks) and
 /// `text_color` (its text), each `[r, g, b]` or null for the annotation ink.
+/// A view mark type's `style` takes what `view_mark_type_create` does, its
+/// `line_style` by code or name.
 /// Changing a component's definition updates every type of that component,
 /// each keeping its own parameter values.
+/// A wall (not curtain), floor, ceiling or roof type takes `coarse_fill`:
+/// how its cut is filled at the coarse detail level, where its layers are
+/// not drawn (plans and sections); `{"pattern": "none"}` brings back the
+/// neutral poche.
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TypeSet {
@@ -171,6 +186,50 @@ pub struct TypeSet {
     /// order, so the component's other types keep their values.
     #[serde(default)]
     pub renames: Vec<[String; 2]>,
+    /// The fill of the cut at the coarse detail level (layered types only):
+    /// `pattern` (a built-in code or a project fill pattern's name; `none`
+    /// clears it), `color` and `background` (`[r, g, b]`, 0–255).
+    #[serde(default)]
+    pub coarse_fill: Option<CoarseFill>,
+}
+
+/// How the cut of a layered type is filled at the coarse detail level.
+#[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CoarseFill {
+    /// The pattern: a built-in code (`solid`, `diagonal`, `crosshatch`,
+    /// `brick`, `concrete`…) or a project fill pattern's name; `none` clears
+    /// the coarse fill (the neutral poche). Left out: unchanged.
+    #[serde(default)]
+    pub pattern: Option<String>,
+    /// The pattern's color, `[r, g, b]` (0–255); for `solid`, the region's
+    /// color. Left out: unchanged.
+    #[serde(default)]
+    pub color: Option<[u8; 3]>,
+    /// A solid color under the pattern's lines, `[r, g, b]` (0–255). Left
+    /// out: unchanged; with no background the lines are drawn over white.
+    #[serde(default)]
+    pub background: Option<[u8; 3]>,
+}
+
+/// `fill` changed as `arg` says.
+fn coarse_fill(p: &cc_core::Project, mut fill: cc_core::PatternFill, arg: &CoarseFill) -> Result<cc_core::PatternFill> {
+    use cc_core::Pattern;
+    if let Some(code) = &arg.pattern {
+        let pattern = super::fill_patterns::pattern_arg(p, code)?;
+        if pattern == Pattern::None {
+            return Ok(cc_core::PatternFill::default());
+        }
+        fill.foreground = pattern;
+    }
+    if let Some(c) = arg.color {
+        fill.foreground_color = c;
+    }
+    if let Some(c) = arg.background {
+        fill.background = Pattern::Solid;
+        fill.background_color = c;
+    }
+    Ok(fill)
 }
 
 impl Command for TypeSet {
@@ -186,6 +245,10 @@ impl Command for TypeSet {
             return Err(EngineError::invalid(format!("the name '{name}' is empty or already used")));
         }
         let params = self.params.as_ref().map(|patch| profile_patch(p, &ty.data, patch)).transpose()?;
+        let params = match (params, &ty.data) {
+            (Some(patch), TypeData::ViewMark { .. }) => Some(mark_patch(p, patch)?),
+            (params, _) => params,
+        };
         let params = params.map(|patch| super::pipes::pipe_patch(p, &ty.data, patch)).transpose()?;
         let mut data = params.as_ref().map(|patch| patch_variant(&ty.data, patch)).transpose()?;
         // A pipe type's size must be a row of its series (checked before the
@@ -193,6 +256,9 @@ impl Command for TypeSet {
         if let Some(d) = &data {
             super::pipes::check_size(p, d)?;
             check_layer_extents(d)?;
+            if let TypeData::ViewMark { style, .. } = d {
+                super::view_marks::check_style(p, style)?;
+            }
         }
         // A new roof covering brings the framing it usually lies on, if none was chosen.
         if let (
@@ -208,7 +274,25 @@ impl Command for TypeSet {
         if data.as_ref().is_some_and(|d| std::mem::discriminant(d) != std::mem::discriminant(&ty.data)) {
             return Err(EngineError::invalid("params cannot change the type's category"));
         }
-        let info = self.info.as_ref().map(|patch| patch_value(&ty.info, patch)).transpose()?;
+        let mut info = self.info.as_ref().map(|patch| patch_value(&ty.info, patch)).transpose()?;
+        if let Some(arg) = &self.coarse_fill {
+            let probe = ElementType { data: data.clone().unwrap_or_else(|| ty.data.clone()), ..ty.clone() };
+            if !probe.takes_coarse_fill() {
+                return Err(EngineError::invalid(
+                    "coarse_fill applies to wall (not curtain wall), floor, ceiling and roof types",
+                ));
+            }
+            let mut i = info.unwrap_or_else(|| ty.info.clone());
+            i.coarse_fill = coarse_fill(p, i.coarse_fill, arg)?;
+            info = Some(i);
+        }
+        // A coarse fill's patterns must be the project's.
+        if let Some(i) = &info {
+            let fill = i.coarse_fill;
+            if !p.has_pattern(fill.foreground) || !p.has_pattern(fill.background) {
+                return Err(EngineError::invalid("coarse_fill: unknown fill pattern"));
+            }
+        }
         // A new component definition goes to every type of the component.
         let mut siblings = Vec::new();
         if let (

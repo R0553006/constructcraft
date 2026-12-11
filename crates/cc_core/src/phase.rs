@@ -260,6 +260,7 @@ impl Category {
                 | Category::DetailComponent
                 | Category::Grid
                 | Category::RoomSeparator
+                | Category::PropertyLine
                 | Category::Level
                 | Category::CadImport
                 | Category::TitleBlock

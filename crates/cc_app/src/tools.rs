@@ -436,6 +436,7 @@ impl Tool {
             | Category::Shaft
             | Category::Topography
             | Category::Pad
+            | Category::PropertyLine
             | Category::FilledRegion
             | Category::MaskingRegion => Tool::Sketch { category, type_id },
             Category::Room => Tool::Room { type_id },
@@ -612,6 +613,8 @@ pub enum Drag {
         side: usize,
         rect: cc_core::CropBox,
     },
+    /// A handle of the wall opening selected alone (see [`crate::opening_handles`]).
+    Opening(crate::opening_handles::Held),
     /// A hotspot of a scripted component, at elevation `z` (absolute).
     Hotspot {
         id: ElementId,
@@ -4879,6 +4882,12 @@ fn select(
     if annotation_handles(ui, resp, painter, state, movable, xf, drawing) {
         return;
     }
+    // The jambs, sill and head of a wall opening selected alone, and the opening itself.
+    if let Some(view) = cycling
+        && crate::opening_handles::canvas(ui, resp, painter, state, view, xf, drawing)
+    {
+        return;
+    }
     let raw = resp.hover_pos().map(|p| xf.to_world(p));
     let tol = 5.0 / xf.scale;
     let (ctrl, shift) = ui.input(|i| (i.modifiers.command, i.modifiers.shift));
@@ -5217,6 +5226,7 @@ fn select(
                 | Drag::Bend { .. }
                 | Drag::Knot { .. }
                 | Drag::Hotspot { .. }
+                | Drag::Opening(_)
                 | Drag::Section { .. }
                 | Drag::Callout { .. }
                 | Drag::InteriorCrop { .. }

@@ -664,11 +664,16 @@ fn end_tangent(c: &SketchCurve, at: u8) -> Option<DVec2> {
 }
 
 /// The element whose boundary *Edit Boundary* would open: one selected
-/// floor, ceiling, roof or mass.
+/// floor, ceiling, roof or mass (any sketched outline), or property line.
 pub fn boundary_target(state: &AppState) -> Option<ElementId> {
     let mut sel = state.selection.iter();
     let (Some(id), None) = (sel.next(), sel.next()) else { return None };
-    state.project().element(*id).filter(|e| e.sketched_profile().is_some()).map(|e| e.id)
+    state.project().element(*id).filter(|e| has_boundary(e)).map(|e| e.id)
+}
+
+/// Whether *Edit Boundary* opens `e`: a sketched outline, or a property line's chain.
+pub fn has_boundary(e: &cc_core::Element) -> bool {
+    e.sketched_profile().is_some() || matches!(e.kind, cc_core::ElementKind::PropertyLine(_))
 }
 
 /// Open the sketch of the selected element's outline (*Edit Boundary*).
@@ -676,7 +681,12 @@ pub fn edit_boundary(state: &mut AppState) {
     let Some(id) = boundary_target(state) else { return };
     let Some(e) = state.project().element(id) else { return };
     let (category, type_id) = (e.category(), e.type_id);
+    let chain = match &e.kind {
+        cc_core::ElementKind::PropertyLine(l) => Some(l.segments().collect::<Vec<_>>()),
+        _ => None,
+    };
     let curves = match (e.drawn_sketch(), e.sketched_profile()) {
+        _ if chain.is_some() => chain.unwrap_or_default(),
         (Some(s), _) => s.curves.clone(),
         (None, Some((outline, openings))) => Sketch::from_polygons(outline, openings).curves,
         _ => return,
@@ -758,7 +768,19 @@ pub fn finish(state: &mut AppState) {
         }
         Target::Detail | Target::Walls => return,
     };
-    let checked = if allows_openings { sketch.profile().map(|_| ()) } else { sketch.outline().map(|_| ()) };
+    // A property line may be open: the engine chains its curves and says what is wrong.
+    let open_chain = match session.target {
+        Target::New { category, .. } => category == Category::PropertyLine,
+        Target::Edit { id } => state.project().element(id).is_some_and(|e| e.category() == Category::PropertyLine),
+        _ => false,
+    };
+    let checked = if open_chain {
+        Ok(())
+    } else if allows_openings {
+        sketch.profile().map(|_| ())
+    } else {
+        sketch.outline().map(|_| ())
+    };
     if let Err(e) = checked {
         state.message = error_text(&e);
         return;
@@ -874,6 +896,14 @@ fn create(
                 },
             )
         }
+        Category::PropertyLine => crate::actions::run_command(
+            state,
+            cc_engine::commands::property_line::PropertyLineCreate {
+                curves: Some(curves),
+                level: Some(Ref::Id(level.0)),
+                ..Default::default()
+            },
+        ),
         Category::Topography => crate::actions::run_command(
             state,
             cc_engine::commands::topography::TopographyCreate {

@@ -1011,6 +1011,7 @@ fn layout_on_paper(
             interior_arrows: Vec::new(),
             levels: Vec::new(),
             crop: None,
+            pick_areas: Vec::new(),
             underlay: drawing.underlay,
             overlay: drawing.overlay,
             index: Default::default(),

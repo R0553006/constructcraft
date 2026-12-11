@@ -97,8 +97,16 @@ pub fn element_type(
         type_ref: Ref::Id(id.0),
         name: (new.name != old.name).then_some(new.name),
         params: (new.data != old.data).then(|| cc_engine::params_patch(&old.data, &new.data)),
-        info: (new.info != old.info).then(|| json(&new.info)),
+        info: (new.info != old.info).then(|| {
+            let mut info = json(&new.info);
+            // An empty coarse fill is left out of the type's data: sent anyway, so clearing it clears it.
+            if let Some(o) = info.as_object_mut() {
+                o.insert("coarse_fill".into(), json(&new.info.coarse_fill));
+            }
+            info
+        }),
         renames: Vec::new(),
+        coarse_fill: None,
     };
     run(state, key, command)
 }

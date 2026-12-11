@@ -86,8 +86,12 @@ fn wall_opening_size_row(ui: &mut Ui, state: &mut AppState, id: ElementId, field
         let pending = ui.data_mut(|m| m.remove_temp::<f64>(key));
         if let Some(v) = pending.filter(|v| v.is_finite() && (v - value).abs() > 1e-9) {
             let (width, height) = if field == "width" { (Some(v), None) } else { (None, Some(v)) };
-            let command =
-                cc_engine::commands::wall_opening::WallOpeningSet { ids: vec![id.0], width, height, sill: None };
+            let command = cc_engine::commands::wall_opening::WallOpeningSet {
+                ids: vec![id.0],
+                width,
+                height,
+                ..Default::default()
+            };
             actions::run_command(state, command);
         }
     }
@@ -1150,6 +1154,7 @@ fn element_props(ui: &mut Ui, state: &mut AppState, id: ElementId) {
                 readonly_row(ui, &t!("prop-length"), format::length(l.length()));
             });
         }
+        ElementKind::PropertyLine(l) => property_line_props(ui, state, id, l),
         ElementKind::Text(note) => text_props(ui, state, id, note),
         ElementKind::LevelMark(m) => crate::level_mark_ui::props(ui, state, id, m),
         // Placed and changed through bar_tag_create and element_set.
@@ -3818,6 +3823,9 @@ fn viewport_props(ui: &mut Ui, state: &mut AppState, sheet: ViewId, index: usize
             finish(state, &r);
         }
     });
+    if matches!(state.project().view(vp.view).map(|v| &v.kind), Some(ViewKind::Schedule { .. })) {
+        section(ui, "schedule-split", t!("section-schedule-split"), |ui| schedule_split(ui, state, sheet, index, &vp));
+    }
     padded(ui, |ui| {
         ui.horizontal(|ui| {
             if ui.button(t!("browser-open")).clicked() {
@@ -3833,10 +3841,97 @@ fn viewport_props(ui: &mut Ui, state: &mut AppState, sheet: ViewId, index: usize
     view_sections(ui, state, vp.view);
 }
 
+/// A schedule's split into columns on a sheet: the tallest column and the
+/// number of columns, each on or off.
+fn schedule_split(ui: &mut Ui, state: &mut AppState, sheet: ViewId, index: usize, vp: &cc_core::Viewport) {
+    use cc_core::{MAX_SPLIT_COLUMNS, MAX_SPLIT_HEIGHT, MIN_SPLIT_HEIGHT};
+    let set = |state: &mut AppState, field: u8, f: &dyn Fn(&mut cc_core::Viewport)| {
+        crate::engine_edit::view(state, sheet, Some(key((sheet, index, "split", field))), |x| {
+            if let ViewKind::Sheet { viewports, .. } = &mut x.kind
+                && let Some(vp) = viewports.get_mut(index)
+            {
+                f(vp);
+            }
+        });
+    };
+    let mut on = vp.max_height.is_some();
+    let mut height = vp.max_height.unwrap_or(150.0);
+    let r = row(ui, &t!("prop-split-max-height"), |ui| {
+        ui.horizontal(|ui| {
+            let c = crate::table::checkbox(ui, &mut on);
+            let d = ui.add_enabled(on, paper_drag(&mut height).speed(1.0).range(MIN_SPLIT_HEIGHT..=MAX_SPLIT_HEIGHT));
+            (c, d)
+        })
+        .inner
+    });
+    if r.0.changed() || r.1.changed() {
+        let new = on.then_some(height);
+        set(state, 0, &|vp| vp.max_height = new);
+    }
+    if r.0.changed() {
+        state.session.doc.break_merge();
+    }
+    finish(state, &r.1);
+    let mut on = vp.columns.is_some();
+    let mut columns = vp.columns.unwrap_or(2);
+    let r = row(ui, &t!("prop-split-columns"), |ui| {
+        ui.horizontal(|ui| {
+            let c = crate::table::checkbox(ui, &mut on);
+            let d = ui.add_enabled(on, egui::DragValue::new(&mut columns).speed(0.1).range(1..=MAX_SPLIT_COLUMNS));
+            (c, d)
+        })
+        .inner
+    });
+    if r.0.changed() || r.1.changed() {
+        let new = on.then_some(columns);
+        set(state, 1, &|vp| vp.columns = new);
+    }
+    if r.0.changed() {
+        state.session.doc.break_merge();
+    }
+    finish(state, &r.1);
+}
+
 /// A stair side's name, walking up.
 fn side_name(side: cc_core::StairSide) -> String {
     match side {
         cc_core::StairSide::Left => t!("stair-turn-left"),
         cc_core::StairSide::Right => t!("stair-turn-right"),
     }
+}
+
+/// A property line: its area (closed lines), perimeter and misclosure, the
+/// labels in plans, and *Edit Table…* (distances and bearings).
+fn property_line_props(ui: &mut Ui, state: &mut AppState, id: ElementId, l: &cc_core::property_line::PropertyLine) {
+    let north = cc_core::property_line::true_north(state.project());
+    let closure = l.closure(north);
+    section(ui, "dimensions", t!("section-dimensions"), |ui| {
+        let area = l.area().map_or_else(|| t!("pl-open"), format::area);
+        readonly_row(ui, &t!("pl-area"), area);
+        readonly_row(ui, &t!("pl-perimeter"), format::length(l.perimeter()));
+        readonly_row(ui, &t!("pl-courses"), (l.vertices.len().saturating_sub(1)).to_string());
+        let gap = match closure.azimuth {
+            Some(a) => format!("{}  {}", format::length(closure.distance), cc_core::bearing::format_quadrant(a)),
+            None => format::length(closure.distance),
+        };
+        readonly_row(ui, &t!("pl-misclosure"), gap);
+        let precision = closure.precision.map_or_else(|| "—".to_string(), |p| format!("1 : {p:.0}"));
+        readonly_row(ui, &t!("pl-precision"), precision);
+    });
+    section(ui, "graphics", t!("section-graphics"), |ui| {
+        let mut on = l.labels;
+        if row(ui, &t!("pl-labels"), |ui| crate::table::checkbox(ui, &mut on)).changed() {
+            let command = cc_engine::commands::property_line::PropertyLineSet {
+                id: id.0,
+                labels: Some(on),
+                ..Default::default()
+            };
+            actions::run_command(state, command);
+        }
+    });
+    crate::table::button_row(ui, |ui| {
+        if ui.button(t!("pl-edit-table")).clicked() {
+            crate::property_line_ui::open_edit(state, id);
+        }
+    });
 }
