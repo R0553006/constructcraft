@@ -1583,11 +1583,13 @@ No parameters.
 
 ### `interior_elevations_create`
 
-*edit* — Place an interior elevation marker in a space closed by walls (a room's, or any other) and make a view of each of its faces. In the `directions` mode (the default) the faces are up to four sides at right angles: each view looks from the marker at the wall on that side, through the whole space. In the `walls` mode there is a view per wall of the space with at least `min_length` along it: each looks square on at the face of its wall that bounds the space, from `distance` in front of it (from the marker, when it stands nearer), showing that wall's stretch of the space. Every view is cropped across to what it shows and from the level to the ceiling or what covers the space above (else the room's height, else the level above), and follows the walls, the marker and the room as they change. Views are named after the room and numbered clockwise from north ("Kitchen 1", "Kitchen 2"…), at 1:50.
+*edit* — Place an interior elevation marker in a space closed by walls (a room's, or any other) and make a view of each of its faces. In the `directions` mode (the default) the faces are up to four sides at right angles: each view looks from the marker at the wall on that side, through the whole space. In the `walls` mode there is a view per wall of the space with at least `min_length` along it: each looks square on at the face of its wall that bounds the space, from `distance` in front of it (from the marker, when it stands nearer), showing that wall's stretch of the space. Every view is cropped across to what it shows and from the level to the ceiling or what covers the space above (else the room's height, else the level above), and follows the walls, the marker and the room as they change, taking in the walls, floor and ceiling cut around the space (the view's `surroundings`). Views are named after the room and numbered clockwise from north ("Kitchen 1", "Kitchen 2"…, or "Kitchen A", "Kitchen B"… with `labels: letters`), at 1:50.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
+| `arrows` | string | optional | How the marker's arrows are drawn: `filled` (default) or `outlined`. Later through `element_set` (`{"arrows": "Outlined"}`). |
 | `distance` | number | optional | Walls: how far in front of its wall each view is cut, meters (default 1). |
+| `labels` | string | optional | How the marker labels its views at the arrows and in the names of new views: `numbers` (default) or `letters` (A, B, C… in the order of the numbers). Later through `element_set` (`{"labels": "Letters"}`). |
 | `level` | id or name | optional | Level id or name, with `position` (default: the lowest level). |
 | `min_length` | number | optional | Walls: the least length of a wall along the space for it to get a view, meters (default 0.3), leaving out column faces and short returns. |
 | `mode` | string | optional | `directions` (default: up to four sides) or `walls` (a view per wall). |
