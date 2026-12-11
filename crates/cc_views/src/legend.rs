@@ -270,6 +270,7 @@ pub fn legend(project: &Project, types: &[ElementTypeId], scale: u32) -> Drawing
             TypeData::Door { .. } | TypeData::Window { .. } => {}
             TypeData::Room {}
             | TypeData::RoomSeparator {}
+            | TypeData::PropertyLine {}
             | TypeData::Grid { .. }
             | TypeData::Dimension { .. }
             | TypeData::Text { .. }

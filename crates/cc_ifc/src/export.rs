@@ -2419,9 +2419,10 @@ impl<'a> Exporter<'a> {
         }
         let (entity, extra): (&str, Vec<Value>) = match ty.data {
             // Rooms, grids, dimensions, texts, detail lines, regions, level marks,
-            // imported drawings, masses, shafts, steel buildings, trusses and pads have no IFC type object.
+            // imported drawings, masses, shafts, steel buildings, trusses, pads and property lines have no IFC type object.
             TypeData::Room {}
             | TypeData::RoomSeparator {}
+            | TypeData::PropertyLine {}
             | TypeData::Grid { .. }
             | TypeData::Dimension { .. }
             | TypeData::Text { .. }

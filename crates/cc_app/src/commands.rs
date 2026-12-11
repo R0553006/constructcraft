@@ -290,6 +290,8 @@ pub enum UiCommand {
     CurtainGrid,
     ProjectInfo,
     SiteLocation,
+    /// Opens the Property Line by Table dialog (distances and bearings).
+    PropertyLineTable,
     Units,
     Levels,
     Materials,
@@ -320,7 +322,7 @@ pub const DEVICE_TOOLS: [cc_core::DeviceKind; 4] = [
 ];
 
 /// Model categories placed by a tool of their own (dimensions and text have their own commands).
-const PLACED: [Category; 28] = [
+const PLACED: [Category; 29] = [
     Category::Wall,
     Category::Door,
     Category::Window,
@@ -349,6 +351,7 @@ const PLACED: [Category; 28] = [
     Category::Shaft,
     Category::Topography,
     Category::Pad,
+    Category::PropertyLine,
 ];
 
 impl UiCommand {
@@ -539,6 +542,7 @@ impl UiCommand {
             CurtainGrid,
             ProjectInfo,
             SiteLocation,
+            PropertyLineTable,
             Units,
             Levels,
             Materials,
@@ -754,6 +758,7 @@ impl UiCommand {
             CurtainGrid => Icon::CurtainGrid,
             ProjectInfo => Icon::ProjectInfo,
             SiteLocation => Icon::SiteLocation,
+            PropertyLineTable => Icon::PropertyLineTable,
             Units => Icon::Dimension,
             Levels => Icon::Levels,
             Materials => Icon::Materials,
@@ -1010,6 +1015,7 @@ impl UiCommand {
             CurtainGrid => t!("tool-curtain-grid"),
             ProjectInfo => t!("dlg-project-info"),
             SiteLocation => t!("dlg-site-location"),
+            PropertyLineTable => t!("tool-property-line-table"),
             Units => t!("dlg-units"),
             Levels => t!("dlg-levels"),
             Materials => t!("dlg-materials"),
@@ -1267,6 +1273,7 @@ impl UiCommand {
             CurtainGrid => t!("cmd-desc-curtain-grid"),
             ProjectInfo => t!("cmd-desc-project-info"),
             SiteLocation => t!("cmd-desc-site-location"),
+            PropertyLineTable => t!("cmd-desc-property-line-table"),
             Units => t!("cmd-desc-units"),
             Levels => t!("cmd-desc-levels"),
             Materials => t!("cmd-desc-materials"),
@@ -1336,6 +1343,7 @@ impl UiCommand {
             Place(Category::Shaft) => "SF",
             Place(Category::Topography) => "TS",
             Place(Category::Pad) => "PD",
+            Place(Category::PropertyLine) => "PL",
             Place(Category::Railing) => "RA",
             Place(Category::Sweep) => "SW",
             Place(Category::Room) => "RM",
@@ -1444,6 +1452,7 @@ impl UiCommand {
             Place(Category::Shaft) => "shaft_create",
             Place(Category::Topography) => "topography_create",
             Place(Category::Pad) => "pad_create",
+            Place(Category::PropertyLine) => "property_line_create",
             Place(Category::Railing) => "railing_create",
             Place(Category::Sweep) => "sweep_create",
             Place(Category::Room) => "room_create",
@@ -1556,6 +1565,7 @@ impl UiCommand {
             InteriorElevation | RoomInteriorElevations => "interior_elevations_create",
             ProjectInfo => "project_info_set",
             SiteLocation => "site_set",
+            PropertyLineTable => "property_line_create",
             VisibilityGraphics => "view_graphics_set",
             ViewFilters => "filter_set",
             ViewTemplates => "template_set",
@@ -1683,7 +1693,7 @@ impl UiCommand {
             Place(Category::Pad) if !actions::terrain_on_level(state) => Some(t!("why-no-terrain")),
             // Valves go on pipes.
             Place(Category::Valve) if project.elements_of(Category::Pipe).next().is_none() => Some(t!("why-no-pipes")),
-            // A project without a ramp, mass, sweep, shaft, terrain, pad, cable tray, valve or wall opening type gets
+            // A project without a ramp, mass, sweep, shaft, terrain, pad, property line, cable tray, valve or wall opening type gets
             // one when the tool starts.
             Place(category)
                 if !matches!(
@@ -1694,6 +1704,7 @@ impl UiCommand {
                         | Category::Shaft
                         | Category::Topography
                         | Category::Pad
+                        | Category::PropertyLine
                         | Category::CableTray
                         | Category::Valve
                         | Category::WallOpening
@@ -2019,6 +2030,7 @@ fn place_label(category: Category) -> String {
         Category::WallFraming => t!("category-wall-framing"),
         Category::Topography => t!("tool-topography"),
         Category::Pad => t!("tool-pad"),
+        Category::PropertyLine => t!("tool-property-line"),
         // Made by commands (pile caps, `pile_create`), not drawn.
         Category::Pile => t!("category-pile"),
     }
@@ -2077,6 +2089,7 @@ fn place_description(category: Category) -> String {
         Category::WallFraming => t!("cmd-desc-light-steel-frame"),
         Category::Topography => t!("cmd-desc-topography"),
         Category::Pad => t!("cmd-desc-pad"),
+        Category::PropertyLine => t!("cmd-desc-property-line"),
         Category::Pile => t!("category-pile"),
     }
 }
@@ -2175,7 +2188,7 @@ pub fn contextual(state: &AppState) -> Vec<(String, Vec<UiCommand>)> {
         let of = || elements.iter().filter(move |e| e.category() == category);
         let mut list = Vec::new();
         // An outline drawn as a sketch (floors, ceilings, roofs, pads…).
-        if of().any(|e| e.sketched_profile().is_some()) {
+        if of().any(|e| crate::sketch_mode::has_boundary(e)) {
             list.push(EditBoundary);
         }
         list.extend_from_slice(match category {
@@ -2584,6 +2597,7 @@ pub fn run(state: &mut AppState, ctx: &egui::Context, command: UiCommand) {
         }
         ProjectInfo => state.dialogs.project_info = true,
         SiteLocation => crate::site_ui::open(state),
+        PropertyLineTable => crate::property_line_ui::open(state),
         Units => state.dialogs.units = true,
         Levels => state.dialogs.levels = true,
         Materials => state.dialogs.materials = true,
