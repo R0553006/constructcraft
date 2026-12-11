@@ -85,7 +85,7 @@ pub struct LevelHead {
     #[serde(default, skip_serializing_if = "is_zero")]
     pub start_elbow: f64,
     /// Where the line ends on the right and on the left, x in the view's
-    /// drawing (meters): dragged there, as Revit's level ends are; `None`
+    /// drawing (meters): dragged there; `None`
     /// runs the line a little past what the view draws.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end: Option<f64>,

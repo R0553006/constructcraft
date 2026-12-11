@@ -28,7 +28,7 @@ use serde_json::{Value, json};
 /// (meters in the view; `null`: the default, a few paper millimeters).
 /// `end` and `start` drag the line's right and left ends to an x of the
 /// view's drawing (meters; `null`: back past what the view draws): give
-/// several levels to keep their ends aligned, as Revit does. `reset` puts
+/// several levels to keep their ends aligned. `reset` puts
 /// the levels back as the view draws them by
 /// default before the other fields apply. Each view keeps its own
 /// settings; the category *Levels* of the view's graphics hides them all.

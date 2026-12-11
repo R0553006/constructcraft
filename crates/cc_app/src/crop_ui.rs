@@ -1,4 +1,4 @@
-//! The crop region in the app, after Revit's: the Graphics rows of a view's
+//! The crop region in the app: the Graphics rows of a view's
 //! properties switch Crop View (the crop clips the model), Crop Region
 //! Visible (its boundary shows in the view) and Annotation Crop (with its
 //! offsets on paper), and whether the boundary is printed; the view bar has
@@ -55,7 +55,7 @@ pub fn region_visible(view: &View) -> bool {
 }
 
 /// A crop around everything the view draws now, a little larger, for a view
-/// that gets its first crop (as Revit's crop region starts at the extents).
+/// that gets its first crop (a crop region starts at the extents).
 fn extents_crop(state: &mut AppState, id: ViewId) -> Option<CropBox> {
     // A 3D view: what shows of it now, a little inside the screen's edges.
     if let Some(v3) = state.view3d.get(&id) {

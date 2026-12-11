@@ -1,5 +1,5 @@
-//! Levels in elevations and sections on the canvas (issue #453), as Revit
-//! draws them: a level's head is dragged up or down off its line with an
+//! Levels in elevations and sections on the canvas (issue #453): a level's
+//! head is dragged up or down off its line with an
 //! elbow, so the heads of levels close together do not overlap (dropped
 //! near the line it goes back onto it); the elbow's kink is dragged along
 //! the line; dragged sideways, the head stretches the line's end, and the
@@ -46,7 +46,7 @@ pub fn head_at(drawing: &Drawing2D, w: DVec2, xf: &Xf) -> Option<(LevelId, Level
 }
 
 /// The levels whose line ends on `head`'s side where its line does (within
-/// a screen point): Revit's aligned level ends, which stretch together.
+/// a screen point): the aligned level ends, which stretch together.
 fn aligned(drawing: &Drawing2D, head: &LevelHeadHandle, xf: &Xf) -> Vec<LevelId> {
     let tol = 1.0 / xf.scale.max(1e-9);
     drawing
@@ -186,7 +186,7 @@ pub fn menu(resp: &Response, state: &mut AppState) {
             }
         }
         ui.separator();
-        // The level head type, as Revit's level type picks its head family.
+        // The level head type, which picks the head's family.
         ui.label(t!("level-head-type"));
         let p = state.project();
         let own = p.level(level).and_then(|l| l.head_type);

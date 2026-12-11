@@ -113,7 +113,7 @@ impl CropOffsets {
     }
 }
 
-/// How a view uses its crop ([`View::crop`]), as Revit's Crop View, Crop
+/// How a view uses its crop ([`View::crop`]) through Crop View, Crop
 /// Region Visible and Annotation Crop: whether it clips the model, whether
 /// its boundary shows on screen, and whether annotations are clipped at a
 /// second boundary outside it. The boundary is drawn over the view in the
