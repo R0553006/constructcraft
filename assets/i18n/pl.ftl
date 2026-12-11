@@ -3064,6 +3064,7 @@ prop-title-line-auto = Automatyczna
 prop-title-reset = Przywróć położenie tytułu
 prop-viewport-show-crop = Pokaż granicę przycięcia
 tip-viewport-show-crop = Rysuje granicę przycięcia widoku wokół tej rzutni na arkuszu, wydrukach i w eksporcie.
+tip-projection-orthographic-only = Widoki 3D zbrojenia i analityczne są na arkuszach i w eksportach zawsze rysowane prostokątnie.
 prop-crop-rotation = Obrót przycięcia
 action-edit-crop = Edytuj przycięcie
 tip-edit-crop = Zamienia przycięcie w wierzchołki do przeciągania: dwuklik na boku dodaje wierzchołek, na wierzchołku go usuwa.

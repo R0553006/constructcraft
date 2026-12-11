@@ -12,7 +12,8 @@ use cc_geom::polygon::signed_area;
 use cc_geom::{ModelGeometry, clip_polygon, face_plane_segments};
 use glam::{DVec2, DVec3};
 
-/// Orthographic view frame with optional clip planes.
+/// View frame with optional clip planes: orthographic, or in perspective
+/// from an eye ([`Frame::perspective`], 3D views on sheets).
 #[derive(Debug, Clone, Copy)]
 pub struct Frame {
     pub origin: DVec3,
@@ -25,25 +26,86 @@ pub struct Frame {
     pub far: Option<f64>,
     /// Keep screen x in this range.
     pub crop_x: Option<(f64, f64)>,
+    /// Seen in perspective from this eye: what lies on the plane through
+    /// the eye's target facing it is drawn at true size, as orthographic,
+    /// nearer larger and farther smaller.
+    pub eye: Option<Eye>,
 }
+
+/// The eye of a perspective [`Frame`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Eye {
+    pub position: DVec3,
+    /// Distance from the eye to the plane drawn at true size.
+    pub focal: f64,
+}
+
+/// Nothing nearer the eye than this is drawn (meters).
+const EYE_NEAR: f64 = 0.05;
+/// What a perspective [`Frame`] sees, as the 3D views do: half their
+/// vertical field of view up and down, and as far sideways as a 16:9 view
+/// shows. What lies wider out is left off.
+const EYE_HALF_VERTICAL_DEG: f64 = cc_core::VIEW_FOV_DEG * 0.5;
+const EYE_ASPECT: f64 = 16.0 / 9.0;
 
 impl Frame {
     pub fn looking(origin: DVec3, forward: DVec3) -> Self {
         let forward = forward.normalize();
         let right = forward.cross(DVec3::Z).try_normalize().unwrap_or(DVec3::X);
         let up = right.cross(forward);
-        Self { origin, right, up, forward, near: None, far: None, crop_x: None }
+        Self { origin, right, up, forward, near: None, far: None, crop_x: None, eye: None }
+    }
+
+    /// The same frame seen in perspective from `eye`, `focal` from the plane
+    /// drawn at true size; the eye's own point is drawn where it is in the
+    /// orthographic frame.
+    pub fn perspective(self, eye: DVec3, focal: f64) -> Self {
+        let focal = if focal.is_finite() { focal.max(EYE_NEAR) } else { 1.0 };
+        Self { eye: Some(Eye { position: eye, focal }), ..self }
     }
 
     pub fn project(&self, p: DVec3) -> DVec2 {
         let r = p - self.origin;
+        let flat = DVec2::new(r.dot(self.right), r.dot(self.up));
+        let Some(eye) = self.eye else { return flat };
+        let at = self.flat(eye.position);
+        // Clipping keeps what is drawn in front of the eye; a point behind it is pinned.
+        let ahead = (p - eye.position).dot(self.forward).max(EYE_NEAR * 1e-3);
+        at + (flat - at) * (eye.focal / ahead)
+    }
+
+    /// Where `p` lies on the drawing plane, seen orthographically.
+    fn flat(&self, p: DVec3) -> DVec2 {
+        let r = p - self.origin;
         DVec2::new(r.dot(self.right), r.dot(self.up))
+    }
+
+    /// The ray of the points drawn at `s`: a point on it and its direction,
+    /// one unit of depth long.
+    pub fn ray(&self, s: DVec2) -> (DVec3, DVec3) {
+        match self.eye {
+            None => (self.origin + self.right * s.x + self.up * s.y, self.forward),
+            Some(eye) => {
+                let off = (s - self.flat(eye.position)) / eye.focal;
+                (eye.position, self.forward + self.right * off.x + self.up * off.y)
+            }
+        }
+    }
+
+    /// The direction from which the frame sees `p`: the view direction, or
+    /// in perspective from the eye to `p`.
+    pub fn sight(&self, p: DVec3) -> DVec3 {
+        match self.eye {
+            None => self.forward,
+            Some(eye) => (p - eye.position).try_normalize().unwrap_or(self.forward),
+        }
     }
 
     /// The model point drawn at `p` that lies `depth` along the view
     /// direction (the inverse of [`Frame::project`] and [`Frame::depth`]).
     pub fn unproject(&self, p: DVec2, depth: f64) -> DVec3 {
-        self.origin + self.right * p.x + self.up * p.y + self.forward * depth
+        let (from, dir) = self.ray(p);
+        from + dir * (depth - self.depth(from))
     }
 
     pub fn depth(&self, p: DVec3) -> f64 {
@@ -62,6 +124,16 @@ impl Frame {
         if let Some((x0, x1)) = self.crop_x {
             planes.push((self.origin + self.right * x0, self.right));
             planes.push((self.origin + self.right * x1, -self.right));
+        }
+        if let Some(eye) = self.eye {
+            planes.push((eye.position + self.forward * EYE_NEAR, self.forward));
+            let tan_v = EYE_HALF_VERTICAL_DEG.to_radians().tan();
+            for (side, tan) in [(self.right, tan_v * EYE_ASPECT), (self.up, tan_v)] {
+                // Keeps what lies within `tan` of the view direction on that side.
+                for side in [side, -side] {
+                    planes.push((eye.position, (self.forward * tan - side).normalize()));
+                }
+            }
         }
         planes
     }
@@ -373,11 +445,11 @@ pub fn render(
         let mut slots = vec![usize::MAX; solid.faces.len()];
         for (face_index, ((face, face_edges), seams)) in solid.faces.iter().zip(edges).zip(seams).enumerate() {
             // The wireframe sees through: faces turned away show their edges too.
-            if face.normal.dot(frame.forward) > -1e-6 && style.fills() {
+            if face.normal.dot(frame.sight(face.verts.first().copied().unwrap_or_default())) > -1e-6 && style.fills() {
                 continue;
             }
             // Where a curved surface turns away, the edge to the hidden facet is its silhouette.
-            let turned = seams.into_iter().filter(|s| s.2.dot(frame.forward) > -1e-6).map(|(a, b, _)| (a, b));
+            let turned = seams.into_iter().filter(|s| s.2.dot(frame.sight(s.0)) > -1e-6).map(|(a, b, _)| (a, b));
             let shown = |edges: Vec<(DVec3, DVec3)>| -> Vec<(DVec2, DVec2)> {
                 edges
                     .into_iter()
@@ -428,7 +500,7 @@ pub fn render(
     // Windows' opening symbols: unfilled faces just off their walls, so
     // whatever stands in front hides them like any face.
     for symbol in &geom.opening_symbols {
-        if symbol.normal.dot(frame.forward) > -1e-6 && style.fills() {
+        if symbol.normal.dot(frame.sight(symbol.outline[0])) > -1e-6 && style.fills() {
             continue;
         }
         let mut verts = symbol.outline.to_vec();
@@ -825,8 +897,8 @@ fn level_crossings(poly: &[DVec2], values: &[f64], at: f64) -> Vec<(DVec2, DVec2
 
 /// Depth (along the view direction) of the plane of `f` under screen point `s`.
 fn depth_at(frame: &Frame, f: &ProjectedFace, s: DVec2) -> f64 {
-    let base = frame.origin + frame.right * s.x + frame.up * s.y;
-    f.normal.dot(f.point - base) / f.normal.dot(frame.forward)
+    let (base, dir) = frame.ray(s);
+    frame.depth(base) + f.normal.dot(f.point - base) / f.normal.dot(dir)
 }
 
 /// Clip a polygon by a counter-clockwise convex polygon (Sutherland-Hodgman;
@@ -1258,7 +1330,11 @@ fn section_frame(start: DVec2, end: DVec2, depth: f64) -> Frame {
 
 /// The frame of a 3D view's 2D form, looking along its camera.
 fn camera_frame(camera: &CameraState) -> Frame {
-    Frame::looking(DVec3::ZERO, camera.forward())
+    let frame = Frame::looking(DVec3::ZERO, camera.forward());
+    match camera.is_orthographic() {
+        true => frame,
+        false => frame.perspective(camera.eye(), camera.distance),
+    }
 }
 
 /// The frame through which a projected view (elevation, section, the 2D
@@ -1268,7 +1344,12 @@ pub fn view_frame(view: &cc_core::View) -> Option<Frame> {
     match &view.kind {
         cc_core::ViewKind::Elevation { direction } => Some(elevation_frame(*direction)),
         cc_core::ViewKind::Section { start, end, depth, .. } => Some(section_frame(*start, *end, *depth)),
-        cc_core::ViewKind::ThreeD { camera, .. } => Some(camera_frame(camera)),
+        cc_core::ViewKind::ThreeD { camera, analytical, rebar, .. } => {
+            Some(camera_frame(&match *analytical || *rebar {
+                true => camera.orthographic(),
+                false => *camera,
+            }))
+        }
         cc_core::ViewKind::InteriorElevation { .. } => crate::interior::frame(view),
         _ => None,
     }
@@ -1418,6 +1499,31 @@ pub fn rebar(geom: &ModelGeometry, camera: &CameraState, scale: u32) -> Drawing2
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A perspective 3D view draws its target where the orthographic one
+    /// does, nearer things larger and farther smaller; unproject undoes it
+    /// and the clip planes keep only what lies in front within its view.
+    #[test]
+    fn perspective_frames_shrink_with_distance() {
+        let camera = CameraState { yaw_deg: 0.0, pitch_deg: 0.0, distance: 10.0, ..Default::default() };
+        let ortho = camera_frame(&CameraState { projection: cc_core::CameraProjection::Orthographic, ..camera });
+        let frame = camera_frame(&camera);
+        assert!(ortho.eye.is_none() && frame.eye.is_some());
+        let t = camera.target;
+        assert!(frame.project(t).distance(ortho.project(t)) < 1e-9);
+        // One meter to the right of the target, nearer and farther along the view.
+        let side = |depth: f64| frame.project(t + DVec3::X + DVec3::Y * depth).x - frame.project(t).x;
+        assert!((side(0.0) - 1.0).abs() < 1e-9, "true size at the target");
+        assert!(side(-5.0) > 1.9 && side(5.0) < 0.7, "{} {}", side(-5.0), side(5.0));
+        let p = t + DVec3::new(1.5, 3.0, -0.5);
+        let back = frame.unproject(frame.project(p), frame.depth(p));
+        assert!(back.distance(p) < 1e-9);
+        let inside = |q: DVec3| frame.planes().iter().all(|&(o, n)| (q - o).dot(n) >= 0.0);
+        assert!(inside(t) && inside(p));
+        assert!(!inside(camera.eye() - DVec3::Y), "behind the eye");
+        assert!(!inside(t + DVec3::Z * 20.0), "above the view");
+        assert!(ortho.planes().is_empty());
+    }
     use crate::Prim;
     use cc_core::{Category, Document, Element, ElementKind, Wall};
 

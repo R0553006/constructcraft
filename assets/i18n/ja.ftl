@@ -3064,6 +3064,7 @@ prop-title-line-auto = 自動
 prop-title-reset = タイトル位置をリセット
 prop-viewport-show-crop = トリミング境界を表示
 tip-viewport-show-crop = このビューポートの周りにビューのトリミング境界をシート、印刷、書き出しで描きます。
+tip-projection-orthographic-only = 配筋と解析の3Dビューは、シートとエクスポートでは常に平行投影で描かれます。
 prop-crop-rotation = トリミングの回転
 action-edit-crop = トリミングを編集
 tip-edit-crop = トリミングをドラッグできる頂点にします：辺をダブルクリックで頂点を追加、頂点をダブルクリックで削除。

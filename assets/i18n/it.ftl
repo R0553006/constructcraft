@@ -3064,6 +3064,7 @@ prop-title-line-auto = Automatica
 prop-title-reset = Ripristina posizione del titolo
 prop-viewport-show-crop = Mostra limite di ritaglio
 tip-viewport-show-crop = Disegna il limite di ritaglio della vista attorno a questa finestra sulla tavola, nelle stampe e nelle esportazioni.
+tip-projection-orthographic-only = Le viste 3D di armatura e analitiche sono sempre disegnate ortogonali nelle tavole e nelle esportazioni.
 prop-crop-rotation = Rotazione del ritaglio
 action-edit-crop = Modifica ritaglio
 tip-edit-crop = Trasforma il ritaglio in vertici da trascinare: un doppio clic su un lato aggiunge un vertice, su un vertice lo toglie.
