@@ -606,6 +606,13 @@ pub enum Drag {
         part: crate::callout_ui::Part,
         start: DVec2,
     },
+    /// A side of an interior elevation's crop region (as
+    /// [`crate::interior_ui::crop_handles`] counts them), dragged from `rect`.
+    InteriorCrop {
+        view: ViewId,
+        side: usize,
+        rect: cc_core::CropBox,
+    },
     /// A handle of the wall opening selected alone (see [`crate::opening_handles`]).
     Opening(crate::opening_handles::Held),
     /// A hotspot of a scripted component, at elevation `z` (absolute).
@@ -4852,6 +4859,11 @@ fn select(
     if crate::callout_ui::select(ui, resp, painter, state, xf, drawing) {
         return;
     }
+    // The crop region of an interior elevation (the view itself, never a
+    // plan: `movable` is for marks in plans), resized by its sides.
+    if crate::interior_ui::crop_handles(ui, resp, painter, state, xf, drawing) {
+        return;
+    }
     // A double click on an interior elevation marker's arrow opens its view.
     if crate::interior_ui::open_arrow(resp, state, xf, drawing) {
         return;
@@ -5218,6 +5230,7 @@ fn select(
                 | Drag::Opening(_)
                 | Drag::Section { .. }
                 | Drag::Callout { .. }
+                | Drag::InteriorCrop { .. }
                 | Drag::Tag { .. }
                 | Drag::TagRotate { .. }
                 | Drag::FittingTag { .. }
