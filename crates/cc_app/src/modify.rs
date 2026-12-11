@@ -493,6 +493,50 @@ pub(crate) fn align_command(
     }
 }
 
+/// Align on a section in a plan: once the reference line is picked, a
+/// section mark under the pointer is lit and a click turns and moves its
+/// line onto the reference (`section_align`). Returns whether it took the
+/// pointer.
+fn align_section(
+    resp: &Response,
+    painter: &Painter,
+    state: &mut AppState,
+    xf: &Xf,
+    drawing: &Drawing2D,
+    raw: DVec2,
+) -> bool {
+    let (Some(reference), Some(reference_pick)) =
+        (state.interaction.targets.first().copied(), state.interaction.points.first().copied())
+    else {
+        return false;
+    };
+    if level_view(state).is_some() {
+        return false;
+    }
+    let tol = 6.0 / xf.scale;
+    let Some(h) = drawing.section_at(raw, tol) else { return false };
+    // A detail view follows its parent section.
+    if state.project().view(h.view).is_none_or(|v| v.is_detail()) {
+        return false;
+    }
+    for &(a, b) in &h.pieces {
+        painter.line_segment([xf.to_screen(a), xf.to_screen(b)], Stroke::new(3.0, PREVIEW));
+    }
+    if resp.clicked() {
+        let command = cmd::SectionAlign {
+            section: cc_engine::Ref::Id(h.view.0),
+            reference: reference.0,
+            pick: Some(raw.to_array()),
+            reference_pick: Some(reference_pick.to_array()),
+        };
+        report(state, command);
+        state.interaction.targets.clear();
+        state.interaction.points.clear();
+        state.message = crate::i18n::tr(hint_key(&Tool::Align));
+    }
+    true
+}
+
 /// Run a wall edit; a refusal goes to the status bar.
 fn report<C: cc_engine::Command + serde::Serialize>(state: &mut AppState, command: C) {
     crate::actions::run_command(state, command);
@@ -744,6 +788,9 @@ fn pick_tool(resp: &Response, painter: &Painter, state: &mut AppState, xf: &Xf, 
     paint_ghost(painter, xf, drawing, &lit, &PlanTransform::IDENTITY);
     if *tool == Tool::Align {
         align_feedback(painter, xf, state, drawing, hovered_id, raw);
+        if align_section(resp, painter, state, xf, drawing, raw) {
+            return;
+        }
     }
     let clicked = resp.clicked();
     // Pinned elements are not edited (offset only copies, so it may pick them).

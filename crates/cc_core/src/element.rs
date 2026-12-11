@@ -53,6 +53,8 @@ pub enum ElementKind {
     Room(Room),
     /// A line in plan that bounds rooms like a wall, with no body.
     RoomSeparator(RoomSeparator),
+    /// The boundary of a lot on the site: a chain of lines and arcs (see [`crate::property_line`]).
+    PropertyLine(crate::property_line::PropertyLine),
     Grid(Grid),
     Dimension(Box<Dimension>),
     Text(Box<TextNote>),
@@ -129,6 +131,7 @@ impl Element {
             ElementKind::Roof(_) => Category::Roof,
             ElementKind::Room(_) => Category::Room,
             ElementKind::RoomSeparator(_) => Category::RoomSeparator,
+            ElementKind::PropertyLine(_) => Category::PropertyLine,
             ElementKind::Grid(_) => Category::Grid,
             ElementKind::Dimension(_) => Category::Dimension,
             ElementKind::Text(_) => Category::Text,
@@ -376,6 +379,7 @@ impl Element {
                 l.start += delta;
                 l.end += delta;
             }
+            ElementKind::PropertyLine(l) => l.translate(delta),
             ElementKind::Grid(g) => {
                 g.start += delta;
                 g.end += delta;

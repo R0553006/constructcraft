@@ -125,6 +125,11 @@ fn items(ui: &mut Ui, state: &AppState) -> Option<Choice> {
         section(ui, &list);
     }
     ui.separator();
+    // Unhide only shows for what Reveal Hidden let one pick.
+    if crate::actions::hidden_selected(state) {
+        section(ui, &[UnhideInView]);
+        ui.separator();
+    }
     section(ui, &[HideInView, TempHide, TempIsolate, TempHideCategory, TempIsolateCategory, OverrideGraphics]);
     ui.separator();
     section(ui, &[Cut, ClipboardCopy, Delete]);

@@ -165,6 +165,7 @@ fn includes_json(inc: &cc_core::TemplateIncludes) -> Value {
 fn temporary_json(t: &TemporaryVisibility) -> Value {
     json!({
         "mode": if t.isolate { "isolate" } else { "hide" },
+        "reveal_hidden": t.reveal_hidden,
         "elements": t.elements.iter().map(|id| id.0).collect::<Vec<_>>(),
         "categories": t.categories.iter().map(|c| refs::category_name(*c)).collect::<Vec<_>>(),
     })
@@ -220,9 +221,10 @@ impl Command for ViewGraphicsGet {
 /// their function, its subcategories. The marks a view draws of other
 /// views have categories too: `sectionmark` (sections in plans),
 /// `elevationmark` (elevation markers in plans) and `calloutmark` (callouts
-/// in their parent views); they only show or hide those marks (their
-/// overrides do not change them). Refused when the view's template
-/// controls its categories.
+/// in their parent views); of their overrides `halftone` and the
+/// `projection_lines` color go to the whole mark, the line weight and
+/// pattern to a section's line. Refused when the view's template controls
+/// its categories.
 #[derive(Debug, Deserialize, Serialize, JsonSchema, Default)]
 #[serde(deny_unknown_fields)]
 pub struct ViewGraphicsSet {
@@ -1209,13 +1211,18 @@ impl Command for ViewTemplateAssign {
 /// application marks the view while it is active. `action`: `hide` and
 /// `isolate` (the elements `ids`), `hide_category` and `isolate_category`
 /// (`categories`, and the categories of `ids`), or `reset`. Hiding adds to
-/// what is already hidden; isolating replaces it.
+/// what is already hidden; isolating replaces it. `reveal_hidden` and
+/// `reveal_hidden_off` turn Reveal Hidden on and off: while it is on, the
+/// elements and marks hidden in the view (`element_hide_in_view`) are drawn
+/// too, in magenta, and everything else faint, so they can be picked and
+/// shown again; what is temporarily hidden or isolated shows meanwhile.
 #[derive(Debug, Deserialize, Serialize, JsonSchema, Default)]
 #[serde(deny_unknown_fields)]
 pub struct ViewTemporary {
     /// View id or name.
     pub view: Ref,
-    /// `hide`, `isolate`, `hide_category`, `isolate_category` or `reset`.
+    /// `hide`, `isolate`, `hide_category`, `isolate_category`, `reset`,
+    /// `reveal_hidden` or `reveal_hidden_off`.
     pub action: String,
     /// Element ids.
     #[serde(default)]
@@ -1236,7 +1243,9 @@ impl Command for ViewTemporary {
         let action = self.action.trim().to_ascii_lowercase();
         let current = s.temporary(view).cloned().unwrap_or_default();
         let next = match action.as_str() {
-            "reset" => TemporaryVisibility::default(),
+            "reset" => current.revealing(),
+            "reveal_hidden" => TemporaryVisibility { reveal_hidden: true, ..current },
+            "reveal_hidden_off" => TemporaryVisibility { reveal_hidden: false, ..current },
             "hide" | "isolate" | "hide_category" | "isolate_category" => {
                 let isolate = action.starts_with("isolate");
                 if action.ends_with("category") {
@@ -1245,9 +1254,9 @@ impl Command for ViewTemporary {
                         return Err(EngineError::invalid("no categories given"));
                     }
                     if isolate {
-                        TemporaryVisibility { isolate, elements: BTreeSet::new(), categories: cats }
+                        TemporaryVisibility { isolate, categories: cats, ..current.revealing() }
                     } else {
-                        let mut t = if current.isolate { TemporaryVisibility::default() } else { current };
+                        let mut t = if current.isolate { current.revealing() } else { current };
                         t.categories.extend(cats);
                         t
                     }
@@ -1256,13 +1265,9 @@ impl Command for ViewTemporary {
                         return Err(EngineError::invalid("no elements given"));
                     }
                     if isolate {
-                        TemporaryVisibility {
-                            isolate,
-                            elements: ids.into_iter().collect(),
-                            categories: BTreeSet::new(),
-                        }
+                        TemporaryVisibility { isolate, elements: ids.into_iter().collect(), ..current.revealing() }
                     } else {
-                        let mut t = if current.isolate { TemporaryVisibility::default() } else { current };
+                        let mut t = if current.isolate { current.revealing() } else { current };
                         t.elements.extend(ids);
                         t
                     }
@@ -1291,10 +1296,12 @@ impl Command for ViewTemporaryApply {
     const KIND: CommandKind = CommandKind::Edit;
     fn run(self, s: &mut Session) -> Result<Value> {
         let view = graphical_view(s.project(), &self.view)?;
-        let Some(temp) = s.temporary(view).cloned() else {
+        let Some(temp) = s.temporary(view).filter(|t| t.hides_any()).cloned() else {
             return Err(EngineError::rejected(t!("msg-nothing-temporary")));
         };
         // Elements drawn in the view with everything shown.
+        let revealing = temp.revealing();
+        let temp = TemporaryVisibility { reveal_hidden: false, ..temp };
         s.set_temporary(view, None);
         let drawn: BTreeSet<ElementId> =
             s.drawing(view).map(|d| d.prims.iter().filter_map(|x| x.element()).collect()).unwrap_or_default();
@@ -1321,9 +1328,10 @@ impl Command for ViewTemporaryApply {
             Ok(())
         });
         if result.is_err() {
-            s.set_temporary(view, Some(temp));
+            s.set_temporary(view, Some(TemporaryVisibility { reveal_hidden: revealing.reveal_hidden, ..temp }));
         }
         result?;
+        s.set_temporary(view, Some(revealing));
         let p = s.project();
         Ok(json!({ "view": view.0, "hidden": p.view(view).map(|v| v.graphics.hidden.len()) }))
     }
