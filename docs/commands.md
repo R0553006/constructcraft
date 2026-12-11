@@ -649,12 +649,13 @@ No parameters.
 
 ### `wall_opening_set`
 
-*edit* — Change the size or the sill of wall openings. A new `width` or `height` gives each opening the wall opening type of its new size (its type when that is the size already, else the first of that size, else a new one made in the same undo step), so the other openings of its old type keep theirs. `sill` moves the openings up or down in their walls.
+*edit* — Change the size or the sill of wall openings. A new `width` or `height` gives each opening the wall opening type of its new size (its type when that is the size already, else the first of that size, else a new one made in the same undo step), so the other openings of its old type keep theirs. `sill` moves the openings up or down in their walls, `offset` along them: with a new `width` it says where the resized opening's center goes, so one jamb can move while the other stays (one undo step for a jamb dragged in a view). An opening is never put past an end of its wall.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
 | `ids` | [id, …] | required | Ids of the wall openings. |
 | `height` | number | optional | New height, meters. |
+| `offset` | number | optional | New distance from the wall's start to the opening's center, along the wall, meters; the opening must lie wholly inside its wall. |
 | `sill` | number | optional | New height of the bottom above the wall's base, meters. |
 | `width` | number | optional | New width along the wall, meters. |
 
