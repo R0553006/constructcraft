@@ -339,7 +339,10 @@ mod tests {
         let gone = crate::LineStyleId(p.alloc_id());
         let style = MarkStyle { line_style: Some(LineStyleRef::Project(gone)), ..MarkStyle::default() };
         let data = TypeData::ViewMark { kind: MarkKind::Section, style };
-        p.types.insert(id, ElementType { id, name: "S".into(), data, info: Default::default(), uid: crate::Uid::generate() });
+        p.types.insert(
+            id,
+            ElementType { id, name: "S".into(), data, info: Default::default(), uid: crate::Uid::generate() },
+        );
         assert!(p.repair() >= 1);
         let Some(TypeData::ViewMark { style, .. }) = p.types.get(&id).map(|t| &t.data) else { panic!("mark type") };
         assert_eq!(style.line_style, None);

@@ -9,6 +9,7 @@
 use cc_core::{LinePattern, ViewId};
 use cc_engine::{ErrorCode, Session};
 use cc_views::{LineStyle, Pen, Prim};
+use glam::DVec2;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, name: &str, args: Value) -> Value {
@@ -93,8 +94,10 @@ fn the_section_mark_category_draws_halftone_and_its_line_overrides() {
     section(&mut s, [0.0, 0.0], [10.0, 0.0]);
     let pen = section_line_pens(&mut s, plan)[0].unwrap();
     assert!(!pen.halftone);
-    let overrides = json!({"halftone": true, "projection_lines": {"color": [0, 128, 0], "weight": 0.5, "pattern": "Dash"}});
-    let out = run(&mut s, "view_graphics_set", json!({"view": plan.0, "category": "sectionmark", "overrides": overrides}));
+    let overrides =
+        json!({"halftone": true, "projection_lines": {"color": [0, 128, 0], "weight": 0.5, "pattern": "Dash"}});
+    let out =
+        run(&mut s, "view_graphics_set", json!({"view": plan.0, "category": "sectionmark", "overrides": overrides}));
     let cat = out["categories"].as_array().unwrap().iter().find(|c| c["category"] == "sectionmark").unwrap();
     assert_eq!(cat["overrides"]["halftone"], json!(true));
     let pen = section_line_pens(&mut s, plan)[0].unwrap();
@@ -110,4 +113,21 @@ fn the_section_mark_category_draws_halftone_and_its_line_overrides() {
     // Reset: the mark is drawn as before.
     run(&mut s, "view_graphics_set", json!({"view": plan.0, "category": "sectionmark", "reset": true}));
     assert!(!section_line_pens(&mut s, plan)[0].unwrap().halftone);
+}
+
+#[test]
+fn plans_leave_out_the_far_clip_line() {
+    let mut s = Session::default();
+    let plan = first_plan(&mut s);
+    section(&mut s, [0.0, 0.0], [10.0, 0.0]);
+    // Depth 4 m: the far line would run at y = -4 (the section looks along -perp).
+    let d = s.drawing(plan).unwrap();
+    let far = d.prims.iter().any(|p| {
+        matches!(p, Prim::Line { a, b, element: None, .. } if (a.y.abs() - 4.0).abs() < 1e-6 && (b.y.abs() - 4.0).abs() < 1e-6)
+    });
+    assert!(!far, "no far clip line in the plan");
+    assert_eq!(
+        cc_views::section_far_line(DVec2::ZERO, DVec2::new(10.0, 0.0), 4.0),
+        Some((DVec2::new(0.0, -4.0), DVec2::new(10.0, -4.0)))
+    );
 }

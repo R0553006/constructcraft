@@ -1609,13 +1609,13 @@ pub(crate) fn section_marks(d: &mut Drawing2D, project: &Project, scale: u32, gr
     let from = d.prims.len();
     for v in project.views.values() {
         // A detail view of a section is drawn as a callout in it, not here.
-        if let ViewKind::Section { start, end, depth, segments } = v.kind
+        if let ViewKind::Section { start, end, segments, .. } = v.kind
             && !v.is_detail()
             && graphics.shows_mark(cc_core::Category::SectionMark, v.id)
             && let Some(style) = project.mark_style(v)
         {
             let fields = MarkFields::of(project, v);
-            let handle = section_mark(d, project, (start, end), (depth, segments), scale, (&style, &fields));
+            let handle = section_mark(d, project, (start, end), segments, scale, (&style, &fields));
             d.sections.push(crate::SectionHandle { view: v.id, ..handle });
         }
     }
@@ -1627,7 +1627,12 @@ pub(crate) fn section_marks(d: &mut Drawing2D, project: &Project, scale: u32, gr
 /// lines' color and halftone go to the whole mark (lines, texts, arrows;
 /// white fills stay white), their weight and pattern to the section line
 /// alone (the heads keep their own pen).
-pub(crate) fn mark_graphics(d: &mut Drawing2D, from: usize, graphics: &cc_core::ViewGraphics, category: cc_core::Category) {
+pub(crate) fn mark_graphics(
+    d: &mut Drawing2D,
+    from: usize,
+    graphics: &cc_core::ViewGraphics,
+    category: cc_core::Category,
+) {
     let o = graphics.category(category).overrides;
     let lines = o.projection_lines;
     let faint = o.halftone == Some(true);
@@ -1679,6 +1684,15 @@ pub(crate) fn section_labels(project: &Project, view: &cc_core::View) -> (String
     (UNPLACED.into(), UNPLACED.into())
 }
 
+/// The far clip line of a section from `start` to `end` looking `depth`
+/// meters (to the right of its line): what the app draws, dashed, while the
+/// section is selected; `None` for a line of no length.
+pub fn section_far_line(start: DVec2, end: DVec2, depth: f64) -> Option<(DVec2, DVec2)> {
+    let look = -(end - start).try_normalize()?.perp();
+    let far = (start + look * depth, end + look * depth);
+    (far.0.is_finite() && far.1.is_finite()).then_some(far)
+}
+
 /// The pieces of a section line drawn between its heads: the whole line, or
 /// with `segments` only that much of it next to each head (the whole line
 /// when they would meet). The line starts at the base of each head's
@@ -1708,8 +1722,8 @@ pub fn section_pieces(start: DVec2, end: DVec2, segments: Option<[f64; 2]>, head
 /// A section mark (NBR 6492, figure A.19): at each end a 12 mm circle split
 /// by a horizontal line, the drawing number above it and the sheet number
 /// below, on a filled triangle pointing where the section looks; between
-/// the heads an extra-wide dash-dot line (split with `segments`), and the
-/// far extent dashed. Sizes are on paper at 1:`scale`. That is the default
+/// the heads an extra-wide dash-dot line (split with `segments`); the far
+/// extent is left to the app. Sizes are on paper at 1:`scale`. That is the default
 /// style ([`cc_core::view_mark::MarkKind::default_style`]); a mark type's
 /// `style` changes the heads, their texts (`fields`), the ends with one,
 /// the arrow, the line's weight, pattern (or line style) and the color.
@@ -1717,7 +1731,7 @@ fn section_mark(
     d: &mut Drawing2D,
     project: &Project,
     (start, end): (DVec2, DVec2),
-    (depth, segments): (f64, Option<[f64; 2]>),
+    segments: Option<[f64; 2]>,
     scale: u32,
     (style, fields): (&MarkStyle, &MarkFields),
 ) -> crate::SectionHandle {
@@ -1737,8 +1751,8 @@ fn section_mark(
             draw_head(d, project, style, fields, (c, look, r), (32, scale));
         }
     }
-    // Far clip extent, dashed.
-    d.line(start + look * depth, end + look * depth, LineStyle::Hidden, None);
+    // The far clip extent is no part of the plan: the app shows it while
+    // the section is selected (`section_far_line`), so sheets and exports leave it out.
     crate::SectionHandle { view: cc_core::ViewId(0), start, end, segments, pieces, radius: r, head: half_base }
 }
 
