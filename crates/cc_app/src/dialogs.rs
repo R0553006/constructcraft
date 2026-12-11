@@ -59,6 +59,10 @@ pub fn show(ctx: &Context, state: &mut AppState) {
     crate::macro_ui::dialog(ctx, state);
     // Before the messages are drained: what a plugin command waiting printed goes to its form.
     crate::plugin_job::poll(ctx, state);
+    // 3D views redrawn in the background once their camera rests.
+    if let Some(wait) = state.session.poll_redraws() {
+        ctx.request_repaint_after(wait);
+    }
     crate::plugins_ui::drain_messages(state);
     crate::plugin_dev::poll(ctx, state);
     crate::plugins_ui::show(ctx, state);

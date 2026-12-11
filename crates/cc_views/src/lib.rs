@@ -58,7 +58,7 @@ pub use drawing::{
 pub use drawing_index::DrawingIndex;
 pub use legend::legend;
 pub use plan::{is_structural, plan, plan_of, section_far_line, section_pieces};
-pub use projected::{Frame, Look, axonometric, elevation, section, view_frame};
+pub use projected::{Frame, Look, axonometric, elevation, section, view_frame, with_stop};
 pub use schedule::{
     Cell, Row, SPLIT_GAP, Split as ScheduleSplit, Table, field_value, schedule, schedule_where, to_csv,
     totaled_by_default,
