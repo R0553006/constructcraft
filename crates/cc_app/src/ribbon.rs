@@ -2112,7 +2112,12 @@ pub fn options_bar(ui: &mut Ui, state: &mut AppState) {
                 ui.label(theme::muted(t!("hint-room-separator")));
             }
             Tool::Grid { .. } => {
-                ui.label(theme::muted(t!("hint-grid")));
+                let pick = &mut state.grid_pick_walls;
+                ui.selectable_value(pick, false, t!("grid-draw")).on_hover_text(t!("grid-draw-tip"));
+                ui.selectable_value(pick, true, t!("grid-pick-walls")).on_hover_text(t!("grid-pick-walls-tip"));
+                ui.separator();
+                let hint = if state.grid_pick_walls { t!("hint-grid-pick-walls") } else { t!("hint-grid") };
+                ui.label(theme::muted(hint));
             }
             Tool::Dimension { mode, .. } => {
                 if matches!(mode, DimensionMode::Aligned | DimensionMode::Linear) {

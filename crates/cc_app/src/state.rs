@@ -199,6 +199,8 @@ pub struct AppState {
     pub modify: crate::modify::ModifyOptions,
     /// Continuous (chained) placement of aligned and linear dimensions.
     pub dim_continuous: bool,
+    /// The grid tool makes grids on the walls clicked rather than drawing them.
+    pub grid_pick_walls: bool,
     /// Options of the truss tool.
     pub truss: crate::tools::TrussOptions,
     /// Options of the bracing tool.
@@ -381,6 +383,7 @@ impl AppState {
             interaction: Interaction::default(),
             modify: Default::default(),
             dim_continuous: false,
+            grid_pick_walls: false,
             truss: Default::default(),
             bracing: Default::default(),
             mep: Default::default(),

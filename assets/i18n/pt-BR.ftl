@@ -141,6 +141,12 @@ tool-dimension = Alinhada
 hint-room = Clique dentro de paredes que delimitam ambientes para criar o ambiente · a área fechada fica destacada
 hint-room-separator = Clique no início e no fim da linha de separação · a próxima começa onde a última terminou · digite o comprimento + Enter · Shift = ortogonal · Esc termina
 hint-grid = Clique no início e no fim do eixo · digite o comprimento + Enter · Shift = ortogonal
+grid-draw = Desenhar
+grid-draw-tip = Desenha o eixo com dois cliques
+grid-pick-walls = Selecionar paredes
+grid-pick-walls-tip = Cria um eixo na linha de locação da parede clicada
+hint-grid-pick-walls = Clique numa parede reta para criar um eixo na sua linha de locação
+msg-grid-on-wall = Essa linha já tem um eixo
 hint-dimension = Clique dois pontos e depois a posição da linha de cota · funciona em qualquer vista 2D
 tool-dim-linear = Linear
 tool-dim-ordinate = Ordenada
@@ -224,6 +230,7 @@ msg-room-not-enclosed = Este ponto não está cercado por paredes que delimitam 
 tx-create-room = Criar ambiente
 tx-create-room-separator = Criar linha de separação de ambientes
 tx-create-grid = Criar eixo
+tx-grids-from-walls = Criar eixos pelas paredes
 tx-create-dimension = Criar cota
 tx-create-text = Criar texto
 tx-add-leader = Adicionar linha de chamada

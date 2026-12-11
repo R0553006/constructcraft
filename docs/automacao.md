@@ -353,6 +353,8 @@ Tipos de pilar e de viga são desenhados e construídos com um perfil estrutural
 
 ### Estrutura por material e pórticos por grade
 
+`grid_from_walls` coloca eixos nas linhas de locação de paredes (`walls`, ids): cada parede reta ganha um eixo que passa de cada ponta `extension` metros (padrão 1), com o próximo nome da sua série, como `grid_create` os nomeia; paredes na mesma linha dividem um eixo que cobre todas, uma linha que já tem eixo não ganha outro, e paredes em arco ou spline não ganham eixo (falha quando nenhuma parede dada é reta). Devolve os `ids` dos eixos novos e as paredes puladas em `skipped`, com o motivo (`curved` ou `has_grid`), num só passo de desfazer. A opção *Selecionar paredes* da ferramenta de eixo o executa na parede clicada.
+
 `structural_type_for` (`category` pilar ou viga, `material` concrete, steel ou timber) devolve o primeiro tipo desse material, ou cria um padrão do catálogo. `grid_frame_create` coloca pilares em cada pavimento de uma faixa de níveis e vigas nos níveis superiores sobre as grades (`grids` padrão todas, `base_level`/`top_level` padrão os dois primeiros níveis, `column_type`/`beam_type` ou um `material`), com vigas secundárias opcionais em cada vão, num só passo de desfazer (no máximo 2000 elementos); devolve os ids e o número de pulados.
 
 ```text

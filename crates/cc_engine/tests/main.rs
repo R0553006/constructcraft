@@ -42,6 +42,7 @@ mod gltf;
 mod gltf_export;
 mod graph;
 mod graphics;
+mod grid_from_walls;
 mod groups;
 mod image;
 mod imperial_text;

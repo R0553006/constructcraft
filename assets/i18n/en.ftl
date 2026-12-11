@@ -141,6 +141,12 @@ tool-dimension = Aligned
 hint-room = Click inside walls that bound rooms to place a room · the enclosed area is highlighted
 hint-room-separator = Click the start and the end of the separation line · the next one starts where the last ended · type a length + Enter · Shift = orthogonal · Esc ends
 hint-grid = Click the start and the end of the grid line · type a length + Enter · Shift = orthogonal
+grid-draw = Draw
+grid-draw-tip = Draw the grid with two clicks
+grid-pick-walls = Pick Walls
+grid-pick-walls-tip = Make a grid on the location line of the wall clicked
+hint-grid-pick-walls = Click a straight wall to make a grid on its location line
+msg-grid-on-wall = That line already has a grid
 hint-dimension = Click two points, then the position of the dimension line · works in any 2D view
 tool-dim-linear = Linear
 tool-dim-ordinate = Ordinate
@@ -224,6 +230,7 @@ msg-room-not-enclosed = This point is not enclosed by room-bounding walls.
 tx-create-room = Create Room
 tx-create-room-separator = Create Room Separation Line
 tx-create-grid = Create Grid
+tx-grids-from-walls = Grids from Walls
 tx-create-dimension = Create Dimension
 tx-create-text = Create Text
 tx-add-leader = Add Leader

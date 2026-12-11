@@ -355,6 +355,8 @@ Column and beam types are drawn and built with a structural profile: a standard 
 
 ### Structure by material and grid frames
 
+`grid_from_walls` puts grids on the location lines of walls (`walls`, ids): each straight wall gets a grid past each end by `extension` meters (default 1), named by the next name of its series as `grid_create` names them; walls on one line share a grid that spans them all, a line that already has a grid gets none, and arc and spline walls get none (it fails when no wall given is straight). It returns the new grid `ids` and the `skipped` walls with the reason (`curved` or `has_grid`), in one undo step. The grid tool's *Pick Walls* option runs it on the wall clicked.
+
 `structural_type_for` (`category` column or beam, `material` concrete, steel or timber) returns the first type of that material, or creates a default one from the catalog. `grid_frame_create` places columns on every storey of a range of levels and beams on the upper levels over the grids (`grids` default all, `base_level`/`top_level` default the lowest two levels, `column_type`/`beam_type` or a `material`), with optional secondary beams in each bay, in one undo step (at most 2000 members); it returns the ids and the number skipped.
 
 ```text

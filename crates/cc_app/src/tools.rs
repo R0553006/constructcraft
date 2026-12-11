@@ -3188,6 +3188,11 @@ fn grid_tool(
     type_id: ElementTypeId,
     xf: &Xf,
 ) {
+    if state.grid_pick_walls {
+        state.interaction.anchor = None;
+        grid_pick_walls(resp, painter, state, level, xf);
+        return;
+    }
     let Some(raw) = resp.hover_pos().map(|p| xf.to_world(p)) else { return };
     let shift = ui.input(|i| i.modifiers.shift);
     let anchor = state.interaction.anchor;
@@ -3228,6 +3233,40 @@ fn grid_tool(
                 state.typed.clear();
             }
             _ => {}
+        }
+    }
+}
+
+/// The grid tool's *Pick Walls* mode: a click on a wall runs `grid_from_walls`
+/// on it, which puts a grid on its location line (issue #551).
+fn grid_pick_walls(resp: &Response, painter: &Painter, state: &mut AppState, level: LevelId, xf: &Xf) {
+    let Some(raw) = resp.hover_pos().map(|p| xf.to_world(p)) else { return };
+    let project = state.project();
+    let hovered = wall_under(project, state.session.geom(), level, raw, SNAP_PX / xf.scale)
+        .and_then(|(id, _, _)| Some((id, project.element(id)?.as_wall()?)));
+    let Some((wall_id, wall)) = hovered else {
+        painter.circle_stroke(xf.to_screen(raw), 4.0, Stroke::new(1.0, Color32::GRAY));
+        return;
+    };
+    if !wall.is_curved() {
+        // The grid the click makes: the location line, 1 m past each end (the command's default).
+        let dir = (wall.end - wall.start).normalize_or_zero();
+        let (a, b) = (wall.start - dir, wall.end + dir);
+        let line = [xf.to_screen(a), xf.to_screen(b)];
+        painter.extend(egui::Shape::dashed_line(&line, Stroke::new(1.5, PREVIEW), 10.0, 4.0));
+        let name = cc_core::grid::next_name(create::grids(project), a, b);
+        label(painter, xf.to_screen(raw), format!("{} {name}", t!("tool-grid")));
+    }
+    if resp.clicked() {
+        let command =
+            create::GridFromWalls { walls: vec![wall_id.0], level: Some(Ref::Id(level.0)), ..Default::default() };
+        let Some(out) = crate::actions::run_command(state, command) else { return };
+        let ids: std::collections::BTreeSet<ElementId> =
+            out["ids"].as_array().into_iter().flatten().filter_map(|v| v.as_u64()).map(ElementId).collect();
+        if ids.is_empty() {
+            state.message = t!("msg-grid-on-wall");
+        } else {
+            state.selection = ids;
         }
     }
 }
