@@ -138,17 +138,39 @@ impl<'a> Resolver<'a> {
                 let (project, geom) = (self.project, self.geom);
                 match self.phase.map_or(Some(GraphicOverride::default()), |ph| ph.style(project, e)) {
                     None => None,
-                    Some(phase) => self.graphics.resolve_split(
-                        id,
-                        e.category(),
-                        &mut |f| project.filter(f).is_some_and(|filter| filter_matches(project, geom, filter, e)),
-                        &phase,
-                    ),
+                    Some(phase) => {
+                        let mut matches =
+                            |f| project.filter(f).is_some_and(|filter| filter_matches(project, geom, filter, e));
+                        if self.temporary.is_some_and(|t| t.reveal_hidden) {
+                            // Reveal Hidden: what is hidden in the view shows in its color, the rest faint.
+                            let hidden = self.graphics.hidden.contains(&id);
+                            let shown = self.graphics.resolve_revealed(id, e.category(), &mut matches, &phase);
+                            shown.map(|(above, cat)| match hidden {
+                                true => (revealed(), cat),
+                                false => (GraphicOverride { halftone: Some(true), ..above }, cat),
+                            })
+                        } else {
+                            self.graphics.resolve_split(id, e.category(), &mut matches, &phase)
+                        }
+                    }
                 }
             }
         };
         self.cache.insert(id, s);
         s
+    }
+}
+
+/// How Reveal Hidden draws an element hidden in the view.
+fn revealed() -> GraphicOverride {
+    let lines = LineGraphics { color: Some(cc_core::REVEALED), ..Default::default() };
+    GraphicOverride {
+        projection_lines: lines,
+        cut_lines: lines,
+        surface_fill: cc_core::FillGraphics { color: Some(cc_core::REVEALED), pattern: None },
+        cut_fill: cc_core::FillGraphics { color: Some(cc_core::REVEALED), pattern: None },
+        halftone: Some(false),
+        transparency: None,
     }
 }
 
