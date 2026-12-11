@@ -369,18 +369,7 @@ pub(crate) fn shortcuts(ctx: &egui::Context, state: &mut AppState) {
             !crate::tools::chain_back(state) && state.tool == Tool::Select && state.interaction.points.is_empty()
         };
     if delete || backspace_deletes {
-        match state.sheet_selection {
-            Some((sheet, index)) if state.active_view == Some(sheet) => actions::remove_viewport(state, sheet, index),
-            _ if state.selection.is_empty() && state.section_selection.is_some() => {
-                if let Some(view) = state.section_selection.take() {
-                    actions::run_command(
-                        state,
-                        cc_engine::commands::views::ViewDelete { view: cc_engine::Ref::Id(view.0) },
-                    );
-                }
-            }
-            _ => state.delete_selection(),
-        }
+        delete_picked(state);
     }
     for event in &events {
         match event {
@@ -407,10 +396,33 @@ pub(crate) fn shortcuts(ctx: &egui::Context, state: &mut AppState) {
             }
             // Two-letter shortcuts come from the command table, as the tooltips show them.
             if let Some(command) = crate::commands::UiCommand::from_keys(&state.key_buffer) {
-                crate::commands::invoke(state, ctx, command);
+                // Letters given to Delete delete what the Delete key does.
+                let picked = state.sheet_selection.is_some() || state.section_selection.is_some();
+                if command == crate::commands::UiCommand::Delete && picked {
+                    delete_picked(state);
+                } else {
+                    crate::commands::invoke(state, ctx, command);
+                }
                 state.key_buffer.clear();
             }
         }
+    }
+}
+
+/// What the Delete key deletes: the selected viewport of the open sheet, the
+/// selected section mark, or else the selection.
+fn delete_picked(state: &mut AppState) {
+    match state.sheet_selection {
+        Some((sheet, index)) if state.active_view == Some(sheet) => actions::remove_viewport(state, sheet, index),
+        _ if state.selection.is_empty() && state.section_selection.is_some() => {
+            if let Some(view) = state.section_selection.take() {
+                actions::run_command(
+                    state,
+                    cc_engine::commands::views::ViewDelete { view: cc_engine::Ref::Id(view.0) },
+                );
+            }
+        }
+        _ => state.delete_selection(),
     }
 }
 
@@ -760,6 +772,7 @@ pub(crate) fn escape_step(state: &mut AppState) {
         state.selection.clear();
         state.sheet_selection = None;
         state.section_selection = None;
+        state.crop_selection = None;
     }
     state.key_buffer.clear();
 }

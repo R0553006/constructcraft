@@ -28,6 +28,8 @@ pub struct View3DState {
     forward: Vec<CameraState>,
     /// Time of the last wheel zoom: a pause starts a new history step.
     last_wheel: f64,
+    /// The arrow keys are moving the camera.
+    walking: bool,
     /// "Zoom in region" waits for a window; the drag's start once it began.
     zoom_region: bool,
     region_start: Option<egui::Pos2>,
@@ -45,6 +47,13 @@ pub struct View3DState {
     /// Size of the viewport in pixels when last drawn (the render window's *View size*).
     pub(crate) pixel_size: Option<[u32; 2]>,
 }
+
+/// What the arrow keys move the camera in a second, as a share of its
+/// distance to the target (at least [`WALK_MIN_DISTANCE`]); Shift is
+/// [`WALK_FAST`] times that.
+const WALK_RATE: f64 = 0.6;
+const WALK_FAST: f64 = 3.0;
+const WALK_MIN_DISTANCE: f64 = 2.0;
 
 /// Cameras kept for "previous" and "next".
 const HISTORY: usize = 50;
@@ -78,6 +87,7 @@ impl View3DState {
             back: Vec::new(),
             forward: Vec::new(),
             last_wheel: f64::NEG_INFINITY,
+            walking: false,
             zoom_region: false,
             region_start: None,
             select_start: None,
@@ -104,6 +114,26 @@ impl View3DState {
             }
         }
         self.forward.clear();
+    }
+
+    /// Move the camera with the arrow keys for `dt` seconds: `right` and
+    /// `forward` are -1, 0 or 1. It walks level, the way the camera faces,
+    /// faster the farther it is from its target; an orthographic camera,
+    /// which going forward would not change, zooms in and out instead.
+    fn walk(&mut self, right: f64, forward: f64, fast: bool, dt: f64) {
+        self.anim = None;
+        let rate = WALK_RATE * if fast { WALK_FAST } else { 1.0 } * dt.clamp(0.0, 0.1);
+        let cam = &mut self.camera;
+        let yaw = cam.yaw_deg.to_radians();
+        let (ahead, side) = (DVec3::new(yaw.sin(), yaw.cos(), 0.0), DVec3::new(yaw.cos(), -yaw.sin(), 0.0));
+        let step = cam.distance.max(WALK_MIN_DISTANCE) * rate;
+        cam.target += side * right * step;
+        if cam.is_orthographic() {
+            cam.distance = (cam.distance * (-forward * rate).exp()).clamp(0.5, 5000.0);
+        } else {
+            cam.target += ahead * forward * step;
+        }
+        self.camera_dirty = true;
     }
 
     /// Frame the model on the next frame, remembering the camera.
@@ -461,6 +491,22 @@ pub fn set_home(state: &mut AppState, view: ViewId, home: Option<CameraState>) {
     });
 }
 
+/// The arrow keys held down, as (right, forward, Shift, seconds since the
+/// last frame); none while a text field or a modal window has the keyboard,
+/// or with Ctrl or Alt down.
+fn arrow_keys(ui: &Ui) -> Option<(f64, f64, bool, f64)> {
+    if ui.ctx().memory(|m| m.focused().is_some() || m.top_modal_layer().is_some()) {
+        return None;
+    }
+    ui.input(|i| {
+        use egui::Key::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp};
+        let axis = |plus, minus| f64::from(i8::from(i.key_down(plus)) - i8::from(i.key_down(minus)));
+        let (right, forward) = (axis(ArrowRight, ArrowLeft), axis(ArrowUp, ArrowDown));
+        let free = !(i.modifiers.command || i.modifiers.ctrl || i.modifiers.alt);
+        (free && (right != 0.0 || forward != 0.0)).then(|| (right, forward, i.modifiers.shift, f64::from(i.stable_dt)))
+    })
+}
+
 pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId, render_state: Option<&egui_wgpu::RenderState>) {
     let Some(ViewKind::ThreeD { camera, home, analytical, rebar }) =
         state.project().view(view_id).map(|v| v.kind.clone())
@@ -470,6 +516,10 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId, render_state: Op
     let (resp, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
     let rect = resp.rect;
     let aspect = rect.width() / rect.height().max(1.0);
+    // The crop region: its view, whether it is picked, and the Select tool to pick it.
+    let crop_view = state.project().view(view_id).cloned();
+    let crop_picked = state.crop_selection == Some(view_id) && state.selection.is_empty();
+    let select_tool = state.tool == crate::tools::Tool::Select;
     let Some(rs) = render_state else {
         painter.text(
             rect.center(),
@@ -525,6 +575,12 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId, render_state: Op
         ui.ctx().request_repaint();
     }
     let zooming = v3.region(ui, &resp, &painter, rect);
+    // A crop grip being dragged takes the pointer as the zoom window does.
+    let crop_in = match &crop_view {
+        Some(v) => crate::crop3d::input(ui, &resp, v, &v3.camera, rect, crop_picked, select_tool),
+        None => crate::crop3d::Input::default(),
+    };
+    let zooming = zooming || crop_in.taking;
     if resp.dragged() {
         v3.anim = None;
     }
@@ -586,6 +642,17 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId, render_state: Op
         fit_camera(cam, geom, aspect);
         v3.camera_dirty = true;
     }
+    // The arrow keys walk the camera of the active view: up forward, down
+    // back, left and right sideways (not while a field or a dialog has the keys).
+    let walk = arrow_keys(ui).filter(|_| state.active_view == Some(view_id));
+    if let Some((right, forward, fast, dt)) = walk {
+        if !v3.walking {
+            v3.remember();
+        }
+        v3.walk(right, forward, fast, dt);
+        ui.ctx().request_repaint();
+    }
+    v3.walking = walk.is_some();
 
     // Picking (the Demolish tool takes the clicked element instead, once the view state is released).
     let mut demolish_pick = None;
@@ -601,6 +668,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId, render_state: Op
     let menu_click = resp.secondary_clicked() && state.tool == crate::tools::Tool::Select;
     if (resp.clicked() || menu_click)
         && !zooming
+        && !crop_in.took_click
         && !modifying
         && !held
         && let Some(pos) = resp.interact_pointer_pos()
@@ -696,6 +764,9 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId, render_state: Op
     }
     // The sun path over the image, under the selection box, the cube and the tools.
     v3.sun.paint(&painter, &crate::modify3d::Frame::new(rect, v3.camera));
+    if let Some(v) = &crop_view {
+        crate::crop3d::paint(&painter, v, &v3.camera, rect, crop_picked, &crop_in);
+    }
     if let Some(start) = v3.select_start {
         let cur = resp.interact_pointer_pos().or(resp.hover_pos()).unwrap_or(start);
         crate::tools::select_box(&painter, start, cur);
@@ -809,10 +880,26 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId, render_state: Op
         crate::canvas::zoom(state, view_id, cmd, 1.0);
         ui.ctx().request_repaint();
     }
+    // The crop picked, let go of or resized.
+    match crop_in.pick {
+        Some(true) => {
+            state.crop_selection = Some(view_id);
+            state.selection.clear();
+        }
+        Some(false) => state.crop_selection = None,
+        None => {}
+    }
+    if let Some(crop) = crop_in.set {
+        crate::engine_edit::view(state, view_id, None, |v| v.crop = Some(crop));
+    }
+    if let Some((edge, mm)) = crop_in.offset {
+        crate::crop_ui::set(state, view_id, None, |s| *s.offsets.side_mut(edge) = mm);
+    }
     let Some(v3) = state.view3d.get_mut(&view_id) else { return };
 
     // Persist the camera into the view when the interaction ends (not undoable).
     let interacting = resp.dragged()
+        || v3.walking
         || v3.anim.is_some()
         || ui.input(|i| i.smooth_scroll_delta != egui::Vec2::ZERO || i.zoom_delta() != 1.0)
         || cube.orbit.is_some()
@@ -976,5 +1063,38 @@ mod tests {
         v.apply(ZoomCommand::SheetSize);
         assert!((v.camera.distance - start.distance * 2.0).abs() < 1e-9);
         assert!(!v.nav().sheet_size);
+    }
+
+    /// The arrow keys walk level the way the camera faces and step sideways;
+    /// an orthographic camera zooms instead of going forward.
+    #[test]
+    fn arrow_keys_walk_the_camera() {
+        let mut v =
+            View3DState::new(CameraState { yaw_deg: 0.0, pitch_deg: 30.0, distance: 10.0, ..Default::default() });
+        let start = v.camera;
+        v.walk(0.0, 1.0, false, 0.1);
+        let moved = v.camera.target - start.target;
+        assert!(moved.x.abs() < 1e-9 && moved.z.abs() < 1e-9, "level, along +Y at yaw 0");
+        assert!((moved.y - 10.0 * WALK_RATE * 0.1).abs() < 1e-9);
+        assert_eq!((v.camera.distance, v.camera.yaw_deg, v.camera.pitch_deg), (10.0, 0.0, 30.0));
+        v.walk(0.0, -1.0, false, 0.1);
+        assert!(v.camera.target.distance(start.target) < 1e-9, "back again");
+        v.walk(1.0, 0.0, true, 0.1);
+        let moved = v.camera.target - start.target;
+        assert!((moved.x - 10.0 * WALK_RATE * WALK_FAST * 0.1).abs() < 1e-9 && moved.y.abs() < 1e-9, "right is +X");
+        // Looking straight down it still walks up the screen.
+        let mut top = View3DState::new(CameraState { yaw_deg: 90.0, pitch_deg: 89.0, ..Default::default() });
+        let from = top.camera.target;
+        top.walk(0.0, 1.0, false, 0.1);
+        assert!((top.camera.target - from).x > 0.1);
+        // Orthographic: forward zooms in, sideways still moves.
+        let mut ortho =
+            View3DState::new(CameraState { projection: cc_core::CameraProjection::Orthographic, ..Default::default() });
+        let from = ortho.camera;
+        ortho.walk(0.0, 1.0, false, 0.1);
+        assert!(ortho.camera.distance < from.distance && ortho.camera.target == from.target);
+        ortho.walk(-1.0, 0.0, false, 0.1);
+        assert!(ortho.camera.target != from.target);
+        assert!(v.camera_dirty && top.camera_dirty && ortho.camera_dirty);
     }
 }

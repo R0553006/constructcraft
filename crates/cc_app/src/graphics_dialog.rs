@@ -232,6 +232,12 @@ fn color_option(ui: &mut Ui, label: &str, color: &mut Option<[u8; 3]>) -> bool {
 }
 
 fn line_cell(ui: &mut Ui, label: &str, lines: &mut LineGraphics, enabled: bool) -> bool {
+    line_cell_of(ui, label, lines, enabled, true)
+}
+
+/// A projection or cut lines cell; without `weight_pattern` it offers only
+/// the color (the lines it overrides keep their own weight and pattern).
+fn line_cell_of(ui: &mut Ui, label: &str, lines: &mut LineGraphics, enabled: bool, weight_pattern: bool) -> bool {
     let shown = *lines;
     let r = cell(ui, label, enabled, |p, rect| {
         if shown.is_empty() {
@@ -258,6 +264,14 @@ fn line_cell(ui: &mut Ui, label: &str, lines: &mut LineGraphics, enabled: bool) 
     let mut changed = false;
     popup(&r, |ui| {
         changed |= color_option(ui, &t!("vg-color"), &mut lines.color);
+        if !weight_pattern {
+            ui.separator();
+            if ui.button(t!("vg-reset")).clicked() {
+                *lines = LineGraphics::default();
+                changed = true;
+            }
+            return;
+        }
         ui.separator();
         let mut on = lines.weight.is_some();
         if ui.checkbox(&mut on, t!("vg-weight")).changed() {
@@ -409,6 +423,22 @@ pub(crate) fn override_cells(
     changed |= fill_cell(ui, &t!("vg-cut-fill"), &mut ov.cut_fill, enabled, choices);
     changed |= halftone_cell(ui, &t!("vg-halftone"), &mut ov.halftone, enabled);
     changed |= transparency_cell(ui, &t!("vg-transparency"), &mut ov.transparency, enabled);
+    changed
+}
+
+/// The override cells of a row of the marks of views (sections, elevations,
+/// callouts): only their lines and halftone draw them, so the fill, cut and
+/// transparency cells stay empty. The lines' weight and pattern go to the
+/// section line alone, so only Section Marks offer them; the other marks
+/// take the color.
+fn mark_override_cells(ui: &mut Ui, category: Category, ov: &mut GraphicOverride, enabled: bool) -> bool {
+    let full = category == Category::SectionMark;
+    let mut changed = line_cell_of(ui, &t!("vg-projection-lines"), &mut ov.projection_lines, enabled, full);
+    ui.label("");
+    ui.label("");
+    ui.label("");
+    changed |= halftone_cell(ui, &t!("vg-halftone"), &mut ov.halftone, enabled);
+    ui.label("");
     changed
 }
 
@@ -605,7 +635,11 @@ fn categories_table(
             } else {
                 ui.label(name.as_str());
             }
-            changed |= override_cells(ui, &mut g.overrides, enabled, &choices);
+            changed |= if c.is_view_mark() {
+                mark_override_cells(ui, *c, &mut g.overrides, enabled)
+            } else {
+                override_cells(ui, &mut g.overrides, enabled, &choices)
+            };
             let empty = g.overrides.is_empty() && g.layers.is_empty();
             if ui.add_enabled(enabled && !empty, egui::Button::new(t!("vg-reset")).small()).clicked() {
                 g.overrides = GraphicOverride::default();

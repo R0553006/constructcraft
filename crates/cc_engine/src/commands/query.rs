@@ -237,6 +237,11 @@ pub(crate) fn element_json(s: &mut Session, id: ElementId) -> Option<Value> {
         }
     };
     // The walls an interior elevation marker can show, clockwise from north.
+    // A property line's table, area and misclosure.
+    let property_line = match &e.kind {
+        ElementKind::PropertyLine(l) => Some(super::property_line::report(s.project(), l)),
+        _ => None,
+    };
     let marker_walls = match &e.kind {
         ElementKind::InteriorMarker(m) => {
             let phase = s.doc.creation_phase;
@@ -587,6 +592,9 @@ pub(crate) fn element_json(s: &mut Session, id: ElementId) -> Option<Value> {
     if let ElementKind::RoomSeparator(l) = &e.kind {
         derived.insert("length".into(), json!(l.length()));
     }
+    if let Some(report) = property_line {
+        derived.insert("property_line".into(), report);
+    }
     if let Some(boundary) = geom.rooms.get(&id) {
         derived.insert("area".into(), json!(polygon::area(boundary)));
         derived.insert("perimeter".into(), json!(polygon::perimeter(boundary)));
@@ -658,6 +666,7 @@ pub(crate) fn view_json(s: &Session, id: ViewId) -> Option<Value> {
         "phase_filter": phase_filter,
         "design_options": super::design_options::view_options_json(s.project(), v),
         "crop": crop,
+        "crop_settings": if v.kind.croppable() { crate::commands::views::crop_settings_arg(&v.crop_settings) } else { Value::Null },
         "callout": callout,
         "sun": super::sun::view_sun_json(s.project(), v),
         "render": serde_json::to_value(&v.render).unwrap_or(Value::Null),

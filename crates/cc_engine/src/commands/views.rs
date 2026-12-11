@@ -8,8 +8,8 @@ use crate::registry::{Command, CommandKind};
 use crate::session::Session;
 use crate::t;
 use cc_core::{
-    CameraState, Direction, Project, RenderSettings, ShadingSettings, SheetSize, View, ViewCategory, ViewId, ViewKind,
-    Viewport,
+    CameraState, CropSettings, Direction, Project, RenderSettings, ShadingSettings, SheetSize, View, ViewCategory,
+    ViewId, ViewKind, Viewport,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -367,11 +367,37 @@ pub struct ViewSet {
     pub phase_filter: Option<Option<Ref>>,
     /// Crop rectangle: two opposite corners in the view's drawing
     /// coordinates (plans, sections and elevations draw nothing of the model
-    /// outside it), or `null` to show everything. For a detail view this is
+    /// outside it), or `null` to show everything. A 3D view's crop goes with
+    /// its camera: meters across and up the screen about the camera's target,
+    /// so it stays put as the view orbits and pans. For a detail view this is
     /// its callout in the parent; for a drafting view a callout points to,
     /// it moves that callout.
     #[serde(default, deserialize_with = "refs::nullable", skip_serializing_if = "Option::is_none")]
     pub crop: Option<Option<[Point; 2]>>,
+    /// How the view uses its crop (plans, sections and elevations): the
+    /// fields to change, shaped like `crop_settings` in `view_get`:
+    /// `active` (Crop View: the crop clips the model; off, it is kept but
+    /// clips nothing), `visible` (Crop Region Visible: its boundary shows in
+    /// the view, never on sheets or exports unless `printed`), `annotation`
+    /// (Annotation Crop: annotations are kept within a second boundary
+    /// `offsets` outside the crop, and dropped whole beyond it, instead of
+    /// being cut at the crop), `offsets` (`left`, `bottom`, `right`, `top`,
+    /// paper millimeters, 0 to 200; default 10), `printed`, `rotation` (turns
+    /// the view: the crop turns this far counter-clockwise about its center
+    /// on the model and the view is drawn turned back, so the crop stays
+    /// upright and the model shows turned; degrees, -180 to 180; its breaks
+    /// stay where they were on the crop), `shape` (Edit
+    /// Crop: a simple polygon `[[x, y], …]` of 3 to 256 points the view is
+    /// clipped to instead, its bounds becoming the crop; `null` goes back to
+    /// the rectangle; moving the crop moves it, resizing it drops it),
+    /// `breaks` (view breaks, at most 8: `{"axis": "vertical" | "horizontal",
+    /// "start", "end"}` in meters of the turned view, strips left out where the view is
+    /// placed on sheets, the parts on either side drawn 6 mm apart) and
+    /// `far_clip` (elevations: nothing farther than this from the marker in
+    /// plan, meters, 0.1 to 10000; `null` draws all). None of it moves
+    /// the view's marks in other views.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop_settings: Option<Value>,
     /// The view's sun (plans, ceiling plans, 3D views, elevations and
     /// sections): the fields to change, shaped like `sun` in `view_get`
     /// (a view without a sun starts from a still sun on 2026-06-21 at
@@ -444,6 +470,45 @@ pub(crate) fn apply_render(current: Option<&RenderSettings>, patch: &Value) -> R
     Ok(settings)
 }
 
+/// Crop settings as `view_set` takes them, every field written out (those
+/// the saved form leaves out at their default too), so that as a patch
+/// they also set a rotation back to 0 or take away a shape, far clip or
+/// the last break.
+pub fn crop_settings_arg(settings: &CropSettings) -> Value {
+    let mut value = serde_json::to_value(settings).unwrap_or_default();
+    if let Value::Object(map) = &mut value {
+        for (key, empty) in [("far_clip", Value::Null), ("rotation", 0.0.into()), ("shape", Value::Null)] {
+            map.entry(key).or_insert(empty);
+        }
+        map.entry("breaks").or_insert_with(|| Value::Array(Vec::new()));
+    }
+    value
+}
+
+/// The crop settings `patch` makes of `current`: a merge patch over their
+/// serde form, refused when it names an unknown field or leaves an offset out of range.
+pub(crate) fn apply_crop_settings(current: &CropSettings, patch: &Value) -> Result<CropSettings> {
+    let value = crop_settings_arg(current);
+    known_fields(&value, patch, "crop_settings")?;
+    let mut value = value;
+    merge(&mut value, patch);
+    let settings: CropSettings =
+        serde_json::from_value(value).map_err(|e| EngineError::invalid(format!("crop_settings: {e}")))?;
+    if !settings.is_valid() {
+        return Err(EngineError::invalid(format!(
+            "crop_settings: offsets run from 0 to {} mm, far_clip from {} to {} m, rotation from -180 to 180 \
+             degrees; a shape is a simple polygon of 3 to {} points; at most {} breaks, each from start to a \
+             larger end",
+            cc_core::callout::MAX_ANNOTATION_OFFSET,
+            cc_core::callout::MIN_FAR_CLIP,
+            cc_core::callout::MAX_FAR_CLIP,
+            cc_core::callout::MAX_SHAPE_POINTS,
+            cc_core::callout::MAX_BREAKS,
+        )));
+    }
+    Ok(settings)
+}
+
 /// The shading `patch` makes of `current`: a merge patch over its serde
 /// form, refused when it names an unknown field or leaves a value out of range.
 pub(crate) fn apply_shading(current: &ShadingSettings, patch: &Value) -> Result<ShadingSettings> {
@@ -496,9 +561,26 @@ impl Command for ViewSet {
         {
             return Err(EngineError::invalid("the name is empty"));
         }
+        // A sheet's viewport titles within their limits.
+        if let Some(ViewKind::Sheet { viewports, .. }) = &kind
+            && viewports.iter().any(|vp| !vp.is_valid())
+        {
+            return Err(EngineError::invalid(format!(
+                "a viewport's title_offset is at most {} mm each way and its title_line {}–{} mm",
+                cc_core::MAX_TITLE_OFFSET,
+                cc_core::MIN_TITLE_LINE,
+                cc_core::MAX_TITLE_LINE
+            )));
+        }
         // A schedule's definition within its limits.
         if let Some(ViewKind::Schedule { def, .. }) = &kind
             && let Some(message) = def.check()
+        {
+            return Err(EngineError::invalid(message));
+        }
+        // A sheet's viewports split within their limits.
+        if let Some(ViewKind::Sheet { viewports, .. }) = &kind
+            && let Some(message) = viewports.iter().find_map(Viewport::check)
         {
             return Err(EngineError::invalid(message));
         }
@@ -529,6 +611,19 @@ impl Command for ViewSet {
         if crop == Some(None) && view.callout.is_some() {
             return Err(EngineError::invalid(t!("msg-callout-needs-rect")));
         }
+        let crop_settings = match &self.crop_settings {
+            Some(_) if !view.kind.croppable() => return Err(EngineError::invalid("this view cannot be cropped")),
+            Some(patch) => {
+                let s = apply_crop_settings(&view.crop_settings, patch)?;
+                if matches!(view.kind, ViewKind::ThreeD { .. }) && !cc_core::callout::crop_settings_fit_3d(&s) {
+                    return Err(EngineError::invalid(
+                        "a 3D view's crop turns with its camera: it takes no rotation, shape or breaks",
+                    ));
+                }
+                Some(s)
+            }
+            None => None,
+        };
         let sun = match &self.sun {
             Some(_) if !view.kind.takes_sun() => return Err(EngineError::invalid(t!("msg-sun-view"))),
             Some(Some(arg)) => Some(Some(super::sun::apply_sun(p, view.sun.as_ref(), arg)?)),
@@ -606,12 +701,46 @@ impl Command for ViewSet {
             if let Some(f) = phase_filter {
                 v.phase_filter = f;
             }
+            let old_crop = v.crop;
             match crop {
                 Some(Some(rect)) if callout_of_drafting => {
                     v.set_callout_rect(rect);
                 }
                 Some(c) => v.crop = c,
                 None => {}
+            }
+            if let Some(settings) = crop_settings {
+                // Turning the view keeps its breaks where they were on the
+                // crop (they are measured in the turned view).
+                let breaks_set = self.crop_settings.as_ref().is_some_and(|p| p.get("breaks").is_some());
+                let old = std::mem::replace(&mut v.crop_settings, settings);
+                if let Some(rect) = v.crop.filter(|_| !breaks_set && old.rotation != v.crop_settings.rotation) {
+                    let d = v.crop_settings.frame_bounds(rect).center() - old.frame_bounds(rect).center();
+                    for b in &mut v.crop_settings.breaks {
+                        let shift = b.along(d);
+                        b.start += shift;
+                        b.end += shift;
+                    }
+                }
+            }
+            // An edited crop shape: moved with its rectangle; a rectangle
+            // resized or removed goes back to a rectangle; and the crop is
+            // the rectangle around the shape.
+            let shape_set = self.crop_settings.as_ref().is_some_and(|p| p.get("shape").is_some());
+            if crop.is_some() && !shape_set && v.crop_settings.shape.is_some() {
+                match (old_crop, v.crop) {
+                    (Some(a), Some(b)) if (a.size() - b.size()).abs().max_element() < 1e-9 => {
+                        let d = b.min - a.min;
+                        if let Some(s) = &mut v.crop_settings.shape {
+                            s.iter_mut().for_each(|p| *p += d);
+                        }
+                    }
+                    _ => v.crop_settings.shape = None,
+                }
+            }
+            if let Some(s) = &v.crop_settings.shape {
+                let (lo, hi) = s.iter().fold((s[0], s[0]), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+                v.crop = Some(cc_core::CropBox::new(lo, hi));
             }
             if let Some(sun) = sun {
                 v.sun = sun;
@@ -788,7 +917,78 @@ impl Command for SheetPlaceView {
             }
             if let Some(ViewKind::Sheet { viewports, .. }) = e.view_mut(sheet_id).map(|v| &mut v.kind) {
                 let center = center.unwrap_or(paper * glam::DVec2::new(0.4, 0.55));
-                viewports.push(Viewport { view, center });
+                viewports.push(Viewport::new(view, center));
+            }
+            Ok(())
+        })?;
+        Ok(view_out(s, sheet_id))
+    }
+}
+
+/// Change a view's viewport on a sheet: move it (`center`), and split a
+/// schedule into columns side by side (`max_height`, `columns`): the rows
+/// that do not fit a column continue at the top of the next one to the
+/// right, each column with the schedule's title and headers, the totals
+/// and a bending schedule's summary only at the end of the last; a group
+/// heading stays with the row after it, and each column holds at least one
+/// row. The viewport's extent on the sheet is all its columns. One undo
+/// step; returns the sheet.
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SheetViewportSet {
+    /// The sheet: id or name.
+    pub sheet: Ref,
+    /// The view placed on it: id or name.
+    pub view: Ref,
+    /// Center of the viewport on the sheet, paper millimeters.
+    #[serde(default)]
+    pub center: Option<Point>,
+    /// Schedules: the tallest column, paper millimeters with the title and
+    /// headers (10 to 5000), or `null` for no limit.
+    #[serde(default, deserialize_with = "refs::nullable", skip_serializing_if = "Option::is_none")]
+    pub max_height: Option<Option<f64>>,
+    /// Schedules: the rows balanced over this many columns (1 to 50; more
+    /// when a column would be taller than `max_height`), or `null` for one.
+    #[serde(default, deserialize_with = "refs::nullable", skip_serializing_if = "Option::is_none")]
+    pub columns: Option<Option<u32>>,
+}
+
+impl Command for SheetViewportSet {
+    const NAME: &'static str = "sheet_viewport_set";
+    const KIND: CommandKind = CommandKind::Edit;
+    fn run(self, s: &mut Session) -> Result<Value> {
+        let p = s.project();
+        let sheet_id = sheet(p, &self.sheet)?;
+        let view = refs::view(p, &self.view)?;
+        let Some(ViewKind::Sheet { viewports, .. }) = p.view(sheet_id).map(|v| &v.kind) else {
+            return Err(EngineError::invalid("not a sheet"));
+        };
+        let index = viewports
+            .iter()
+            .position(|vp| vp.view == view)
+            .ok_or_else(|| EngineError::not_found("the view is not on this sheet"))?;
+        let mut vp = viewports.get(index).cloned().ok_or_else(|| EngineError::not_found("viewport"))?;
+        let splits = self.max_height.is_some() || self.columns.is_some();
+        if splits && !matches!(p.view(view).map(|v| &v.kind), Some(ViewKind::Schedule { .. })) {
+            return Err(EngineError::invalid("only schedules split into columns"));
+        }
+        if let Some(c) = self.center {
+            vp.center = point(c)?;
+        }
+        if let Some(h) = self.max_height {
+            vp.max_height = h;
+        }
+        if let Some(c) = self.columns {
+            vp.columns = c;
+        }
+        if let Some(message) = vp.check() {
+            return Err(EngineError::invalid(message));
+        }
+        edit(s, t!("tx-modify-view"), |e| {
+            if let Some(ViewKind::Sheet { viewports, .. }) = e.view_mut(sheet_id).map(|v| &mut v.kind)
+                && let Some(slot) = viewports.get_mut(index)
+            {
+                *slot = vp;
             }
             Ok(())
         })?;

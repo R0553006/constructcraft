@@ -7,6 +7,7 @@
 mod annotate;
 pub mod bar_tags;
 pub mod bending;
+pub mod breaks;
 pub mod cad;
 pub mod callout;
 pub mod component_view;
@@ -33,6 +34,7 @@ pub use mep::{discipline_of, fitting_lines, plan_fittings};
 pub mod notes;
 mod plan;
 mod projected;
+pub mod property_line;
 pub mod raster;
 pub mod rebar_view;
 pub mod region;
@@ -55,11 +57,35 @@ pub use drawing::{
 };
 pub use drawing_index::DrawingIndex;
 pub use legend::legend;
-pub use plan::{is_structural, plan, plan_of, section_pieces};
+pub use plan::{is_structural, plan, plan_of, section_far_line, section_pieces};
 pub use projected::{Frame, Look, axonometric, elevation, section, view_frame};
-pub use schedule::{Cell, Row, Table, field_value, schedule, schedule_where, to_csv, totaled_by_default};
+pub use schedule::{
+    Cell, Row, SPLIT_GAP, Split as ScheduleSplit, Table, field_value, schedule, schedule_where, to_csv,
+    totaled_by_default,
+};
 pub use shadow::{Catch as ShadowCatch, Indoors, Shadows, Skip as ShadowSkip, Storey};
-pub use sheet::{MARGIN, PlacedViewport, Sheet, SheetEnv, compose as compose_sheet, title_block_drawing};
+/// A schedule view's table drawn for a sheet (the elements its phase and
+/// design options show), split into columns side by side as `split` says
+/// (columns side by side, each with the title and headers); none for other views.
+pub fn schedule_on_sheet(
+    project: &Project,
+    geom: &ModelGeometry,
+    view: &View,
+    split: schedule::Split,
+    label: &dyn Fn(&str) -> String,
+) -> Option<Drawing2D> {
+    let ViewKind::Schedule { category, def } = &view.kind else { return None };
+    let phase = graphics::PhaseView::of(project, view);
+    let options = project.shown_options(Some(view));
+    let table = schedule::schedule_where(project, geom, *category, def, &mut |e| {
+        project.option_shows(e, &options) && phase.as_ref().is_none_or(|ph| ph.shows(project, e))
+    });
+    Some(schedule::drawing_split(&table, &view.name, view.scale, label, split))
+}
+
+pub use sheet::{
+    MARGIN, PlacedCrop, PlacedTitle, PlacedViewport, Sheet, SheetEnv, compose as compose_sheet, title_block_drawing,
+};
 pub use sun_path::{SunDiagram, SunLabel, SunLabelKind, SunLine, SunLineKind, SunText, diagram as sun_diagram};
 
 use cc_core::{Project, View, ViewKind};
@@ -82,6 +108,29 @@ pub fn generate_labeled(
     generate_temporary(project, geom, view, label, None)
 }
 
+/// Reveal Hidden's color on what the view's graphics leave as it is: the
+/// text of the elements hidden in `view` and the marks hidden in it.
+fn reveal(d: &mut Drawing2D, view: &View, marks: &std::collections::BTreeSet<cc_core::ViewId>) {
+    let ink = cc_core::REVEALED;
+    for prim in &mut d.prims {
+        let Some(id) = prim.element() else { continue };
+        let mark = marks.contains(&cc_core::ViewId(id.0));
+        if !mark && !view.graphics.hidden.contains(&id) {
+            continue;
+        }
+        match prim {
+            Prim::Text { color, .. } => *color = Some(ink),
+            Prim::Line { pen, .. } if mark => {
+                *pen = Some(Pen { color: Some(ink), ..pen.unwrap_or_default() });
+            }
+            Prim::Fill { color, .. } if mark && color[3] > 1 && color[..3] != [255, 255, 255] => {
+                *color = [ink[0], ink[1], ink[2], color[3]];
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Drawing for any graphical view with its graphics and, when given, the
 /// elements temporarily hidden or isolated in it.
 pub fn generate_temporary(
@@ -91,6 +140,15 @@ pub fn generate_temporary(
     label: &dyn Fn(&str) -> String,
     temporary: Option<&cc_core::TemporaryVisibility>,
 ) -> Option<Drawing2D> {
+    // Reveal Hidden draws the marks hidden in the view too, in its color.
+    let revealed = temporary.is_some_and(|t| t.reveal_hidden) && !view.graphics.hidden_marks.is_empty();
+    let shown = revealed.then(|| {
+        let mut v = view.clone();
+        v.graphics.hidden_marks.clear();
+        v
+    });
+    let hidden_marks = if revealed { view.graphics.hidden_marks.clone() } else { Default::default() };
+    let view = shown.as_ref().unwrap_or(view);
     let mut resolver = graphics::Resolver::new(project, geom, view, temporary);
     // What the view's graphics keep out of its sun's shadows.
     let skip = Look::casts_shadows(view).then(|| shadow_skip(geom, &mut resolver));
@@ -106,7 +164,7 @@ pub fn generate_temporary(
         .map(|skip| Indoors::of(project, geom, Some(skip), view.detail));
     let look = Look::of(project, geom, view, skip.as_ref(), indoors.as_ref());
     // The crop of the drawing: the view's own, or an interior elevation's space.
-    let mut crop = view.crop;
+    let mut crop = view.drawn_crop();
     // The space an interior elevation is fitted to, whose floor and ceiling it draws.
     let mut space = None;
     let mut d = match &view.kind {
@@ -159,7 +217,12 @@ pub fn generate_temporary(
             d
         }
         ViewKind::Elevation { direction } => {
-            let mut d = elevation(project, geom, *direction, look);
+            // Far Clipping: measured from the elevation's marker in plan.
+            let far = view.crop_settings.far_clip.and_then(|offset| {
+                let marker = plan::elevation_marker(project, geom, view)?;
+                Some(projected::elevation_depth(*direction, marker) + offset)
+            });
+            let mut d = elevation(project, geom, *direction, far, look);
             rebar_view::draw_all(&mut d, project, geom, view);
             if let Some(frame) = projected::view_frame(view) {
                 level_heads::draw(&mut d, project, view, &frame);
@@ -172,9 +235,7 @@ pub fn generate_temporary(
         ViewKind::InteriorElevation { .. } => match interior::try_resolve(project, geom, view) {
             Ok(r) => {
                 crop = r.crop;
-                if matches!(view.kind, ViewKind::InteriorElevation { auto_extents: true, .. }) {
-                    space = r.crop;
-                }
+                space = r.space;
                 let mut d = projected::section_in(project, geom, &r.frame, view.scale, look);
                 joins::merge(project, &mut d);
                 rebar_view::draw_all(&mut d, project, geom, view);
@@ -209,14 +270,7 @@ pub fn generate_temporary(
         ViewKind::Drafting { .. } => Drawing2D::default(),
         ViewKind::Diagram { panel } => diagram::panel_diagram(project, geom, *panel, view.scale, label),
         // A schedule draws as a table, for sheets: the elements its phase shows.
-        ViewKind::Schedule { category, def } => {
-            let phase = graphics::PhaseView::of(project, view);
-            let options = project.shown_options(Some(view));
-            let table = schedule::schedule_where(project, geom, *category, def, &mut |e| {
-                project.option_shows(e, &options) && phase.as_ref().is_none_or(|ph| ph.shows(project, e))
-            });
-            schedule::drawing(&table, &view.name, view.scale, label)
-        }
+        ViewKind::Schedule { .. } => schedule_on_sheet(project, geom, view, schedule::Split::default(), label)?,
         ViewKind::Sheet { .. } => return None,
     };
     // Imported CAD drawings, under everything (not in 3D views or diagrams).
@@ -236,12 +290,28 @@ pub fn generate_temporary(
     bar_tags::bar_tags(&mut d, project, geom, view);
     callout::marks(&mut d, project, view);
     graphics::apply(&mut d, &mut resolver, view.scale);
+    if temporary.is_some_and(|t| t.reveal_hidden) {
+        reveal(&mut d, view, &hidden_marks);
+    }
     underlay(&mut d, project, geom, view);
     if let Some(rect) = crop.filter(|r| r.is_valid() && view.kind.croppable()) {
-        callout::crop(&mut d, project, view.id, rect);
+        let settings = &view.crop_settings;
+        let annotation = callout::Clip::annotation(settings, rect, view.scale);
+        let clip = callout::Clip::new(rect, settings.region(rect));
+        // Crop View off keeps the crop (it may still show) but clips nothing.
+        if settings.active {
+            callout::crop(&mut d, project, view.id, &clip, annotation.as_ref());
+        }
+        // The boundary goes on paper only when asked: on screen the
+        // application draws it over the view (see `Crop Region Visible`).
+        if settings.visible && settings.printed {
+            callout::boundary(&mut d, &clip.outline(), annotation.as_ref());
+        }
+        d.crop = Some(rect);
     }
     // The floor and the ceiling of an interior elevation's space, as cut
-    // lines over what the crop left (they are the crop's own bottom and top).
+    // lines over what the crop left (the crop's own bottom and top, or
+    // inside it when the crop takes in the surroundings).
     if let Some(rect) = space.filter(|r| r.is_valid()) {
         let [a, b, c, e] = rect.corners();
         d.line(a, b, LineStyle::Cut, None);
@@ -306,6 +376,32 @@ fn hole_picks(
             (None, None) => {}
         }
     }
+}
+
+/// How `view` is turned on screen, on sheets and in exports (see
+/// [`cc_core::CropSettings::frame`]): its crop's turn, as a unit vector
+/// (cos, sin); `DVec2::X` for a view without a crop, and for 3D views
+/// (which turn with their camera).
+pub fn view_turn(view: &View) -> glam::DVec2 {
+    if view.kind.holds_callouts() && view.crop.is_some_and(|r| r.is_valid()) {
+        view.crop_settings.turn()
+    } else {
+        glam::DVec2::X
+    }
+}
+
+/// The primitives of `d` turned by `turn` (a unit vector) about the origin,
+/// texts with them: a turned view as it goes on paper.
+pub fn turned(d: &Drawing2D, turn: glam::DVec2) -> Drawing2D {
+    let angle = turn.to_angle();
+    let mut out = d.clone();
+    for prim in &mut out.prims {
+        *prim = prim.mapped(|p| turn.rotate(p));
+        if let Prim::Text { angle: a, .. } = prim {
+            *a += angle;
+        }
+    }
+    out
 }
 
 /// Mark the drawing's datum elements and the ones whose outline yields to
@@ -744,8 +840,70 @@ mod tests {
         assert_eq!(table.rows[0].cells[3], Cell::Text(format::area(area)));
     }
 
-    /// Zoom to fit a plan frames the model, not the elevation markers around it
-    /// nor a section's far clip line.
+    /// The pens of the section lines a drawing has (dash-dot by default).
+    fn section_line_pens(d: &Drawing2D) -> Vec<Pen> {
+        d.prims
+            .iter()
+            .filter_map(|p| match p {
+                Prim::Line { style: LineStyle::Center, element: None, pen: Some(pen), .. } => Some(*pen),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// #599: a section mark draws its line in its type's pattern, the plan's
+    /// Section Marks overrides make it faint, and the far clip line is left
+    /// to the app (shown while the section is selected).
+    #[test]
+    fn section_marks_take_their_pattern_and_overrides_without_the_far_line() {
+        use cc_core::view_mark::{MarkKind, MarkStyle};
+        let (mut project, geom) = sample();
+        let section = project.views.values().find(|v| matches!(v.kind, ViewKind::Section { .. })).unwrap().id;
+        let ty = cc_core::ElementTypeId(project.alloc_id());
+        let style = MarkStyle { line_pattern: cc_core::LinePattern::Dash, ..MarkStyle::default() };
+        let data = cc_core::TypeData::ViewMark { kind: MarkKind::Section, style };
+        project.types.insert(
+            ty,
+            cc_core::ElementType {
+                id: ty,
+                name: "S".into(),
+                data,
+                info: Default::default(),
+                uid: cc_core::Uid::generate(),
+            },
+        );
+        project.views.get_mut(&section).unwrap().mark_type = Some(ty);
+        let level = project.levels[0].id;
+        let plan = project.views_of(ViewCategory::FloorPlan).find(|v| v.level() == Some(level)).unwrap().id;
+        let d = generate(&project, &geom, project.view(plan).unwrap()).unwrap();
+        let pens = section_line_pens(&d);
+        assert!(!pens.is_empty());
+        assert!(pens.iter().all(|p| p.pattern == Some(cc_core::LinePattern::Dash) && !p.halftone), "{pens:?}");
+
+        // No far clip line: nothing drawn along the line pushed out by the depth.
+        let ViewKind::Section { start, end, depth, .. } = project.view(section).unwrap().kind else { panic!() };
+        let (fa, fb) = section_far_line(start, end, depth).unwrap();
+        let on_far = |q: DVec2| cc_geom::polygon::closest_on_segment(fa, fb, q).0.distance(q) < 1e-6;
+        assert!(
+            !d.prims.iter().any(|p| matches!(p, Prim::Line { a, b, element: None, .. } if on_far(*a) && on_far(*b))),
+            "the far clip line is not drawn"
+        );
+
+        // Halftone for the category: the line and the heads go faint.
+        let overrides = cc_core::GraphicOverride { halftone: Some(true), ..Default::default() };
+        let g = cc_core::CategoryGraphics { overrides, ..Default::default() };
+        project.views.get_mut(&plan).unwrap().graphics.set_category(Category::SectionMark, g);
+        let d = generate(&project, &geom, project.view(plan).unwrap()).unwrap();
+        let pens = section_line_pens(&d);
+        assert!(!pens.is_empty() && pens.iter().all(|p| p.halftone), "{pens:?}");
+        assert!(
+            d.prims
+                .iter()
+                .any(|p| matches!(p, Prim::Text { color: Some(c), element: None, .. } if *c == halftone([0, 0, 0])))
+        );
+    }
+
+    /// Zoom to fit a plan frames the model, not the elevation markers around it.
     #[test]
     fn plans_fit_to_the_model() {
         let (project, geom) = sample();
@@ -774,8 +932,8 @@ mod tests {
             format_date: |y, m, d| format!("{y}-{m}-{d}"),
             as_indicated: String::new(),
         };
-        let composed = compose_sheet(&project, &sheet, &env, |id| {
-            project.view(id).and_then(|v| generate(&project, &geom, v)).map(std::rc::Rc::new)
+        let composed = compose_sheet(&project, &sheet, &env, |vp| {
+            project.view(vp.view).and_then(|v| generate(&project, &geom, v)).map(std::rc::Rc::new)
         })
         .unwrap();
         assert_eq!(composed.paper, DVec2::new(420.0, 297.0));

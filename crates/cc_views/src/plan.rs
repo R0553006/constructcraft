@@ -226,15 +226,7 @@ pub(crate) fn plan_drawing(
         draw_columns(&mut d, project, level, (cut_z, spacing, detail), structural);
     }
 
-    if !ceiling && let Some((lo, hi)) = geom.bounds() {
-        // Markers stay outside the grid lines too, which usually extend past the model.
-        let grid_ends = project.elements.values().filter_map(|e| match &e.kind {
-            ElementKind::Grid(g) => Some([g.start, g.end]),
-            _ => None,
-        });
-        let (lo, hi) = grid_ends
-            .flatten()
-            .fold((DVec2::new(lo.x, lo.y), DVec2::new(hi.x, hi.y)), |(lo, hi), p| (lo.min(p), hi.max(p)));
+    if !ceiling && let Some((lo, hi)) = marker_extents(project, geom) {
         for v in project.views.values() {
             // A detail view of an elevation is drawn as a callout in it, not here.
             if let ViewKind::Elevation { direction } = v.kind
@@ -242,7 +234,9 @@ pub(crate) fn plan_drawing(
                 && graphics.shows_mark(cc_core::Category::ElevationMark, v.id)
             {
                 let offset = marks.get(&v.id).copied().filter(|o| o.is_finite()).unwrap_or(DVec2::ZERO);
+                let from = d.prims.len();
                 elevation_mark(&mut d, project, v, (lo, hi), direction.look(), (scale, offset));
+                mark_graphics(&mut d, from, graphics, cc_core::Category::ElevationMark);
             }
         }
     }
@@ -250,6 +244,49 @@ pub(crate) fn plan_drawing(
         crate::interior::marks(&mut d, project, geom, level, scale);
     }
     d
+}
+
+/// The extents elevation markers stand outside of: the model's, and the
+/// grid lines', which usually extend past it.
+fn marker_extents(project: &Project, geom: &ModelGeometry) -> Option<(DVec2, DVec2)> {
+    let (lo, hi) = geom.bounds()?;
+    let grid_ends = project.elements.values().filter_map(|e| match &e.kind {
+        ElementKind::Grid(g) => Some([g.start, g.end]),
+        _ => None,
+    });
+    Some(
+        grid_ends
+            .flatten()
+            .fold((DVec2::new(lo.x, lo.y), DVec2::new(hi.x, hi.y)), |(lo, hi), p| (lo.min(p), hi.max(p))),
+    )
+}
+
+/// Where an elevation marker looking along `look` stands outside the
+/// extents `(lo, hi)`, moved by `offset` in a plan.
+fn marker_at((lo, hi): (DVec2, DVec2), look: DVec2, offset: DVec2) -> DVec2 {
+    let center = (lo + hi) * 0.5;
+    let half = (hi - lo) * 0.5;
+    let reach = (half.x * look.x.abs() + half.y * look.y.abs()) + ELEVATION_MARK_OFFSET;
+    center - look * reach + offset
+}
+
+/// Where elevation `view`'s marker stands in plan: as the lowest floor plan
+/// that moved it shows it, else where every plan draws it (its far clip is
+/// measured from here).
+pub fn elevation_marker(project: &Project, geom: &ModelGeometry, view: &cc_core::View) -> Option<DVec2> {
+    let ViewKind::Elevation { direction } = view.kind else { return None };
+    let extents = marker_extents(project, geom)?;
+    let offset = project
+        .views
+        .values()
+        .filter(|p| matches!(p.kind, ViewKind::FloorPlan { .. }))
+        .filter_map(|p| {
+            let o = p.mark_offsets.get(&view.id).copied().filter(|o| o.is_finite())?;
+            Some((p.level().map_or(0.0, |l| project.level_elevation(l)), p.id, o))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+        .map_or(DVec2::ZERO, |(_, _, o)| o);
+    Some(marker_at(extents, direction.look(), offset))
 }
 
 /// Distance from the model extents to elevation markers, in meters.
@@ -270,10 +307,7 @@ fn elevation_mark(
     (scale, offset): (u32, DVec2),
 ) {
     let Some(style) = project.mark_style(view) else { return };
-    let center = (lo + hi) * 0.5;
-    let half = (hi - lo) * 0.5;
-    let reach = (half.x * look.x.abs() + half.y * look.y.abs()) + ELEVATION_MARK_OFFSET;
-    let c = center - look * reach + offset;
+    let c = marker_at((lo, hi), look, offset);
     let r = head_radius(&style, scale);
     let fields = MarkFields::of(project, view);
     draw_head(d, project, &style, &fields, (c, look, r), (24, scale));
@@ -1606,16 +1640,67 @@ fn ceiling_grid(d: &mut Drawing2D, boundary: &[DVec2], id: cc_core::ElementId) {
 /// say, each listed in `d.sections` to be picked, moved and flipped; those
 /// the plan's `graphics` hide are left out.
 pub(crate) fn section_marks(d: &mut Drawing2D, project: &Project, scale: u32, graphics: &cc_core::ViewGraphics) {
+    let from = d.prims.len();
     for v in project.views.values() {
         // A detail view of a section is drawn as a callout in it, not here.
-        if let ViewKind::Section { start, end, depth, segments } = v.kind
+        if let ViewKind::Section { start, end, segments, .. } = v.kind
             && !v.is_detail()
             && graphics.shows_mark(cc_core::Category::SectionMark, v.id)
             && let Some(style) = project.mark_style(v)
         {
             let fields = MarkFields::of(project, v);
-            let handle = section_mark(d, project, (start, end), (depth, segments), scale, (&style, &fields));
+            let handle = section_mark(d, project, (start, end), segments, scale, (&style, &fields));
             d.sections.push(crate::SectionHandle { view: v.id, ..handle });
+        }
+    }
+    mark_graphics(d, from, graphics, cc_core::Category::SectionMark);
+}
+
+/// Draw what was added to `d` since prim `from` (marks of views) as the
+/// view's `graphics` override their `category` (#599): the projection
+/// lines' color and halftone go to the whole mark (lines, texts, arrows;
+/// white fills stay white), their weight and pattern to the section line
+/// alone (the heads keep their own pen).
+pub(crate) fn mark_graphics(
+    d: &mut Drawing2D,
+    from: usize,
+    graphics: &cc_core::ViewGraphics,
+    category: cc_core::Category,
+) {
+    let o = graphics.category(category).overrides;
+    let lines = o.projection_lines;
+    let faint = o.halftone == Some(true);
+    if lines.is_empty() && !faint {
+        return;
+    }
+    let tone = |c: [u8; 3]| if faint { crate::drawing::halftone(c) } else { c };
+    for p in d.prims.iter_mut().skip(from) {
+        match p {
+            crate::Prim::Line { style, pen, .. } => {
+                let mut q = pen.unwrap_or_default();
+                q.color = lines.color.or(q.color);
+                // The section line alone (heads, symbols and components keep their pen).
+                if *style == LineStyle::Center {
+                    q.weight = lines.weight.or(q.weight);
+                    q.pattern = lines.pattern.or(q.pattern);
+                }
+                q.halftone |= faint;
+                *pen = Some(q);
+            }
+            crate::Prim::Fill { color, .. } => {
+                let [r, g, b, a] = *color;
+                if a <= 1 || [r, g, b] == [255, 255, 255] {
+                    continue;
+                }
+                let [r, g, b] = tone(lines.color.unwrap_or([r, g, b]));
+                *color = [r, g, b, a];
+            }
+            crate::Prim::Text { color, .. } => {
+                // Texts without a color of their own are written in the ink, black.
+                let base = lines.color.or(*color);
+                *color = if faint { Some(tone(base.unwrap_or([0, 0, 0]))) } else { base };
+            }
+            crate::Prim::Image { faded, .. } => *faded |= faint,
         }
     }
 }
@@ -1632,6 +1717,15 @@ pub(crate) fn section_labels(project: &Project, view: &cc_core::View) -> (String
         }
     }
     (UNPLACED.into(), UNPLACED.into())
+}
+
+/// The far clip line of a section from `start` to `end` looking `depth`
+/// meters (to the right of its line): what the app draws, dashed, while the
+/// section is selected; `None` for a line of no length.
+pub fn section_far_line(start: DVec2, end: DVec2, depth: f64) -> Option<(DVec2, DVec2)> {
+    let look = -(end - start).try_normalize()?.perp();
+    let far = (start + look * depth, end + look * depth);
+    (far.0.is_finite() && far.1.is_finite()).then_some(far)
 }
 
 /// The pieces of a section line drawn between its heads: the whole line, or
@@ -1663,16 +1757,16 @@ pub fn section_pieces(start: DVec2, end: DVec2, segments: Option<[f64; 2]>, head
 /// A section mark (NBR 6492, figure A.19): at each end a 12 mm circle split
 /// by a horizontal line, the drawing number above it and the sheet number
 /// below, on a filled triangle pointing where the section looks; between
-/// the heads an extra-wide dash-dot line (split with `segments`), and the
-/// far extent dashed. Sizes are on paper at 1:`scale`. That is the default
+/// the heads an extra-wide dash-dot line (split with `segments`); the far
+/// extent is left to the app. Sizes are on paper at 1:`scale`. That is the default
 /// style ([`cc_core::view_mark::MarkKind::default_style`]); a mark type's
 /// `style` changes the heads, their texts (`fields`), the ends with one,
-/// the arrow, the line's weight and the color.
+/// the arrow, the line's weight, pattern (or line style) and the color.
 fn section_mark(
     d: &mut Drawing2D,
     project: &Project,
     (start, end): (DVec2, DVec2),
-    (depth, segments): (f64, Option<[f64; 2]>),
+    segments: Option<[f64; 2]>,
     scale: u32,
     (style, fields): (&MarkStyle, &MarkFields),
 ) -> crate::SectionHandle {
@@ -1682,7 +1776,8 @@ fn section_mark(
     // The triangle's base runs along the line, twice the circle wide.
     let half_base = 2.0 * r;
     let pieces = section_pieces(start, end, segments, half_base);
-    let pen = crate::Pen { weight: Some(style.line_weight), color: style.color, ..Default::default() };
+    let (weight, color, pattern) = style.line_pen(&project.line_styles);
+    let pen = crate::Pen { weight: Some(weight), color, pattern: Some(pattern), ..Default::default() };
     for &(a, b) in &pieces {
         d.prims.push(crate::Prim::Line { a, b, style: LineStyle::Center, element: None, pen: Some(pen) });
     }
@@ -1691,8 +1786,8 @@ fn section_mark(
             draw_head(d, project, style, fields, (c, look, r), (32, scale));
         }
     }
-    // Far clip extent, dashed.
-    d.line(start + look * depth, end + look * depth, LineStyle::Hidden, None);
+    // The far clip extent is no part of the plan: the app shows it while
+    // the section is selected (`section_far_line`), so sheets and exports leave it out.
     crate::SectionHandle { view: cc_core::ViewId(0), start, end, segments, pieces, radius: r, head: half_base }
 }
 
@@ -1820,6 +1915,37 @@ mod tests {
     use super::*;
     use crate::Prim;
     use cc_core::{Category, Document, Element, ElementId, Hosted, Wall};
+
+    /// The weight and pattern of the Section Marks overrides go to the
+    /// section line alone: a head drawn from a detail component (projection
+    /// lines) keeps its pen, and takes only the color.
+    #[test]
+    fn mark_overrides_give_weight_and_pattern_to_the_section_line_alone() {
+        let line = |style| Prim::Line { a: DVec2::ZERO, b: DVec2::X, style, element: None, pen: None };
+        let mut d =
+            Drawing2D { prims: vec![line(LineStyle::Center), line(LineStyle::Projection)], ..Default::default() };
+        let mut graphics = cc_core::ViewGraphics::default();
+        let mut g = graphics.category(Category::SectionMark);
+        g.overrides.projection_lines = cc_core::LineGraphics {
+            color: Some([0, 0, 200]),
+            weight: Some(0.7),
+            pattern: Some(cc_core::LinePattern::Dash),
+        };
+        graphics.set_category(Category::SectionMark, g);
+        mark_graphics(&mut d, 0, &graphics, Category::SectionMark);
+        let pens: Vec<_> = d
+            .prims
+            .iter()
+            .filter_map(|p| match p {
+                Prim::Line { pen: Some(q), .. } => Some((q.color, q.weight, q.pattern)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            pens,
+            [(Some([0, 0, 200]), Some(0.7), Some(cc_core::LinePattern::Dash)), (Some([0, 0, 200]), None, None)]
+        );
+    }
 
     /// At the coarse level a wall's cut in plan takes its type's coarse
     /// fill (a solid color here) instead of the poche; its layers are drawn

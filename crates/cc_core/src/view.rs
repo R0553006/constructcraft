@@ -358,12 +358,117 @@ impl SheetSize {
     }
 }
 
-/// A view placed on a sheet.
+/// Longest title line of a viewport, paper millimeters.
+pub const MAX_TITLE_LINE: f64 = 2000.0;
+/// Shortest title line of a viewport, paper millimeters.
+pub const MIN_TITLE_LINE: f64 = 5.0;
+/// Farthest a viewport's title moves from its usual place, paper millimeters.
+pub const MAX_TITLE_OFFSET: f64 = 5000.0;
+
+/// A view placed on a sheet: a live window on the view (which it never
+/// copies), with its title (the view's name and scale over a line).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Viewport {
     pub view: ViewId,
     /// Center of the viewport on the sheet, millimeters from the bottom-left corner.
     pub center: DVec2,
+    /// How far the title is moved from its usual place (under the drawing's
+    /// lower left corner), paper millimeters; it moves with the viewport.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub title_offset: DVec2,
+    /// Length of the line under the title, paper millimeters (`None`: the
+    /// drawing's half width, at most 60).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_line: Option<f64>,
+    /// Draw the view's crop boundary on this sheet (and its prints and
+    /// exports); by default it is left off, whatever the view shows on screen.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub show_crop: bool,
+    /// A schedule split into columns side by side: the tallest column,
+    /// paper millimeters (title and headers included; none: no limit).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_height: Option<f64>,
+    /// A schedule split into columns side by side: its rows balanced over
+    /// this many columns (none: one, unless `max_height` asks for more).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub columns: Option<u32>,
+}
+
+fn is_zero(v: &DVec2) -> bool {
+    *v == DVec2::ZERO
+}
+
+/// Lowest and highest column of a schedule split on a sheet, paper millimeters.
+pub const MIN_SPLIT_HEIGHT: f64 = 10.0;
+pub const MAX_SPLIT_HEIGHT: f64 = 5000.0;
+/// Most columns a schedule splits into on a sheet.
+pub const MAX_SPLIT_COLUMNS: u32 = 50;
+
+impl Viewport {
+    /// `view` placed with its center at `center`, whole, its title in its usual place.
+    pub fn new(view: ViewId, center: DVec2) -> Self {
+        Viewport {
+            view,
+            center,
+            title_offset: DVec2::ZERO,
+            title_line: None,
+            show_crop: false,
+            max_height: None,
+            columns: None,
+        }
+    }
+
+    /// The title line's length on paper under a drawing half `half_width` wide.
+    pub fn title_line_mm(&self, half_width: f64) -> f64 {
+        self.title_line.unwrap_or_else(|| half_width.min(60.0)).clamp(0.0, MAX_TITLE_LINE)
+    }
+
+    /// Finite, the title within [`MAX_TITLE_OFFSET`], its line from
+    /// [`MIN_TITLE_LINE`] to [`MAX_TITLE_LINE`].
+    pub fn is_valid(&self) -> bool {
+        self.center.is_finite()
+            && self.title_offset.is_finite()
+            && self.title_offset.abs().max_element() <= MAX_TITLE_OFFSET
+            && self.title_line.is_none_or(|l| (MIN_TITLE_LINE..=MAX_TITLE_LINE).contains(&l))
+    }
+
+    /// Why the split cannot be kept (`None`: it can), as a message.
+    pub fn check(&self) -> Option<String> {
+        if self.max_height.is_some_and(|h| !(h.is_finite() && (MIN_SPLIT_HEIGHT..=MAX_SPLIT_HEIGHT).contains(&h))) {
+            return Some(format!("max_height must be between {MIN_SPLIT_HEIGHT} and {MAX_SPLIT_HEIGHT} mm"));
+        }
+        if self.columns.is_some_and(|c| !(1..=MAX_SPLIT_COLUMNS).contains(&c)) {
+            return Some(format!("columns must be between 1 and {MAX_SPLIT_COLUMNS}"));
+        }
+        None
+    }
+
+    /// Bring the title back within range (its usual place, an automatic
+    /// line when not numbers) and the split into range (out of range: not
+    /// split); returns how many it fixed.
+    pub fn repair(&mut self) -> usize {
+        let mut n = 0;
+        if !self.title_offset.is_finite() || self.title_offset.abs().max_element() > MAX_TITLE_OFFSET {
+            self.title_offset = DVec2::ZERO;
+            n += 1;
+        }
+        if let Some(l) = self.title_line {
+            let fixed = l.is_finite().then(|| l.clamp(MIN_TITLE_LINE, MAX_TITLE_LINE));
+            if fixed != Some(l) {
+                self.title_line = fixed;
+                n += 1;
+            }
+        }
+        if self.max_height.is_some_and(|h| !(h.is_finite() && (MIN_SPLIT_HEIGHT..=MAX_SPLIT_HEIGHT).contains(&h))) {
+            self.max_height = None;
+            n += 1;
+        }
+        if self.columns.is_some_and(|c| !(1..=MAX_SPLIT_COLUMNS).contains(&c)) {
+            self.columns = None;
+            n += 1;
+        }
+        n
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -431,6 +536,11 @@ pub enum ViewKind {
         /// crop drawn on it ([`View::crop`]).
         #[serde(default = "yes")]
         auto_extents: bool,
+        /// With `auto_extents`, the crop also takes in the walls, floor and
+        /// ceiling cut around the space (on for new views; files written
+        /// before it was added keep the crop at the space's inner faces).
+        #[serde(default)]
+        surroundings: bool,
     },
     /// Section line from `start` to `end`; looks to the right of the line.
     Section {
@@ -536,6 +646,10 @@ pub struct View {
     /// drawn (plans, sections and elevations; see [`crate::callout`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crop: Option<crate::callout::CropBox>,
+    /// Whether the crop clips the model, shows its boundary, and clips
+    /// annotations at a second boundary (see [`crate::callout::CropSettings`]).
+    #[serde(default, skip_serializing_if = "crate::callout::CropSettings::is_default")]
+    pub crop_settings: crate::callout::CropSettings,
     /// The callout standing for this view in another one: a detail view
     /// of the model (cropped to it) or a drafting view it points to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -971,6 +1085,7 @@ impl View {
             detail: DetailLevel::Medium,
             visual_style: None,
             crop: None,
+            crop_settings: Default::default(),
             callout: None,
             sun: None,
             render: None,
@@ -1233,6 +1348,27 @@ mod paper_tests {
             let back: ViewKind = ron::from_str(&text).unwrap();
             assert_eq!(back, view.kind);
         }
+    }
+
+    #[test]
+    fn viewport_titles_default_to_their_usual_place() {
+        let vp = Viewport::new(ViewId(3), DVec2::new(100.0, 80.0));
+        let text = ron::to_string(&vp).unwrap();
+        assert!(!text.contains("title") && !text.contains("show_crop"), "{text}");
+        let old: Viewport = ron::from_str("(view: (3), center: (100.0, 80.0))").unwrap();
+        assert_eq!(old, vp);
+        assert_eq!(vp.title_line_mm(40.0), 40.0);
+        assert_eq!(vp.title_line_mm(150.0), 60.0, "at most 60 mm by default");
+        let set = Viewport { title_line: Some(120.0), title_offset: DVec2::new(5.0, -3.0), ..vp.clone() };
+        assert_eq!(set.title_line_mm(40.0), 120.0);
+        assert!(set.is_valid());
+        let mut bad = Viewport { title_line: Some(f64::NAN), title_offset: DVec2::new(1e9, 0.0), ..vp };
+        assert!(!bad.is_valid());
+        assert_eq!(bad.repair(), 2);
+        assert!(bad.is_valid() && bad.title_line.is_none() && bad.title_offset == DVec2::ZERO);
+        let mut short = Viewport { title_line: Some(1.0), ..bad };
+        assert_eq!(short.repair(), 1);
+        assert_eq!(short.title_line, Some(MIN_TITLE_LINE));
     }
 
     #[test]

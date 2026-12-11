@@ -120,6 +120,8 @@ pub struct Dialogs {
     pub material_library: Option<crate::material_library_dialog::MaterialLibraryDialog>,
     /// *Structure → Grid Frame*.
     pub grid_frame: Option<crate::grid_frame_ui::GridFrameDialog>,
+    /// *Massing & Site → Property Line by Table*, and *Edit Table…* of a property line.
+    pub property_line: Option<crate::property_line_ui::PropertyLineDialog>,
     /// Rename Group.
     pub group_rename: Option<crate::group_ui::RenameDialog>,
     /// *Structure → Steel Building*.
@@ -243,6 +245,8 @@ pub struct AppState {
     /// View whose mark is selected: a section's in a plan (see
     /// [`crate::section_mark`]) or a callout's (see [`crate::callout_ui`]).
     pub section_selection: Option<ViewId>,
+    /// View whose crop region is picked (its edge grips show; see [`crate::crop_ui`]).
+    pub crop_selection: Option<ViewId>,
     /// Status bar message.
     pub message: String,
     /// AI agents connected over the live link (see [`crate::live_link`]).
@@ -407,6 +411,7 @@ impl AppState {
             browser_search: String::new(),
             sheet_selection: None,
             section_selection: None,
+            crop_selection: None,
             message: String::new(),
             live_clients: 0,
             hint: StatusHint::default(),
@@ -592,6 +597,9 @@ impl AppState {
             }
             if self.section_selection.is_some_and(|v| project.view(v).is_none()) {
                 self.section_selection = None;
+            }
+            if self.crop_selection.is_some_and(|v| project.view(v).is_none()) {
+                self.crop_selection = None;
             }
         }
     }

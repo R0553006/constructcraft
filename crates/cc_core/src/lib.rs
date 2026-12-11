@@ -7,6 +7,7 @@
 pub mod arc;
 pub mod bar_marks;
 pub mod bar_tag;
+pub mod bearing;
 pub mod bracing;
 pub mod browser;
 pub mod cad;
@@ -59,6 +60,7 @@ pub mod profile_sweep;
 pub mod profiles_project;
 mod project;
 pub mod properties;
+pub mod property_line;
 pub mod ramp;
 pub mod raster;
 pub mod recovery;
@@ -99,7 +101,7 @@ pub mod wall_slant;
 pub mod wall_spline;
 
 pub use cad::{CadColorMode, CadDrawing, CadImport, CadLayer, CadPrim, CadUnit};
-pub use callout::{Callout, CropBox};
+pub use callout::{BreakAxis, Callout, CropBox, CropBreak, CropEdge, CropOffsets, CropSettings};
 pub use component::{
     ComponentDef, ComponentItem, ComponentKind, ComponentParam, ComponentShape, DoorOperation, ParamKind, ResolveCtx,
     SymbolLine, WindowOperation,
@@ -122,7 +124,7 @@ pub use element::{
 pub use fill_pattern::{FillPattern, FillPatternKind, PatternLine};
 pub use graphics::{
     CategoryGraphics, FillGraphics, FilterOp, FilterParam, FilterRule, FilterUse, GraphicOverride, LayerLines,
-    LineGraphics, LinePattern, TemplateIncludes, TemporaryVisibility, ViewFilter, ViewGraphics, ViewTemplate,
+    LineGraphics, LinePattern, REVEALED, TemplateIncludes, TemporaryVisibility, ViewFilter, ViewGraphics, ViewTemplate,
     has_layer_lines,
 };
 pub use ids::{
@@ -164,9 +166,10 @@ pub use types::{
 };
 pub use units::{AreaUnit, LengthUnit, MeasurementSystem, NumberStyle, SlopeUnit, Units, VolumeUnit};
 pub use view::{
-    CameraProjection, CameraState, DetailLevel, Direction, Looking, MAX_PAPER_MM, MAX_SECTION_SEGMENT, MIN_PAPER_MM,
-    MepDiscipline, ShadingSettings, SheetSize, Underlay, UnderlayLevel, UnderlayPlan, VIEW_FOV_DEG, View, ViewCategory,
-    ViewKind, Viewport, VisualStyle,
+    CameraProjection, CameraState, DetailLevel, Direction, Looking, MAX_PAPER_MM, MAX_SECTION_SEGMENT,
+    MAX_SPLIT_COLUMNS, MAX_SPLIT_HEIGHT, MAX_TITLE_LINE, MAX_TITLE_OFFSET, MIN_PAPER_MM, MIN_SPLIT_HEIGHT,
+    MIN_TITLE_LINE, MepDiscipline, ShadingSettings, SheetSize, Underlay, UnderlayLevel, UnderlayPlan, VIEW_FOV_DEG,
+    View, ViewCategory, ViewKind, Viewport, VisualStyle,
 };
 
 pub use glam::{DVec2, DVec3};

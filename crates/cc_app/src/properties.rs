@@ -1154,6 +1154,7 @@ fn element_props(ui: &mut Ui, state: &mut AppState, id: ElementId) {
                 readonly_row(ui, &t!("prop-length"), format::length(l.length()));
             });
         }
+        ElementKind::PropertyLine(l) => property_line_props(ui, state, id, l),
         ElementKind::Text(note) => text_props(ui, state, id, note),
         ElementKind::LevelMark(m) => crate::level_mark_ui::props(ui, state, id, m),
         // Placed and changed through bar_tag_create and element_set.
@@ -3540,6 +3541,8 @@ fn view_sections(ui: &mut Ui, state: &mut AppState, id: ViewId) {
                     crate::engine_edit::view(state, id, None, |v| v.detail = detail);
                 }
             }
+            // Plans, sections and elevations: Crop View, Crop Region Visible, Annotation Crop.
+            crate::crop_ui::rows(ui, state, id);
             // Plans, elevations and sections can draw the reinforcement over the model.
             if view.kind.takes_rebar() {
                 let mut on = view.rebar;
@@ -3724,11 +3727,10 @@ fn view_sections(ui: &mut Ui, state: &mut AppState, id: ViewId) {
         ViewKind::Sheet { .. } => {
             section(ui, "sheet", t!("section-graphics"), |ui| crate::sheet_props::rows(ui, state, id));
         }
-        ViewKind::ThreeD { .. }
-        | ViewKind::Legend { .. }
-        | ViewKind::Drafting { .. }
-        | ViewKind::Elevation { .. }
-        | ViewKind::Diagram { .. } => {}
+        ViewKind::Elevation { .. } => {
+            section(ui, "extents", t!("section-extents"), |ui| crate::crop_ui::far_clip_rows(ui, state, id));
+        }
+        ViewKind::ThreeD { .. } | ViewKind::Legend { .. } | ViewKind::Drafting { .. } | ViewKind::Diagram { .. } => {}
         ViewKind::InteriorElevation { .. } => crate::interior_ui::view_rows(ui, state, id),
     }
     // The tag types of plans, the mark type of sections and elevations.
@@ -3822,6 +3824,67 @@ fn viewport_props(ui: &mut Ui, state: &mut AppState, sheet: ViewId, index: usize
             finish(state, &r);
         }
     });
+    let set_vp = |state: &mut AppState, k: Option<u64>, f: &dyn Fn(&mut cc_core::Viewport)| {
+        crate::engine_edit::view(state, sheet, k, |x| {
+            if let ViewKind::Sheet { viewports, .. } = &mut x.kind
+                && let Some(vp) = viewports.get_mut(index)
+            {
+                f(vp);
+            }
+        });
+    };
+    // The title: its line's length (by default half the drawing's width, at
+    // most 60 mm), where it is, and whether the view's crop shows here.
+    let placed = state.sheet(sheet).and_then(|s| s.viewports.iter().find(|p| p.index == index).cloned());
+    let has_title = placed.as_ref().is_none_or(|p| p.title.is_some());
+    section(ui, "viewport-title", t!("section-viewport-title"), |ui| {
+        if has_title {
+            let auto = placed.as_ref().map_or(60.0, |p| p.half.x.min(60.0));
+            let mut line = vp.title_line.unwrap_or(auto);
+            let mut reset = false;
+            let r = row(ui, &t!("prop-title-line"), |ui| {
+                ui.horizontal(|ui| {
+                    let r = ui.add(
+                        paper_drag(&mut line)
+                            .speed(0.5)
+                            .range(cc_core::MIN_TITLE_LINE..=cc_core::MAX_TITLE_LINE)
+                            .fixed_decimals(1),
+                    );
+                    if vp.title_line.is_some() && ui.small_button(t!("prop-title-line-auto")).clicked() {
+                        reset = true;
+                    }
+                    r
+                })
+                .inner
+            });
+            if reset {
+                set_vp(state, None, &|vp| vp.title_line = None);
+            } else if r.changed() {
+                set_vp(state, Some(key((sheet, index, "title-line"))), &|vp| vp.title_line = Some(line));
+            }
+            finish(state, &r);
+        }
+        let mut show = vp.show_crop;
+        let croppable = state.project().view(vp.view).is_some_and(|v| v.kind.croppable() && v.crop.is_some());
+        let r = row(ui, &t!("prop-viewport-show-crop"), |ui| {
+            ui.add_enabled(croppable, crate::table::boxed(egui::Checkbox::without_text(&mut show)))
+        })
+        .on_hover_text(t!("tip-viewport-show-crop"));
+        if r.changed() {
+            set_vp(state, None, &|vp| vp.show_crop = show);
+        }
+        if has_title {
+            padded(ui, |ui| {
+                let moved = vp.title_offset != glam::DVec2::ZERO;
+                if ui.add_enabled(moved, egui::Button::new(t!("prop-title-reset"))).clicked() {
+                    set_vp(state, None, &|vp| vp.title_offset = glam::DVec2::ZERO);
+                }
+            });
+        }
+    });
+    if matches!(state.project().view(vp.view).map(|v| &v.kind), Some(ViewKind::Schedule { .. })) {
+        section(ui, "schedule-split", t!("section-schedule-split"), |ui| schedule_split(ui, state, sheet, index, &vp));
+    }
     padded(ui, |ui| {
         ui.horizontal(|ui| {
             if ui.button(t!("browser-open")).clicked() {
@@ -3837,10 +3900,97 @@ fn viewport_props(ui: &mut Ui, state: &mut AppState, sheet: ViewId, index: usize
     view_sections(ui, state, vp.view);
 }
 
+/// A schedule's split into columns on a sheet: the tallest column and the
+/// number of columns, each on or off.
+fn schedule_split(ui: &mut Ui, state: &mut AppState, sheet: ViewId, index: usize, vp: &cc_core::Viewport) {
+    use cc_core::{MAX_SPLIT_COLUMNS, MAX_SPLIT_HEIGHT, MIN_SPLIT_HEIGHT};
+    let set = |state: &mut AppState, field: u8, f: &dyn Fn(&mut cc_core::Viewport)| {
+        crate::engine_edit::view(state, sheet, Some(key((sheet, index, "split", field))), |x| {
+            if let ViewKind::Sheet { viewports, .. } = &mut x.kind
+                && let Some(vp) = viewports.get_mut(index)
+            {
+                f(vp);
+            }
+        });
+    };
+    let mut on = vp.max_height.is_some();
+    let mut height = vp.max_height.unwrap_or(150.0);
+    let r = row(ui, &t!("prop-split-max-height"), |ui| {
+        ui.horizontal(|ui| {
+            let c = crate::table::checkbox(ui, &mut on);
+            let d = ui.add_enabled(on, paper_drag(&mut height).speed(1.0).range(MIN_SPLIT_HEIGHT..=MAX_SPLIT_HEIGHT));
+            (c, d)
+        })
+        .inner
+    });
+    if r.0.changed() || r.1.changed() {
+        let new = on.then_some(height);
+        set(state, 0, &|vp| vp.max_height = new);
+    }
+    if r.0.changed() {
+        state.session.doc.break_merge();
+    }
+    finish(state, &r.1);
+    let mut on = vp.columns.is_some();
+    let mut columns = vp.columns.unwrap_or(2);
+    let r = row(ui, &t!("prop-split-columns"), |ui| {
+        ui.horizontal(|ui| {
+            let c = crate::table::checkbox(ui, &mut on);
+            let d = ui.add_enabled(on, egui::DragValue::new(&mut columns).speed(0.1).range(1..=MAX_SPLIT_COLUMNS));
+            (c, d)
+        })
+        .inner
+    });
+    if r.0.changed() || r.1.changed() {
+        let new = on.then_some(columns);
+        set(state, 1, &|vp| vp.columns = new);
+    }
+    if r.0.changed() {
+        state.session.doc.break_merge();
+    }
+    finish(state, &r.1);
+}
+
 /// A stair side's name, walking up.
 fn side_name(side: cc_core::StairSide) -> String {
     match side {
         cc_core::StairSide::Left => t!("stair-turn-left"),
         cc_core::StairSide::Right => t!("stair-turn-right"),
     }
+}
+
+/// A property line: its area (closed lines), perimeter and misclosure, the
+/// labels in plans, and *Edit Table…* (distances and bearings).
+fn property_line_props(ui: &mut Ui, state: &mut AppState, id: ElementId, l: &cc_core::property_line::PropertyLine) {
+    let north = cc_core::property_line::true_north(state.project());
+    let closure = l.closure(north);
+    section(ui, "dimensions", t!("section-dimensions"), |ui| {
+        let area = l.area().map_or_else(|| t!("pl-open"), format::area);
+        readonly_row(ui, &t!("pl-area"), area);
+        readonly_row(ui, &t!("pl-perimeter"), format::length(l.perimeter()));
+        readonly_row(ui, &t!("pl-courses"), (l.vertices.len().saturating_sub(1)).to_string());
+        let gap = match closure.azimuth {
+            Some(a) => format!("{}  {}", format::length(closure.distance), cc_core::bearing::format_quadrant(a)),
+            None => format::length(closure.distance),
+        };
+        readonly_row(ui, &t!("pl-misclosure"), gap);
+        let precision = closure.precision.map_or_else(|| "—".to_string(), |p| format!("1 : {p:.0}"));
+        readonly_row(ui, &t!("pl-precision"), precision);
+    });
+    section(ui, "graphics", t!("section-graphics"), |ui| {
+        let mut on = l.labels;
+        if row(ui, &t!("pl-labels"), |ui| crate::table::checkbox(ui, &mut on)).changed() {
+            let command = cc_engine::commands::property_line::PropertyLineSet {
+                id: id.0,
+                labels: Some(on),
+                ..Default::default()
+            };
+            actions::run_command(state, command);
+        }
+    });
+    crate::table::button_row(ui, |ui| {
+        if ui.button(t!("pl-edit-table")).clicked() {
+            crate::property_line_ui::open_edit(state, id);
+        }
+    });
 }

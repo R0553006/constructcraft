@@ -35,6 +35,17 @@ fn mark_outline(painter: &Painter, xf: &Xf, s: &SectionHandle, color: Color32) {
     outline(painter, xf, &s.pieces, [s.start, s.end], s.radius, color);
 }
 
+/// The far clip line of a section, dashed: plans (and their exports) leave
+/// it out, so it shows only while the section is selected.
+fn far_clip(painter: &Painter, xf: &Xf, state: &AppState, view: ViewId) {
+    let Some(ViewKind::Section { start, end, depth, .. }) = state.project().view(view).map(|v| &v.kind) else {
+        return;
+    };
+    let Some((a, b)) = cc_views::section_far_line(*start, *end, *depth) else { return };
+    let line = [xf.to_screen(a), xf.to_screen(b)];
+    painter.extend(egui::Shape::dashed_line(&line, Stroke::new(1.5, HIGHLIGHT), 6.0, 4.0));
+}
+
 /// The mark as it would be with other ends.
 fn preview(painter: &Painter, xf: &Xf, s: &SectionHandle, start: DVec2, end: DVec2, segments: Option<[f64; 2]>) {
     let pieces = cc_views::section_pieces(start, end, segments, s.head);
@@ -88,6 +99,7 @@ pub fn select(ui: &Ui, resp: &Response, painter: &Painter, state: &mut AppState,
     let mut grips: Vec<(Pos2, Drag)> = Vec::new();
     if let Some(s) = &current {
         mark_outline(painter, xf, s, HIGHLIGHT);
+        far_clip(painter, xf, state, s.view);
         if idle {
             for (at_start, at, fixed) in [(true, s.start, s.end), (false, s.end, s.start)] {
                 let p = xf.to_screen(at);

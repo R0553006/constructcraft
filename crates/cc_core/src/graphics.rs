@@ -34,11 +34,19 @@ pub enum LinePattern {
     ShortDash,
     Dot,
     DashDot,
+    /// Long dash and two dots: boundaries (property lines).
+    DashDotDot,
 }
 
 impl LinePattern {
-    pub const ALL: [LinePattern; 5] =
-        [LinePattern::Solid, LinePattern::Dash, LinePattern::ShortDash, LinePattern::Dot, LinePattern::DashDot];
+    pub const ALL: [LinePattern; 6] = [
+        LinePattern::Solid,
+        LinePattern::Dash,
+        LinePattern::ShortDash,
+        LinePattern::Dot,
+        LinePattern::DashDot,
+        LinePattern::DashDotDot,
+    ];
 
     pub fn key(self) -> &'static str {
         match self {
@@ -47,6 +55,7 @@ impl LinePattern {
             LinePattern::ShortDash => "linepattern-short-dash",
             LinePattern::Dot => "linepattern-dot",
             LinePattern::DashDot => "linepattern-dash-dot",
+            LinePattern::DashDotDot => "linepattern-dash-dot-dot",
         }
     }
 
@@ -58,6 +67,7 @@ impl LinePattern {
             LinePattern::ShortDash => &[1.5, 1.0],
             LinePattern::Dot => &[0.3, 0.9],
             LinePattern::DashDot => &[6.0, 1.0, 1.0, 1.0],
+            LinePattern::DashDotDot => &[8.0, 1.0, 1.0, 1.0, 1.0, 1.0],
         }
     }
 }
@@ -375,6 +385,18 @@ impl ViewGraphics {
         if self.hidden.contains(&id) {
             return None;
         }
+        self.resolve_revealed(id, category, matches, phase)
+    }
+
+    /// [`Self::resolve_split`] of an element whether or not it is hidden in
+    /// the view (Reveal Hidden); categories and filters still hide it.
+    pub fn resolve_revealed(
+        &self,
+        id: ElementId,
+        category: Category,
+        matches: &mut dyn FnMut(FilterId) -> bool,
+        phase: &GraphicOverride,
+    ) -> Option<(GraphicOverride, CategoryGraphics)> {
         let cat = self.category(category);
         if !cat.visible {
             return None;
@@ -812,16 +834,34 @@ pub struct TemporaryVisibility {
     pub isolate: bool,
     pub elements: BTreeSet<ElementId>,
     pub categories: BTreeSet<Category>,
+    /// Reveal Hidden: the elements hidden in the view are drawn too, in
+    /// [`REVEALED`], and everything else faint; nothing is temporarily
+    /// hidden or isolated meanwhile.
+    #[serde(default)]
+    pub reveal_hidden: bool,
 }
+
+/// Color of what Reveal Hidden shows of the elements hidden in a view.
+pub const REVEALED: [u8; 3] = [224, 0, 200];
 
 impl TemporaryVisibility {
     pub fn is_empty(&self) -> bool {
-        self.elements.is_empty() && self.categories.is_empty()
+        !self.reveal_hidden && !self.hides_any()
+    }
+
+    /// Whether anything is temporarily hidden or isolated.
+    pub fn hides_any(&self) -> bool {
+        !(self.elements.is_empty() && self.categories.is_empty())
+    }
+
+    /// Only the Reveal Hidden state of this.
+    pub fn revealing(&self) -> Self {
+        Self { reveal_hidden: self.reveal_hidden, ..Default::default() }
     }
 
     /// Whether an element of `category` is shown.
     pub fn shows(&self, id: ElementId, category: Category) -> bool {
-        if self.is_empty() {
+        if self.reveal_hidden || !self.hides_any() {
             return true;
         }
         let listed = self.elements.contains(&id) || self.categories.contains(&category);

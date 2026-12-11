@@ -711,7 +711,7 @@ mod tests {
             // The generators with the default light give the same drawing.
             let look = Look { light: None, ..Look::of(&project, &geom, &v, None, None) };
             let direct = match &v.kind {
-                ViewKind::Elevation { direction } => Some(crate::elevation(&project, &geom, *direction, look)),
+                ViewKind::Elevation { direction } => Some(crate::elevation(&project, &geom, *direction, None, look)),
                 ViewKind::ThreeD { camera, .. } => Some(crate::axonometric(&project, &geom, camera, look)),
                 _ => None,
             };

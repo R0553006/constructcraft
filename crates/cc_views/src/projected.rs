@@ -1057,9 +1057,24 @@ pub fn view_frame(view: &cc_core::View) -> Option<Frame> {
     }
 }
 
-pub fn elevation(project: &Project, geom: &ModelGeometry, direction: Direction, look: Look<'_>) -> Drawing2D {
-    let frame = elevation_frame(direction);
+/// An elevation looking along `direction`; with `far`, nothing deeper than
+/// that (along the view, from the plan's origin) is drawn.
+pub fn elevation(
+    project: &Project,
+    geom: &ModelGeometry,
+    direction: Direction,
+    far: Option<f64>,
+    look: Look<'_>,
+) -> Drawing2D {
+    let mut frame = elevation_frame(direction);
+    frame.far = far.filter(|f| f.is_finite());
     render(geom, &frame, None, look, &project.fill_patterns)
+}
+
+/// How deep `p` (in plan) lies along an elevation looking along `direction`.
+pub fn elevation_depth(direction: Direction, p: DVec2) -> f64 {
+    let frame = elevation_frame(direction);
+    frame.depth(DVec3::new(p.x, p.y, 0.0))
 }
 
 pub fn section(
@@ -1239,7 +1254,7 @@ mod tests {
         m.graphics.surface.foreground = cc_core::Pattern::Brick;
         m.graphics.surface.foreground_color = [90, 20, 10];
         let geom = ModelGeometry::build(&doc.project);
-        let draw = |style| elevation(&doc.project, &geom, Direction::South, Look { style, ..Look::plain() });
+        let draw = |style| elevation(&doc.project, &geom, Direction::South, None, Look { style, ..Look::plain() });
         let fills = |d: &Drawing2D| -> Vec<[u8; 4]> {
             d.prims
                 .iter()
@@ -1293,7 +1308,8 @@ mod tests {
                 })
                 .collect()
         };
-        let lit = |light| fills(&elevation(&doc.project, &geom, Direction::South, Look { light, ..Look::plain() }));
+        let lit =
+            |light| fills(&elevation(&doc.project, &geom, Direction::South, None, Look { light, ..Look::plain() }));
         let brightness =
             |c: &[[u8; 4]]| c.iter().map(|c| u32::from(c[0]) + u32::from(c[1]) + u32::from(c[2])).sum::<u32>();
         let south = lit(Some(DVec3::new(0.0, -1.0, 1.0).normalize()));
@@ -1337,7 +1353,7 @@ mod tests {
     fn south_elevation_shows_wall_face() {
         let (doc, id) = one_wall();
         let geom = ModelGeometry::build(&doc.project);
-        let d = elevation(&doc.project, &geom, Direction::South, Look::plain());
+        let d = elevation(&doc.project, &geom, Direction::South, None, Look::plain());
         assert_eq!(d.hit_test(DVec2::new(2.0, 1.5), 0.0), Some(id));
         assert_eq!(d.hit_test(DVec2::new(2.0, 3.5), 0.0), None);
     }

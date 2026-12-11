@@ -351,7 +351,7 @@ pub fn central(ui: &mut Ui, state: &mut AppState) {
         cam.center -= DVec2::new(f64::from(d.x), -f64::from(d.y)) / cam.scale;
         let factor = gesture.zoom(0.002);
         if (factor - 1.0).abs() > 1e-6 {
-            let xf = Xf { screen: rect.center(), origin: cam.center, scale: cam.scale };
+            let xf = Xf { screen: rect.center(), origin: cam.center, scale: cam.scale, turn: glam::DVec2::X };
             let before = xf.to_world(hover);
             cam.scale = (cam.scale * factor).clamp(min_scale, MAX_SCALE);
             let after = Xf { scale: cam.scale, ..xf }.to_world(hover);
@@ -362,7 +362,7 @@ pub fn central(ui: &mut Ui, state: &mut AppState) {
         cam = fit(&curves, &extra, rect, min_scale);
     }
     ui.ctx().data_mut(|d| d.insert_temp(id, cam));
-    let xf = Xf { screen: rect.center(), origin: cam.center, scale: cam.scale };
+    let xf = Xf { screen: rect.center(), origin: cam.center, scale: cam.scale, turn: glam::DVec2::X };
 
     let o = xf.to_screen(DVec2::ZERO);
     if let Some(c) = &wall {
