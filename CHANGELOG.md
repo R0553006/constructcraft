@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-11
+
 ### Added
 
 - Property lines (#566): the boundary of a lot, sketched in a plan (lines and arcs, open or closed) or entered as a table of distances and bearings from true north (quadrant bearings such as `N 45°30'00" E`, or azimuths), with curves by radius and turn. The traverse is kept as entered and its misclosure (distance, bearing, precision 1:N) shows when it does not close; a closed line has its area. Plans draw it in a dash-dot-dot line with each segment's bearing and distance; properties and schedules give its area, perimeter and misclosure. *Massing & Site → Property Line* (`PL`) and *By Table*; `property_line_create`, `property_line_set`, `property_line_get`. Line styles get a dash-dot-dot pattern (`dash_dot_dot`).
