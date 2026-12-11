@@ -1146,8 +1146,10 @@ fn draw_wall(d: &mut Drawing2D, project: &Project, g: &WallGeom, cut_z: f64, spa
         // Each layer with its material's cut pattern; coarse, one plain region.
         let layers: &[_] = if state == ColumnCut::Cut && detail.shows_layers() { &g.layers } else { &[] };
         if state == ColumnCut::Cut {
-            if layers.is_empty() {
+            if layers.is_empty() && detail.shows_layers() {
                 d.cut_fill(poly.to_vec(), POCHE, id);
+            } else if layers.is_empty() {
+                crate::cut::coarse_cut_fill(d, project, g.element, poly.to_vec(), spacing);
             }
             for (v0, v1, material) in layers {
                 let (a, b) = (g.layer_span(c, i, count, *v0), g.layer_span(c, i, count, *v1));
@@ -1261,7 +1263,7 @@ fn draw_banded_wall(d: &mut Drawing2D, project: &Project, g: &WallGeom, cut_z: f
                 let (a, b) = (g.span_at(c, band.v_hi), g.span_at(c, band.v_lo));
                 let mut strip = g.path(a.0, a.1, band.v_hi);
                 strip.extend(g.path(b.1, b.0, band.v_lo));
-                d.cut_fill(strip, POCHE, id);
+                crate::cut::coarse_cut_fill(d, project, g.element, strip, spacing);
                 continue;
             }
             for k in band.layers.0..=band.layers.1 {
@@ -1818,6 +1820,61 @@ mod tests {
     use super::*;
     use crate::Prim;
     use cc_core::{Category, Document, Element, ElementId, Hosted, Wall};
+
+    /// At the coarse level a wall's cut in plan takes its type's coarse
+    /// fill (a solid color here) instead of the poche; its layers are drawn
+    /// above that level whatever the coarse fill.
+    #[test]
+    fn coarse_wall_cuts_take_the_types_coarse_fill() {
+        let mut doc = Document::new(Project::from_template());
+        let level = doc.project.levels[0].id;
+        let type_id = doc.project.default_type(Category::Wall).unwrap();
+        let id = doc.edit("t", |e| {
+            let id = ElementId(e.alloc_id());
+            e.add_element(Element {
+                id,
+                level,
+                type_id,
+                mark: String::new(),
+                comments: String::new(),
+                uid: Default::default(),
+                kind: ElementKind::Wall(Wall {
+                    start: DVec2::ZERO,
+                    end: DVec2::new(4.0, 0.0),
+                    base_offset: 0.0,
+                    height: 3.0,
+                    ..Default::default()
+                }),
+                phase_created: Default::default(),
+                phase_demolished: None,
+                design_option: None,
+                paints: Vec::new(),
+                plugin_data: Default::default(),
+            })
+        });
+        let fills = |d: &Drawing2D| -> Vec<[u8; 4]> {
+            d.prims
+                .iter()
+                .filter_map(|p| match p {
+                    Prim::Fill { cut: true, element: Some(e), color, .. } if *e == id => Some(*color),
+                    _ => None,
+                })
+                .collect()
+        };
+        let drawn = |doc: &Document, detail| {
+            let geom = ModelGeometry::build(&doc.project);
+            plan_of(&doc.project, &geom, level, 1.2, (false, false), 50, (detail, VisualStyle::HiddenLine))
+        };
+        assert_eq!(fills(&drawn(&doc, DetailLevel::Coarse)), vec![POCHE]);
+        doc.edit("t", |e| {
+            let t = e.type_mut(type_id).unwrap();
+            t.info.coarse_fill.foreground = cc_core::Pattern::Solid;
+            t.info.coarse_fill.foreground_color = [10, 90, 200];
+        });
+        assert_eq!(fills(&drawn(&doc, DetailLevel::Coarse)), vec![[10, 90, 200, 255]]);
+        let medium = fills(&drawn(&doc, DetailLevel::Medium));
+        assert!(medium.len() > 1 && !medium.contains(&[10, 90, 200, 255]));
+    }
 
     /// A steel building draws its footprint dashed as its own lines, so it
     /// can be picked; its members draw themselves.
