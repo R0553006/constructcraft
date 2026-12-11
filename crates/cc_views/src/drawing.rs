@@ -250,6 +250,9 @@ pub struct Drawing2D {
     /// The levels of an elevation or a section: picked, and their heads
     /// moved, in the view.
     pub levels: Vec<LevelHandle>,
+    /// The crop region the view was cut to (its own, or an interior
+    /// elevation's automatic one): shown and resized in the view.
+    pub crop: Option<cc_core::CropBox>,
     /// Lookups over `prims`, built the first time they are needed (see
     /// [`DrawingIndex`]); a copy of the drawing starts without them.
     pub index: DrawingIndex,

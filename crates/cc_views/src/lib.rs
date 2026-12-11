@@ -172,9 +172,7 @@ pub fn generate_temporary(
         ViewKind::InteriorElevation { .. } => match interior::try_resolve(project, geom, view) {
             Ok(r) => {
                 crop = r.crop;
-                if matches!(view.kind, ViewKind::InteriorElevation { auto_extents: true, .. }) {
-                    space = r.crop;
-                }
+                space = r.space;
                 let mut d = projected::section_in(project, geom, &r.frame, view.scale, look);
                 joins::merge(project, &mut d);
                 rebar_view::draw_all(&mut d, project, geom, view);
@@ -239,6 +237,7 @@ pub fn generate_temporary(
     underlay(&mut d, project, geom, view);
     if let Some(rect) = crop.filter(|r| r.is_valid() && view.kind.croppable()) {
         callout::crop(&mut d, project, view.id, rect);
+        d.crop = Some(rect);
     }
     // The floor and the ceiling of an interior elevation's space, as cut
     // lines over what the crop left (they are the crop's own bottom and top).
