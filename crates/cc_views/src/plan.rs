@@ -1647,7 +1647,8 @@ pub(crate) fn mark_graphics(
             crate::Prim::Line { style, pen, .. } => {
                 let mut q = pen.unwrap_or_default();
                 q.color = lines.color.or(q.color);
-                if *style != LineStyle::Annotation {
+                // The section line alone (heads, symbols and components keep their pen).
+                if *style == LineStyle::Center {
                     q.weight = lines.weight.or(q.weight);
                     q.pattern = lines.pattern.or(q.pattern);
                 }
@@ -1882,6 +1883,37 @@ mod tests {
     use super::*;
     use crate::Prim;
     use cc_core::{Category, Document, Element, ElementId, Hosted, Wall};
+
+    /// The weight and pattern of the Section Marks overrides go to the
+    /// section line alone: a head drawn from a detail component (projection
+    /// lines) keeps its pen, and takes only the color.
+    #[test]
+    fn mark_overrides_give_weight_and_pattern_to_the_section_line_alone() {
+        let line = |style| Prim::Line { a: DVec2::ZERO, b: DVec2::X, style, element: None, pen: None };
+        let mut d =
+            Drawing2D { prims: vec![line(LineStyle::Center), line(LineStyle::Projection)], ..Default::default() };
+        let mut graphics = cc_core::ViewGraphics::default();
+        let mut g = graphics.category(Category::SectionMark);
+        g.overrides.projection_lines = cc_core::LineGraphics {
+            color: Some([0, 0, 200]),
+            weight: Some(0.7),
+            pattern: Some(cc_core::LinePattern::Dash),
+        };
+        graphics.set_category(Category::SectionMark, g);
+        mark_graphics(&mut d, 0, &graphics, Category::SectionMark);
+        let pens: Vec<_> = d
+            .prims
+            .iter()
+            .filter_map(|p| match p {
+                Prim::Line { pen: Some(q), .. } => Some((q.color, q.weight, q.pattern)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            pens,
+            [(Some([0, 0, 200]), Some(0.7), Some(cc_core::LinePattern::Dash)), (Some([0, 0, 200]), None, None)]
+        );
+    }
 
     /// At the coarse level a wall's cut in plan takes its type's coarse
     /// fill (a solid color here) instead of the poche; its layers are drawn

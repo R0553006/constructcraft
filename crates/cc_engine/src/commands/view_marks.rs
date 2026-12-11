@@ -49,8 +49,9 @@ pub(crate) fn resolve_line_style(p: &Project, patch: &Value) -> Result<Value> {
     let mut out = patch.clone();
     // Patterns by the codes line styles take (`dash_dot`) or by name (`DashDot`).
     if let Some(code) = patch.get("line_pattern").and_then(Value::as_str)
-        && let Ok(pattern) = super::line_style::pattern_arg(code)
+        && serde_json::from_value::<cc_core::LinePattern>(Value::from(code)).is_err()
     {
+        let pattern = super::line_style::pattern_arg(code)?;
         out["line_pattern"] = serde_json::to_value(pattern).map_err(|e| EngineError::invalid(e.to_string()))?;
     }
     if let Some(code) = patch.get("line_style").and_then(Value::as_str) {

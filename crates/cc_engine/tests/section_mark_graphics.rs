@@ -88,6 +88,36 @@ fn a_mark_type_draws_the_section_line_in_its_pattern_or_line_style() {
 }
 
 #[test]
+fn a_line_style_counts_and_releases_the_mark_types_drawn_with_it() {
+    let mut s = Session::default();
+    let plan = first_plan(&mut s);
+    section(&mut s, [0.0, 0.0], [10.0, 0.0]);
+    run(&mut s, "view_mark_type_create", json!({"kind": "section", "style": {"line_pattern": "dot"}}));
+    let types = run(&mut s, "types_list", json!({"category": "viewmark"}));
+    let first = types.as_array().unwrap().iter().map(|t| t["id"].as_u64().unwrap()).min().unwrap();
+    run(&mut s, "line_style_create", json!({"name": "Corte", "weight": 0.5, "pattern": "short_dash"}));
+    run(&mut s, "type_set", json!({"type": first, "params": {"style": {"line_style": "Corte"}}}));
+    let styles = run(&mut s, "line_styles_list", json!({}));
+    let corte = styles.as_array().unwrap().iter().find(|x| x["name"] == "Corte").unwrap().clone();
+    assert_eq!(corte["used_by"], json!(1), "{corte}");
+    // Deleted without a replacement, the mark goes back to its type's own pen
+    // (dash-dot, as a file whose style is gone is repaired), not a thin line.
+    let out = run(&mut s, "line_style_delete", json!({"style": "Corte"}));
+    assert_eq!(out["moved"], json!(1));
+    let pen = section_line_pens(&mut s, plan)[0].unwrap();
+    assert_eq!(pen.pattern, Some(LinePattern::DashDot));
+}
+
+#[test]
+fn an_unknown_line_pattern_lists_the_codes() {
+    let mut s = Session::default();
+    let err =
+        s.execute("view_mark_type_create", json!({"kind": "section", "style": {"line_pattern": "wavy"}})).unwrap_err();
+    assert_eq!(err.code, ErrorCode::InvalidArguments);
+    assert!(err.message.contains("dash_dot"), "{}", err.message);
+}
+
+#[test]
 fn the_section_mark_category_draws_halftone_and_its_line_overrides() {
     let mut s = Session::default();
     let plan = first_plan(&mut s);

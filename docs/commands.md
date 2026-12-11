@@ -2739,7 +2739,7 @@ No parameters.
 
 ### `line_styles_list`
 
-*query* — The line styles detail lines and region boundaries can use: the built-in ones (by code) and the project's (by name), each with its weight on paper (mm), color, dash pattern and how many elements use it.
+*query* — The line styles detail lines and region boundaries can use: the built-in ones (by code) and the project's (by name), each with its weight on paper (mm), color, dash pattern and how many elements and section mark types use it.
 
 No parameters.
 
@@ -2768,7 +2768,7 @@ No parameters.
 
 ### `line_style_delete`
 
-*edit* — Delete a project line style. The detail lines and region boundaries drawn with it move to `replace_with` (a built-in code or another project style's name; default `thin`) in the same undo step.
+*edit* — Delete a project line style. The detail lines and region boundaries drawn with it move to `replace_with` (a built-in code or another project style's name; default `thin`) in the same undo step; section mark types drawn with it move to `replace_with` too, or, without one, go back to their own section line pen.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
@@ -2858,7 +2858,7 @@ No parameters.
 
 ### `type_set`
 
-*edit* — Change a type: its name, its parameters (`params`, merged into what `type_get` shows: layers, sizes, materials, a component's `def`…) and its identity data (`info`: type mark, description, manufacturer, cost…). A column or beam type takes `profile` (a structural profile's name or id; null is refused: these types always point to a profile), `profile_rotation_deg` and `profile_mirror`. `width`/`height` are the box of the turned profile; changing them alone re-points the type to a profile of that section, unturned and unmirrored. A pipe type takes `series` (a pipe series' code, name or id; null makes it a free type) and `size` (a row of the series), its diameter then following the row; a size the series lacks is refused (`unknown_size`). A wall type's `layers` (the whole list, exterior first) each take `material`, `thickness`, `function` and their own vertical extent: `base_offset` (meters from the wall's bottom: positive starts higher, negative runs below; within ±100 m; 0 when left out) and `height` (meters from the layer's own bottom, 0.001 to 1000, never past the wall's top; null or left out: up to the wall's top). Floors and roofs take neither. A text type takes `size` (paper mm), `symbol` (of new leaders) and `color` (`[r, g, b]`, 0–255; null: the annotation ink), and its notes follow. A dimension type's `style` takes `color` (its lines and marks) and `text_color` (its text), each `[r, g, b]` or null for the annotation ink. Changing a component's definition updates every type of that component, each keeping its own parameter values. A wall (not curtain), floor, ceiling or roof type takes `coarse_fill`: how its cut is filled at the coarse detail level, where its layers are not drawn (plans and sections); `{"pattern": "none"}` brings back the neutral poche.
+*edit* — Change a type: its name, its parameters (`params`, merged into what `type_get` shows: layers, sizes, materials, a component's `def`…) and its identity data (`info`: type mark, description, manufacturer, cost…). A column or beam type takes `profile` (a structural profile's name or id; null is refused: these types always point to a profile), `profile_rotation_deg` and `profile_mirror`. `width`/`height` are the box of the turned profile; changing them alone re-points the type to a profile of that section, unturned and unmirrored. A pipe type takes `series` (a pipe series' code, name or id; null makes it a free type) and `size` (a row of the series), its diameter then following the row; a size the series lacks is refused (`unknown_size`). A wall type's `layers` (the whole list, exterior first) each take `material`, `thickness`, `function` and their own vertical extent: `base_offset` (meters from the wall's bottom: positive starts higher, negative runs below; within ±100 m; 0 when left out) and `height` (meters from the layer's own bottom, 0.001 to 1000, never past the wall's top; null or left out: up to the wall's top). Floors and roofs take neither. A text type takes `size` (paper mm), `symbol` (of new leaders) and `color` (`[r, g, b]`, 0–255; null: the annotation ink), and its notes follow. A dimension type's `style` takes `color` (its lines and marks) and `text_color` (its text), each `[r, g, b]` or null for the annotation ink. A view mark type's `style` takes what `view_mark_type_create` does, its `line_style` by code or name. Changing a component's definition updates every type of that component, each keeping its own parameter values. A wall (not curtain), floor, ceiling or roof type takes `coarse_fill`: how its cut is filled at the coarse detail level, where its layers are not drawn (plans and sections); `{"pattern": "none"}` brings back the neutral poche.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
