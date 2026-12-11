@@ -216,6 +216,8 @@ pub enum Icon {
     Isolate,
     OverrideGraphics,
     ResetTemporary,
+    RevealHidden,
+    Unhide,
     Phases,
     DesignOptions,
     ActiveOption,
@@ -238,7 +240,7 @@ pub enum Icon {
 
 impl Icon {
     #[cfg(test)]
-    pub const ALL: [Icon; 219] = [
+    pub const ALL: [Icon; 221] = [
         Icon::New,
         Icon::Open,
         Icon::Save,
@@ -440,6 +442,8 @@ impl Icon {
         Icon::Isolate,
         Icon::OverrideGraphics,
         Icon::ResetTemporary,
+        Icon::RevealHidden,
+        Icon::Unhide,
         Icon::Phases,
         Icon::DesignOptions,
         Icon::ActiveOption,
@@ -664,6 +668,8 @@ impl Icon {
             Icon::Isolate => include_str!("../../../assets/icons/ui/isolate.svg"),
             Icon::OverrideGraphics => include_str!("../../../assets/icons/ui/override-graphics.svg"),
             Icon::ResetTemporary => include_str!("../../../assets/icons/ui/reset-temporary.svg"),
+            Icon::RevealHidden => include_str!("../../../assets/icons/ui/reveal-hidden.svg"),
+            Icon::Unhide => include_str!("../../../assets/icons/ui/unhide.svg"),
             Icon::Phases => include_str!("../../../assets/icons/ui/phases.svg"),
             Icon::DesignOptions => include_str!("../../../assets/icons/ui/design-options.svg"),
             Icon::ActiveOption => include_str!("../../../assets/icons/ui/active-option.svg"),

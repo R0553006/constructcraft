@@ -1319,6 +1319,64 @@ pub fn hide_in_view(state: &mut AppState) {
     }
 }
 
+/// Whether the selection holds anything hidden in the active view (an
+/// element, or the mark of a view), which only Reveal Hidden lets one pick.
+pub fn hidden_selected(state: &AppState) -> bool {
+    let Some(view) = crate::commands::graphics_view(state).and_then(|v| state.project().view(v)) else {
+        return false;
+    };
+    let g = &view.graphics;
+    state.selection.iter().any(|e| g.hidden.contains(e) || g.hidden_marks.contains(&cc_core::ViewId(e.0)))
+}
+
+/// Show what of the selection is hidden in the active view again; it
+/// stays selected.
+pub fn unhide_in_view(state: &mut AppState) {
+    let Some(view) = crate::commands::graphics_view(state) else { return };
+    let Some(g) = state.project().view(view).map(|v| &v.graphics) else { return };
+    let ids: Vec<u64> = state
+        .selection
+        .iter()
+        .filter(|e| g.hidden.contains(e) || g.hidden_marks.contains(&cc_core::ViewId(e.0)))
+        .map(|e| e.0)
+        .collect();
+    if ids.is_empty() {
+        return;
+    }
+    run(state, cc_engine::commands::graphics::ElementHideInView { view: Ref::Id(view.0), ids, hidden: false });
+}
+
+/// Whether Reveal Hidden is on in the active view.
+pub fn revealing(state: &AppState) -> bool {
+    crate::commands::graphics_view(state).and_then(|v| state.session.temporary(v)).is_some_and(|t| t.reveal_hidden)
+}
+
+/// Turn Reveal Hidden on or off in the active view (`None` toggles it).
+/// Turning it off drops from the selection what is hidden again.
+pub fn reveal_hidden(state: &mut AppState, on: Option<bool>) {
+    let Some(view) = crate::commands::graphics_view(state) else { return };
+    let on = on.unwrap_or(!revealing(state));
+    let command = cc_engine::commands::graphics::ViewTemporary {
+        view: Ref::Id(view.0),
+        action: if on { "reveal_hidden" } else { "reveal_hidden_off" }.to_string(),
+        ids: Vec::new(),
+        categories: Vec::new(),
+    };
+    if run(state, command).is_some() && !on {
+        let hidden: Vec<ElementId> = state
+            .project()
+            .view(view)
+            .map(|v| {
+                let g = &v.graphics;
+                g.hidden.iter().copied().chain(g.hidden_marks.iter().map(|m| ElementId(m.0))).collect()
+            })
+            .unwrap_or_default();
+        for id in hidden {
+            state.selection.remove(&id);
+        }
+    }
+}
+
 /// Temporarily hide or isolate the selection (or its categories) in the active view, or reset.
 pub fn temporary(state: &mut AppState, action: &str) {
     let Some(view) = crate::commands::graphics_view(state) else { return };
