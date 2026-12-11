@@ -58,8 +58,30 @@ pub use drawing_index::DrawingIndex;
 pub use legend::legend;
 pub use plan::{is_structural, plan, plan_of, section_pieces};
 pub use projected::{Frame, Look, axonometric, elevation, section, view_frame};
-pub use schedule::{Cell, Row, Table, field_value, schedule, schedule_where, to_csv, totaled_by_default};
+pub use schedule::{
+    Cell, Row, SPLIT_GAP, Split as ScheduleSplit, Table, field_value, schedule, schedule_where, to_csv,
+    totaled_by_default,
+};
 pub use shadow::{Catch as ShadowCatch, Indoors, Shadows, Skip as ShadowSkip, Storey};
+/// A schedule view's table drawn for a sheet (the elements its phase and
+/// design options show), split into columns side by side as `split` says
+/// (columns side by side, each with the title and headers); none for other views.
+pub fn schedule_on_sheet(
+    project: &Project,
+    geom: &ModelGeometry,
+    view: &View,
+    split: schedule::Split,
+    label: &dyn Fn(&str) -> String,
+) -> Option<Drawing2D> {
+    let ViewKind::Schedule { category, def } = &view.kind else { return None };
+    let phase = graphics::PhaseView::of(project, view);
+    let options = project.shown_options(Some(view));
+    let table = schedule::schedule_where(project, geom, *category, def, &mut |e| {
+        project.option_shows(e, &options) && phase.as_ref().is_none_or(|ph| ph.shows(project, e))
+    });
+    Some(schedule::drawing_split(&table, &view.name, view.scale, label, split))
+}
+
 pub use sheet::{MARGIN, PlacedTitle, PlacedViewport, Sheet, SheetEnv, compose as compose_sheet, title_block_drawing};
 pub use sun_path::{SunDiagram, SunLabel, SunLabelKind, SunLine, SunLineKind, SunText, diagram as sun_diagram};
 
@@ -220,14 +242,7 @@ pub fn generate_temporary(
         ViewKind::Drafting { .. } => Drawing2D::default(),
         ViewKind::Diagram { panel } => diagram::panel_diagram(project, geom, *panel, view.scale, label),
         // A schedule draws as a table, for sheets: the elements its phase shows.
-        ViewKind::Schedule { category, def } => {
-            let phase = graphics::PhaseView::of(project, view);
-            let options = project.shown_options(Some(view));
-            let table = schedule::schedule_where(project, geom, *category, def, &mut |e| {
-                project.option_shows(e, &options) && phase.as_ref().is_none_or(|ph| ph.shows(project, e))
-            });
-            schedule::drawing(&table, &view.name, view.scale, label)
-        }
+        ViewKind::Schedule { .. } => schedule_on_sheet(project, geom, view, schedule::Split::default(), label)?,
         ViewKind::Sheet { .. } => return None,
     };
     // Imported CAD drawings, under everything (not in 3D views or diagrams).
@@ -822,8 +837,8 @@ mod tests {
             format_date: |y, m, d| format!("{y}-{m}-{d}"),
             as_indicated: String::new(),
         };
-        let composed = compose_sheet(&project, &sheet, &env, |id| {
-            project.view(id).and_then(|v| generate(&project, &geom, v)).map(std::rc::Rc::new)
+        let composed = compose_sheet(&project, &sheet, &env, |vp| {
+            project.view(vp.view).and_then(|v| generate(&project, &geom, v)).map(std::rc::Rc::new)
         })
         .unwrap();
         assert_eq!(composed.paper, DVec2::new(420.0, 297.0));
