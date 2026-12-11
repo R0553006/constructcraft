@@ -22,6 +22,23 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+/// Refuses an opening `width` wide centered `offset` along wall `host`
+/// that would reach past either end of it (along the body centerline, as
+/// openings are placed).
+fn inside_wall(p: &Project, host: ElementId, offset: f64, width: f64) -> Result<()> {
+    let e = p.element(host).ok_or_else(|| EngineError::not_found("wall"))?;
+    let w = e.as_wall().ok_or_else(|| EngineError::invalid(format!("element {} is not a wall", host.0)))?;
+    let (start, end) = p.wall_axis(e, w);
+    let length = cc_core::Wall { start, end, ..w.clone() }.length();
+    let half = width * 0.5;
+    if offset - half < -SAME || offset + half > length + SAME {
+        return Err(EngineError::rejected(format!(
+            "the wall opening would reach past an end of its wall ({length:.3} m long)"
+        )));
+    }
+    Ok(())
+}
+
 /// Widths and heights a wall opening type may have, meters.
 const SIZE: (f64, f64) = (0.05, 20.0);
 /// Sills a wall opening may have, meters.
@@ -255,7 +272,11 @@ impl Command for WallOpeningCreate {
 /// gives each opening the wall opening type of its new size (its type when
 /// that is the size already, else the first of that size, else a new one
 /// made in the same undo step), so the other openings of its old type keep
-/// theirs. `sill` moves the openings up or down in their walls.
+/// theirs. `sill` moves the openings up or down in their walls, `offset`
+/// along them: with a new `width` it says where the resized opening's
+/// center goes, so one jamb can move while the other stays (one undo step
+/// for a jamb dragged in a view). An opening is never put past an end of
+/// its wall.
 #[derive(Debug, Deserialize, Serialize, JsonSchema, Default)]
 #[serde(deny_unknown_fields)]
 pub struct WallOpeningSet {
@@ -270,6 +291,10 @@ pub struct WallOpeningSet {
     /// New height of the bottom above the wall's base, meters.
     #[serde(default)]
     pub sill: Option<f64>,
+    /// New distance from the wall's start to the opening's center, along
+    /// the wall, meters; the opening must lie wholly inside its wall.
+    #[serde(default)]
+    pub offset: Option<f64>,
 }
 
 impl Command for WallOpeningSet {
@@ -280,6 +305,7 @@ impl Command for WallOpeningSet {
         let width = self.width.map(|v| in_range(v, SIZE, "width")).transpose()?;
         let height = self.height.map(|v| in_range(v, SIZE, "height")).transpose()?;
         let sill = self.sill.map(|v| in_range(v, SILL, "sill")).transpose()?;
+        let offset = self.offset.map(|v| refs::finite(v, "offset")).transpose()?;
         // Each opening's new type, if its size changes; types made here are shared by openings of the same size.
         let mut changes: Vec<(ElementId, Option<usize>)> = Vec::new();
         let mut picks: Vec<((f64, f64), Pick)> = Vec::new();
@@ -290,6 +316,12 @@ impl Command for WallOpeningSet {
                 return Err(EngineError::invalid(format!("element {raw} is not a wall opening")));
             };
             let current = p.element_type(e.type_id).and_then(|t| t.opening_size());
+            if let Some(o) = offset {
+                let Some((cw, _)) = current else {
+                    return Err(EngineError::invalid(format!("wall opening {raw} has no size")));
+                };
+                inside_wall(p, h.host, o, width.unwrap_or(cw))?;
+            }
             let pick = match (width, height, current) {
                 (None, None, _) => None,
                 (w, h_, Some((cw, ch))) => {
@@ -326,8 +358,13 @@ impl Command for WallOpeningSet {
                 if let Some(t) = pick.and_then(|i| ids.get(i)) {
                     x.type_id = *t;
                 }
-                if let (Some(v), Some(h)) = (sill, x.as_hosted_mut()) {
-                    h.sill_height = v;
+                if let Some(h) = x.as_hosted_mut() {
+                    if let Some(v) = sill {
+                        h.sill_height = v;
+                    }
+                    if let Some(o) = offset {
+                        h.offset = o;
+                    }
                 }
             }
             Ok(())

@@ -20,6 +20,10 @@ pub struct Opening {
     pub u1: f64,
     pub z0: f64,
     pub z1: f64,
+    /// A wall opening (issue #567): a plain hole with no filling, which
+    /// stands for itself in picking by the box it empties (see
+    /// [`WallGeom::hole_solid`] and [`crate::ModelGeometry::pick_where`]).
+    pub plain: bool,
 }
 
 /// A recess in one face of a wall (a niche): the wall is open from that
@@ -1221,6 +1225,28 @@ impl WallGeom {
         }
     }
 
+    /// The corners of opening `o`'s hole on the face at `v` (`half` on the
+    /// left face, `-half` on the right), as the wall stands (a slanted
+    /// wall's lean applied): from the bottom at `u0` round to the top at `u0`.
+    pub fn hole_face(&self, o: &Opening, v: f64) -> [DVec3; 4] {
+        let at = |u: f64, z: f64| {
+            let p = self.world(u, v) + self.lean_at(z);
+            DVec3::new(p.x, p.y, z)
+        };
+        [at(o.u0, o.z0), at(o.u1, o.z0), at(o.u1, o.z1), at(o.u0, o.z1)]
+    }
+
+    /// The box opening `o` empties through the wall: its faces on both
+    /// faces of the wall, its jambs, sill and head. Nothing is drawn with it;
+    /// a plain wall opening, which has no solid of its own, is picked by it.
+    pub fn hole_solid(&self, o: &Opening) -> Solid {
+        let (a, b) = (self.hole_face(o, self.half), self.hole_face(o, -self.half));
+        let mut s = Solid::new(o.element, Category::WallOpening, [0, 0, 0]);
+        let quad = |i: usize, j: usize| vec![a[i], a[j], b[j], b[i]];
+        s.add_polygons([a.to_vec(), b.iter().rev().copied().collect(), quad(0, 1), quad(1, 2), quad(2, 3), quad(3, 0)]);
+        s
+    }
+
     fn world3(&self, u: f64, v: f64, z: f64) -> DVec3 {
         let p = self.world(u, v);
         DVec3::new(p.x, p.y, z)
@@ -2018,7 +2044,7 @@ mod tests {
     fn opening_removes_volume() {
         let walls = [line((0.0, 0.0), (5.0, 0.0))];
         let mut g = geom(&walls, 0);
-        g.set_openings(vec![Opening { element: ElementId(9), u0: 1.0, u1: 2.0, z0: 1.0, z1: 2.0 }]);
+        g.set_openings(vec![Opening { element: ElementId(9), u0: 1.0, u1: 2.0, z0: 1.0, z1: 2.0, plain: false }]);
         assert_eq!(g.columns.len(), 3);
         assert_eq!(g.columns[1].solid, vec![(0.0, 1.0), (2.0, 3.0)]);
         let v = g.to_solid([0; 3]).volume();
