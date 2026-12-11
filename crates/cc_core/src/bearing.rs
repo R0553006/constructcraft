@@ -87,43 +87,67 @@ pub fn parse(text: &str) -> Result<f64, BearingError> {
         (Some(c), _) if c.is_ascii_alphabetic() => Err(BearingError::Syntax),
         (_, Some(c)) if c.is_ascii_alphabetic() && !matches!(c, 'D' | 'M' | 'S') => Err(BearingError::Syntax),
         _ => {
-            let angle = parse_angle(text)?;
+            // A minus sign turns counter-clockwise, as a negative number does (`-30` is 330°).
+            let (sign, rest) = match text.strip_prefix('-') {
+                Some(rest) => (-1.0, rest.trim_start()),
+                None => (1.0, text),
+            };
+            let angle = parse_angle(rest)?;
             if angle > 360.0 + 1e-12 {
                 return Err(BearingError::Range);
             }
-            normalize(angle).ok_or(BearingError::Syntax)
+            normalize(sign * angle).ok_or(BearingError::Syntax)
         }
     }
 }
 
-/// Whether `c` separates or marks the parts of an angle.
-fn is_mark(c: char) -> bool {
-    c.is_whitespace()
-        || matches!(
-            c,
-            '°' | 'º' | '˚' | '\'' | '′' | '’' | '"' | '″' | '”' | '-' | ':' | 'd' | 'D' | 'm' | 'M' | 's' | 'S'
-        )
+/// Which part of an angle a mark after a number names: degrees (0),
+/// minutes (1) or seconds (2); `None` for a plain separator.
+fn mark_part(c: char) -> Option<usize> {
+    match c {
+        '°' | 'º' | '˚' | 'd' | 'D' => Some(0),
+        '\'' | '′' | '’' | 'm' | 'M' => Some(1),
+        '"' | '″' | '”' | 's' | 'S' => Some(2),
+        _ => None,
+    }
+}
+
+/// Whether `c` separates the numbers of an angle without naming a part.
+fn is_separator(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '-' | ':')
 }
 
 /// Reads degrees, minutes and seconds (`45°30'15"`, `45 30 15`, `45-30-15`)
 /// or decimal degrees (`45.5`, `45,5`): one to three numbers, only the last
-/// with a fraction, minutes and seconds under 60.
+/// with a fraction, minutes and seconds under 60. A marked number is the
+/// part its mark names (`30'` is half a degree, `45°15"` is 45°00'15"); an
+/// unmarked one is the part after the previous number's.
 fn parse_angle(text: &str) -> Result<f64, BearingError> {
-    let mut numbers: Vec<String> = Vec::new();
+    // Each number with the part its mark names, if any.
+    let mut numbers: Vec<(String, Option<usize>)> = Vec::new();
     let mut current = String::new();
     for c in text.chars() {
         if c.is_ascii_digit() || c == '.' || c == ',' {
             current.push(if c == ',' { '.' } else { c });
-        } else if is_mark(c) {
-            if !current.is_empty() {
-                numbers.push(std::mem::take(&mut current));
-            }
-        } else {
+            continue;
+        }
+        let part = mark_part(c);
+        if part.is_none() && !is_separator(c) {
             return Err(BearingError::Syntax);
+        }
+        if !current.is_empty() {
+            numbers.push((std::mem::take(&mut current), part));
+        } else if part.is_some() || (c == '-' && numbers.is_empty()) {
+            // A mark with no number before it (`d45`, `45°'`), or a sign:
+            // an angle here is never negative.
+            match numbers.last_mut() {
+                Some((_, p @ None)) if part.is_some() => *p = part,
+                _ => return Err(BearingError::Syntax),
+            }
         }
     }
     if !current.is_empty() {
-        numbers.push(current);
+        numbers.push((current, None));
     }
     if numbers.is_empty() {
         return Err(BearingError::Empty);
@@ -131,8 +155,9 @@ fn parse_angle(text: &str) -> Result<f64, BearingError> {
     if numbers.len() > 3 {
         return Err(BearingError::Syntax);
     }
-    let mut parts = Vec::with_capacity(3);
-    for (i, n) in numbers.iter().enumerate() {
+    let mut parts = [0.0; 3];
+    let mut next = 0;
+    for (i, (n, mark)) in numbers.iter().enumerate() {
         let fraction = n.contains('.');
         // Only the last part may have a fraction (45°30.5' is fine, 45.5°30' is not).
         if fraction && i + 1 < numbers.len() {
@@ -145,11 +170,15 @@ fn parse_angle(text: &str) -> Result<f64, BearingError> {
         if !v.is_finite() {
             return Err(BearingError::Syntax);
         }
-        parts.push(v);
+        // Parts in order, each once: degrees, then minutes, then seconds.
+        let part = mark.unwrap_or(next);
+        let Some(slot) = parts.get_mut(part).filter(|_| part >= next) else {
+            return Err(BearingError::Syntax);
+        };
+        *slot = v;
+        next = part + 1;
     }
-    let degrees = parts.first().copied().unwrap_or(0.0);
-    let minutes = parts.get(1).copied().unwrap_or(0.0);
-    let seconds = parts.get(2).copied().unwrap_or(0.0);
+    let [degrees, minutes, seconds] = parts;
     if minutes >= 60.0 || seconds >= 60.0 {
         return Err(BearingError::Range);
     }
@@ -257,6 +286,13 @@ mod tests {
         assert!(near(parse("0").unwrap(), 0.0));
         assert!(near(parse("360").unwrap(), 0.0));
         assert!(near(parse("359 59 59").unwrap(), 359.0 + 59.0 / 60.0 + 59.0 / 3600.0));
+        // A marked number is the part its mark names, wherever it stands.
+        assert!(near(parse("45°15\"").unwrap(), 45.0 + 15.0 / 3600.0));
+        assert!(near(parse("30'").unwrap(), 0.5));
+        assert!(near(parse("45d15s").unwrap(), 45.0 + 15.0 / 3600.0));
+        // A minus sign, like a negative number, turns the other way.
+        assert!(near(parse("-30").unwrap(), 330.0));
+        assert!(near(parse("- 30°30'").unwrap(), 329.5));
     }
 
     #[test]
@@ -282,6 +318,11 @@ mod tests {
             ("N . E", BearingError::Syntax),
             ("∞", BearingError::Syntax),
             ("N 45°30'00\" Ę", BearingError::Syntax),
+            ("N 45 S 30 E", BearingError::Syntax),
+            ("45\" 30'", BearingError::Syntax),
+            ("45° 30°", BearingError::Syntax),
+            ("N -45 E", BearingError::Syntax),
+            ("--30", BearingError::Syntax),
         ] {
             assert_eq!(parse(text), Err(error), "{text}");
         }

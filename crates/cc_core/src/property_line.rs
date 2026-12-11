@@ -67,11 +67,14 @@ pub enum Turn {
     Right,
 }
 
-/// A curve of a course: its radius and the way it turns.
+/// A curve of a course: its radius, the way it turns, and whether it is
+/// the longer of the two arcs of that radius between the course's ends.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CourseArc {
     pub radius: f64,
     pub turn: Turn,
+    /// More than a half circle (the shorter arc otherwise).
+    pub long: bool,
 }
 
 /// A row of a traverse: a distance on a bearing (of the chord, for a curve).
@@ -81,7 +84,7 @@ pub struct Course {
     pub distance: f64,
     /// Azimuth of the course (of the chord), degrees clockwise from north.
     pub azimuth: f64,
-    /// A curve (the shorter arc between the course's ends); `None` straight.
+    /// A curve between the course's ends; `None` straight.
     pub arc: Option<CourseArc>,
 }
 
@@ -182,7 +185,7 @@ impl PropertyLine {
             let end = at + bearing::direction(azimuth, north_deg) * c.distance;
             let bulge = match c.arc {
                 None => 0.0,
-                Some(arc) => Arc::bulge_radius(at, end, arc.radius, arc.turn == Turn::Left, false)
+                Some(arc) => Arc::bulge_radius(at, end, arc.radius, arc.turn == Turn::Left, arc.long)
                     .ok_or(TraverseError::Radius(i))?,
             };
             vertices.push(Vertex { point: at, bulge });
@@ -315,6 +318,7 @@ impl PropertyLine {
                     arc: arc.map(|a| CourseArc {
                         radius: a.radius,
                         turn: if a.sweep >= 0.0 { Turn::Left } else { Turn::Right },
+                        long: a.sweep.abs() > std::f64::consts::PI,
                     }),
                 };
                 Leg { start, end, course, length: arc.map_or(course.distance, |a| a.length()) }
@@ -455,7 +459,11 @@ mod tests {
             course(20.0, "N 90 E"),
             course(20.0, "S 0 E"),
             // West along the chord turning right (clockwise): it bulges south, out of the square.
-            Course { distance: 20.0, azimuth: 270.0, arc: Some(CourseArc { radius: r, turn: Turn::Right }) },
+            Course {
+                distance: 20.0,
+                azimuth: 270.0,
+                arc: Some(CourseArc { radius: r, turn: Turn::Right, long: false }),
+            },
         ];
         let line = PropertyLine::from_courses(DVec2::ZERO, &courses, 0.0).unwrap();
         assert!(line.is_closed());
@@ -469,7 +477,7 @@ mod tests {
         assert!(line.points().iter().any(|p| p.y < -9.9));
         // Turning left it cuts into the square.
         let mut inward = courses;
-        inward[3].arc = Some(CourseArc { radius: r, turn: Turn::Left });
+        inward[3].arc = Some(CourseArc { radius: r, turn: Turn::Left, long: false });
         let line = PropertyLine::from_courses(DVec2::ZERO, &inward, 0.0).unwrap();
         assert!((line.area().unwrap() - (400.0 - PI * r * r / 2.0)).abs() < 1e-6);
     }
@@ -486,7 +494,7 @@ mod tests {
         c[2].azimuth = f64::INFINITY;
         assert_eq!(PropertyLine::from_courses(DVec2::ZERO, &c, 0.0), Err(TraverseError::Bearing(2)));
         let mut c = rectangle();
-        c[0].arc = Some(CourseArc { radius: 14.0, turn: Turn::Left });
+        c[0].arc = Some(CourseArc { radius: 14.0, turn: Turn::Left, long: false });
         assert_eq!(PropertyLine::from_courses(DVec2::ZERO, &c, 0.0), Err(TraverseError::Radius(0)));
         let many = vec![course(1.0, "N 0 E"); MAX_SEGMENTS + 1];
         assert_eq!(PropertyLine::from_courses(DVec2::ZERO, &many, 0.0), Err(TraverseError::TooMany));
@@ -530,7 +538,11 @@ mod tests {
     fn courses_read_back_as_entered() {
         let courses = [
             course(25.123, "N 45°30'15\" E"),
-            Course { distance: 12.0, azimuth: 120.0, arc: Some(CourseArc { radius: 9.0, turn: Turn::Right }) },
+            Course {
+                distance: 12.0,
+                azimuth: 120.0,
+                arc: Some(CourseArc { radius: 9.0, turn: Turn::Right, long: false }),
+            },
             course(18.5, "S 80°00'00\" W"),
         ];
         let line = PropertyLine::from_courses(DVec2::new(3.0, -2.0), &courses, 12.5).unwrap();
@@ -550,7 +562,11 @@ mod tests {
             course(20.0, "N 0 E"),
             course(20.0, "N 90 E"),
             course(20.0, "S 0 E"),
-            Course { distance: 20.0, azimuth: 270.0, arc: Some(CourseArc { radius: 10.0, turn: Turn::Left }) },
+            Course {
+                distance: 20.0,
+                azimuth: 270.0,
+                arc: Some(CourseArc { radius: 10.0, turn: Turn::Left, long: false }),
+            },
         ];
         let mut line = PropertyLine::from_courses(DVec2::ZERO, &courses, 0.0).unwrap();
         let area = line.area().unwrap();

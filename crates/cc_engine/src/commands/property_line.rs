@@ -65,6 +65,18 @@ pub struct CourseArg {
     /// The way a curve turns, seen along the line: `left` or `right` (default).
     #[serde(default)]
     pub turn: Option<TurnArg>,
+    /// A curve longer than a half circle: the longer of the two arcs of
+    /// `radius` between the course's ends (default false, the shorter).
+    #[serde(default)]
+    pub long: Option<bool>,
+    /// Given back by `property_line_get` (azimuth in degrees); ignored here,
+    /// `bearing` gives the direction, so a course read can be sent back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub azimuth: Option<f64>,
+    /// Given back by `property_line_get` (length along a curve, meters);
+    /// ignored here, `distance` is the chord.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length: Option<f64>,
 }
 
 /// The courses of `args`, numbered from 1 in errors.
@@ -73,11 +85,15 @@ fn courses(args: &[CourseArg]) -> Result<Vec<Course>> {
         .enumerate()
         .map(|(i, c)| {
             let azimuth = c.bearing.azimuth().map_err(|e| EngineError::invalid(format!("course {}: {e}", i + 1)))?;
+            if c.radius.is_none() && (c.turn.is_some() || c.long.is_some()) {
+                return Err(EngineError::invalid(format!("course {}: turn and long go with a radius", i + 1)));
+            }
             let turn = match c.turn.unwrap_or_default() {
                 TurnArg::Left => Turn::Left,
                 TurnArg::Right => Turn::Right,
             };
-            Ok(Course { distance: c.distance, azimuth, arc: c.radius.map(|radius| CourseArc { radius, turn }) })
+            let long = c.long.unwrap_or(false);
+            Ok(Course { distance: c.distance, azimuth, arc: c.radius.map(|radius| CourseArc { radius, turn, long }) })
         })
         .collect()
 }
@@ -308,6 +324,9 @@ pub(crate) fn report(p: &Project, line: &PropertyLine) -> Value {
             if let (Some(arc), Some(map)) = (l.course.arc, c.as_object_mut()) {
                 map.insert("radius".into(), json!(arc.radius));
                 map.insert("turn".into(), json!(if arc.turn == Turn::Left { "left" } else { "right" }));
+                if arc.long {
+                    map.insert("long".into(), json!(true));
+                }
             }
             c
         })

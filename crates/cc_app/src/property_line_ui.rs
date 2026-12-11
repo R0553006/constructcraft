@@ -26,11 +26,21 @@ pub struct Row {
     pub curve: bool,
     pub radius: f64,
     pub turn: Turn,
+    /// The longer arc (more than a half circle), as a sketched curve may be:
+    /// kept as read, not edited in the table.
+    pub long: bool,
 }
 
 impl Default for Row {
     fn default() -> Self {
-        Row { distance: 10.0, bearing: "N 0°00'00\" E".into(), curve: false, radius: 10.0, turn: Turn::Right }
+        Row {
+            distance: 10.0,
+            bearing: "N 0°00'00\" E".into(),
+            curve: false,
+            radius: 10.0,
+            turn: Turn::Right,
+            long: false,
+        }
     }
 }
 
@@ -42,6 +52,10 @@ pub struct PropertyLineDialog {
     pub start: [f64; 2],
     pub rows: Vec<Row>,
     pub error: Option<String>,
+    /// The rows as the line had them when the dialog opened on it: OK with
+    /// the same rows sends no courses, so the line is not rebuilt from
+    /// bearings rounded to the second.
+    pub opened: Option<Vec<Row>>,
 }
 
 /// Open the dialog for a new line: four courses of a square lot to start from.
@@ -50,7 +64,8 @@ pub fn open(state: &mut AppState) {
         .iter()
         .map(|b| Row { distance: 20.0, bearing: (*b).into(), ..Row::default() })
         .collect();
-    state.dialogs.property_line = Some(PropertyLineDialog { id: None, start: [0.0, 0.0], rows, error: None });
+    state.dialogs.property_line =
+        Some(PropertyLineDialog { id: None, start: [0.0, 0.0], rows, error: None, opened: None });
 }
 
 /// Open the dialog on the table of the property line `id`.
@@ -66,10 +81,12 @@ pub fn open_edit(state: &mut AppState, id: ElementId) {
             curve: l.course.arc.is_some(),
             radius: l.course.arc.map_or(l.course.distance, |a| a.radius),
             turn: l.course.arc.map_or(Turn::Right, |a| a.turn),
+            long: l.course.arc.is_some_and(|a| a.long),
         })
-        .collect();
+        .collect::<Vec<_>>();
     let start = line.start().to_array();
-    state.dialogs.property_line = Some(PropertyLineDialog { id: Some(id), start, rows, error: None });
+    let opened = Some(rows.clone());
+    state.dialogs.property_line = Some(PropertyLineDialog { id: Some(id), start, rows, error: None, opened });
 }
 
 /// The courses of the rows, or the first row whose bearing does not read.
@@ -78,7 +95,7 @@ fn courses(rows: &[Row]) -> Result<Vec<Course>, usize> {
         .enumerate()
         .map(|(i, r)| {
             let azimuth = bearing::parse(&r.bearing).map_err(|_| i)?;
-            let arc = r.curve.then_some(CourseArc { radius: r.radius, turn: r.turn });
+            let arc = r.curve.then_some(CourseArc { radius: r.radius, turn: r.turn, long: r.long });
             Ok(Course { distance: r.distance, azimuth, arc })
         })
         .collect()
@@ -92,6 +109,9 @@ fn course_args(rows: &[Row]) -> Vec<CourseArg> {
             bearing: BearingArg::Text(r.bearing.clone()),
             radius: r.curve.then_some(r.radius),
             turn: r.curve.then_some(if r.turn == Turn::Left { TurnArg::Left } else { TurnArg::Right }),
+            long: (r.curve && r.long).then_some(true),
+            azimuth: None,
+            length: None,
         })
         .collect()
 }
@@ -129,7 +149,6 @@ fn summary(ui: &mut Ui, d: &PropertyLineDialog, north: f64) {
 
 /// The table: a card with a row per course.
 fn table(ui: &mut Ui, d: &mut PropertyLineDialog) {
-    let unit = format!(" {}", cc_views::format::unit_symbol("m"));
     let bad = courses(&d.rows).err();
     let w = [22.0, 96.0, 150.0, 52.0, 96.0, 96.0];
     let mut x = 0.0;
@@ -154,8 +173,7 @@ fn table(ui: &mut Ui, d: &mut PropertyLineDialog) {
                         ui.label(RichText::new((i + 1).to_string()).color(PALETTE.text_muted));
                     });
                     settings::cell(ui, w[1], |ui| {
-                        let drag =
-                            egui::DragValue::new(&mut row.distance).range(0.001..=100_000.0).speed(0.05).suffix(&unit);
+                        let drag = crate::properties::length_drag(&mut row.distance).range(0.001..=100_000.0);
                         settings::drag_wide(ui, drag);
                     });
                     settings::cell(ui, w[2], |ui| {
@@ -171,10 +189,7 @@ fn table(ui: &mut Ui, d: &mut PropertyLineDialog) {
                     });
                     ui.add_enabled_ui(row.curve, |ui| {
                         settings::cell(ui, w[4], |ui| {
-                            let drag = egui::DragValue::new(&mut row.radius)
-                                .range(0.001..=100_000.0)
-                                .speed(0.05)
-                                .suffix(&unit);
+                            let drag = crate::properties::length_drag(&mut row.radius).range(0.001..=100_000.0);
                             settings::drag_wide(ui, drag);
                         });
                         settings::cell(ui, w[5], |ui| {
@@ -199,7 +214,7 @@ fn table(ui: &mut Ui, d: &mut PropertyLineDialog) {
     let full = d.rows.len() >= cc_core::property_line::MAX_SEGMENTS;
     if settings::button(ui, !full, &t!("pl-add-course")).clicked() {
         // A new course goes on from the last one's bearing.
-        let next = d.rows.last().map(|r| Row { curve: false, ..r.clone() }).unwrap_or_default();
+        let next = d.rows.last().map(|r| Row { curve: false, long: false, ..r.clone() }).unwrap_or_default();
         d.rows.push(next);
     }
 }
@@ -207,7 +222,6 @@ fn table(ui: &mut Ui, d: &mut PropertyLineDialog) {
 pub fn show(ctx: &Context, state: &mut AppState) {
     let Some(mut d) = state.dialogs.property_line.clone() else { return };
     let north = true_north(state.project());
-    let unit = format!(" {}", cc_views::format::unit_symbol("m"));
     let title = if d.id.is_some() { t!("dlg-property-line-edit") } else { t!("dlg-property-line") };
     let mut ok = None;
     let response = Dialog::new("property-line", title).width(720.0).show(
@@ -218,7 +232,7 @@ pub fn show(ctx: &Context, state: &mut AppState) {
             settings::setting_row(ui, &t!("pl-start"), None, |ui| {
                 for (axis, v) in ["X", "Y"].iter().zip(d.start.iter_mut()) {
                     ui.label(*axis);
-                    settings::drag(ui, egui::DragValue::new(v).speed(0.1).suffix(&unit));
+                    settings::drag(ui, crate::properties::length_drag(v));
                 }
             });
             ui.add_space(6.0);
@@ -236,7 +250,8 @@ pub fn show(ctx: &Context, state: &mut AppState) {
         },
     );
     if response.clicked.is_some() && response.clicked == ok {
-        let courses = Some(course_args(&d.rows));
+        // Unchanged rows: only the start moves the line, as it is.
+        let courses = (d.opened.as_ref() != Some(&d.rows)).then(|| course_args(&d.rows));
         let start = Some(d.start);
         let out = match d.id {
             Some(id) => {

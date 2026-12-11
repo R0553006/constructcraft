@@ -10213,6 +10213,8 @@ fn an_open_property_line_is_sketched() {
     assert!((l.perimeter() - 50.0).abs() < 1e-9);
     // Edit Boundary reopens its segments.
     assert_eq!(crate::sketch_mode::boundary_target(&state), Some(id));
+}
+
 /// A wall opening is picked by a click inside its hole in a plan; dragging
 /// its end jamb widens it with the start jamb kept, and dragging inside it
 /// moves it along the wall, each in one undo step (issue #627).
@@ -10277,5 +10279,4 @@ fn wall_opening_jambs_are_dragged_in_a_plan() {
     let (offset, width) = placed(&harness);
     assert!((width - 1.45).abs() < 1e-9 && (offset - 2.275).abs() < 1e-9, "{offset} {width}");
     assert_eq!(harness.state().selection.iter().copied().collect::<Vec<_>>(), vec![hole], "still selected");
-}
 }

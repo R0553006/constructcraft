@@ -149,6 +149,27 @@ fn a_sketched_line_may_be_open_and_edited_again() {
 }
 
 #[test]
+fn a_sketched_arc_longer_than_a_half_circle_survives_its_table() {
+    let mut s = Session::default();
+    // Three quarters of a circle of radius 5 about (0, 5), from (0, 0) to (-5, 5) through (5, 5).
+    let curves = json!([
+        {"kind": "arc", "start": [0, 0], "end": [-5, 5], "through": [5, 5]},
+        {"kind": "line", "start": [-5, 5], "end": [0, 0]},
+    ]);
+    let line = run(&mut s, "property_line_create", json!({"curves": curves}));
+    let report = line["derived"]["property_line"].clone();
+    assert_eq!(report["courses"][0]["long"], true, "{report}");
+    let area = 0.75 * PI * 25.0 + 12.5;
+    assert!(near(&report["area"], area), "{report}");
+    // The courses read back go in again as they came (azimuth and length are
+    // read-only), and the long arc stays long.
+    let courses = report["courses"].clone();
+    let set = run(&mut s, "property_line_set", json!({"id": id(&line), "start": report["start"], "courses": courses}));
+    assert!(near(&set["area"], area), "{set}");
+    assert!(near(&set["misclosure"]["distance"], 0.0), "{set}");
+}
+
+#[test]
 fn bad_input_is_refused() {
     let mut s = Session::default();
     let bad = |bearing: Value| json!({"courses": [{"distance": 10, "bearing": bearing}]});
@@ -161,6 +182,8 @@ fn bad_input_is_refused() {
         json!({"courses": []}),
         json!({"courses": [{"distance": -1, "bearing": 0}]}),
         json!({"courses": [{"distance": 10, "bearing": 0, "radius": 2}]}),
+        json!({"courses": [{"distance": 10, "bearing": 0, "turn": "left"}]}),
+        json!({"courses": [{"distance": 10, "bearing": 0, "long": true}]}),
         json!({"courses": [{"distance": 10, "bearing": 0}], "curves": [{"kind": "line", "start": [0, 0], "end": [1, 0]}]}),
         json!({"curves": [{"kind": "circle", "center": [0, 0], "radius": 3}]}),
         json!({"curves": [

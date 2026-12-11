@@ -77,7 +77,11 @@ mod tests {
             c(30.0, 0.0),
             c(20.0, 90.0),
             c(30.0, 180.0),
-            Course { distance: 20.0, azimuth: 270.0, arc: Some(CourseArc { radius: 10.0, turn: Turn::Right }) },
+            Course {
+                distance: 20.0,
+                azimuth: 270.0,
+                arc: Some(CourseArc { radius: 10.0, turn: Turn::Right, long: false }),
+            },
         ];
         PropertyLine::from_courses(DVec2::ZERO, &courses, 0.0).unwrap()
     }
