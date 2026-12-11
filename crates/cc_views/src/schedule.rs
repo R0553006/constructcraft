@@ -586,7 +586,11 @@ fn value_cached(project: &Project, geom: &ModelGeometry, e: &Element, field: Sch
             }),
             None => Value::Missing,
         },
-        F::Material => ty.map_or(Value::Missing, |t| text(t.main_material())),
+        // A mass may have a material of its own.
+        F::Material => match &e.kind {
+            ElementKind::Mass(cc_core::mass::Mass { material: Some(m), .. }) => text(m),
+            _ => ty.map_or(Value::Missing, |t| text(t.main_material())),
+        },
         F::Diameter => {
             match valve_pipe(project, e).map_or(ty, |pipe| project.element_type(pipe.type_id)).map(|t| &t.data) {
                 Some(TypeData::Rebar { diameter, .. } | TypeData::LightningConductor { diameter, .. }) => {

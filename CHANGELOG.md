@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The project browser has a search field (#552) that keeps the views, view groups and element groups whose names contain what is typed, whatever the letter case, opening the groups around them (`browser_tree` takes `search`). A group dragged from the browser onto a plan places a copy where it is dropped (#628).
 - With something selected, orbiting a 3D view (a left drag, Shift and a middle drag, or the view cube) turns it about the middle of the selection instead of the view's target (#541).
 - Lengths in feet and inches can leave out zero feet: `5"` instead of `0'-5"`, in dimensions, tags, schedules and properties (#632). The Units dialog shows the switch while lengths are in feet and inches; `units_set` takes `suppress_zero_feet` in `values`.
+- A conceptual mass can have a material of its own (#626), so masses of one type can show in different colors: the *Materials and Finishes* section of a mass's properties has a *Material* row (untick *By type* and pick one), and `mass_create` and `element_set` take `material` (`null` goes back to the type's). 3D views keep masses partly see-through in that material's color, and the *Material* column of schedules shows it. Renaming the material follows it; deleting it is refused while a mass uses it. Older files open unchanged.
 - `element_get` gives a room's volume (its area times its height), as the room schedule, the properties palette and `{Volume}` in room tags already did.
 
 ### Changed

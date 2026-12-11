@@ -439,6 +439,15 @@ impl Project {
         for e in self.elements.values_mut().filter(|e| !e.paints.is_empty()) {
             repairs += crate::paint::repair(&mut e.paints, &|m| materials.contains(m));
         }
+        // Masses' own materials that are gone: they take their type's again.
+        for e in self.elements.values_mut() {
+            if let ElementKind::Mass(m) = &mut e.kind
+                && m.material.as_ref().is_some_and(|name| !materials.contains(name))
+            {
+                m.material = None;
+                repairs += 1;
+            }
+        }
 
         // Plugin data of bad plugin ids, not JSON or too large.
         repairs += crate::plugin_data::repair(&mut self.plugin_data);

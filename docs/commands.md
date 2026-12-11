@@ -1461,7 +1461,7 @@ No parameters.
 
 ### `mass_create`
 
-*edit* — Create a conceptual mass: `outline` extruded `height` up from its level (plus `base_offset`), or lofted to another outline (`top`, or the base outline set in by `top_inset`). Mass floors are taken at every level the mass spans unless `floors` lists them. A project without a mass type gets one.
+*edit* — Create a conceptual mass: `outline` extruded `height` up from its level (plus `base_offset`), or lofted to another outline (`top`, or the base outline set in by `top_inset`). Mass floors are taken at every level the mass spans unless `floors` lists them. A project without a mass type gets one. A `material` colors this mass alone instead of its type's.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
@@ -1470,6 +1470,7 @@ No parameters.
 | `floors` | [id or name, …] | optional | Levels (ids or names) where mass floors are taken (default: every level the mass spans). |
 | `height` | number | optional | Height above the base, meters (default: up to the level above, else 3; 10'-0" in imperial projects). |
 | `level` | id or name | optional | Level id or name (default: the lowest level). |
+| `material` | id or name | optional | Material (index or name) of this mass alone, its color in 3D views (default: its type's material). |
 | `outline` | [[x, y], …] | optional | Base outline `[[x, y], …]` in plan, closed (at least three points); or `curves`. |
 | `plan_label` | string | optional | What floor plans write on the mass: `area` (of the mass floor, the default), `volume`, `area_and_volume` or `none`. |
 | `top` | [[x, y], …] | optional | Top outline of a loft `[[x, y], …]` (default: the base outline, an extrusion). |

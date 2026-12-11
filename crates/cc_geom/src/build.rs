@@ -615,7 +615,8 @@ impl ModelGeometry {
         for e in project.elements.values() {
             let ElementKind::Mass(m) = &e.kind else { continue };
             let Some(g) = crate::mass::mass_geom(project, e, m) else { continue };
-            let material = project.element_type(e.type_id).map_or("", |t| t.main_material());
+            // Its own material, else its type's.
+            let material = project.element_material(e);
             let mut s = Solid::of_material(e.id, e.category(), project, material);
             // Masses are studied through: at least partly transparent.
             s.transparency = s.transparency.max(0.4);

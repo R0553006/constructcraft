@@ -56,6 +56,7 @@ mod macro_editor;
 mod macros;
 mod mark_visibility;
 mod mass_labels;
+mod mass_material;
 mod material_libraries;
 mod mep_trays_valves;
 mod multi_edit;

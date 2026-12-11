@@ -474,6 +474,11 @@ impl<'a> EditCtx<'a> {
                 e.paints.iter_mut().filter(|p| p.material == old).for_each(|p| p.material = new.to_string());
             }
         }
+        for id in self.project.material_mass_users(old) {
+            if let Some(crate::ElementKind::Mass(m)) = self.element_mut(id).map(|e| &mut e.kind) {
+                m.material = Some(new.to_string());
+            }
+        }
         if let Some(m) = self.materials_mut().iter_mut().find(|m| m.name == old) {
             m.name = new.to_string();
         }
