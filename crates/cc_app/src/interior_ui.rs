@@ -473,8 +473,11 @@ pub fn crop_handles(
     if let Some((side, start)) = dragging {
         let mut moved = None;
         if let Some(raw) = raw.or(state.cursor) {
+            // The side moves by whole steps from where it was (not onto a
+            // grid that its automatic place need not lie on).
             let step = crate::tools::round_step(xf.scale);
-            let next = crop_moved(start, side, (raw / step).round() * step);
+            let grip = crop_grips(start).get(side).copied().unwrap_or(raw);
+            let next = crop_moved(start, side, grip + ((raw - grip) / step).round() * step);
             let corners = next.corners();
             for i in 0..4 {
                 painter.line_segment(

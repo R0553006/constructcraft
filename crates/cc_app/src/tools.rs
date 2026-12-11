@@ -4859,8 +4859,9 @@ fn select(
     if crate::callout_ui::select(ui, resp, painter, state, xf, drawing) {
         return;
     }
-    // The crop region of an interior elevation, resized by its sides.
-    if movable && crate::interior_ui::crop_handles(ui, resp, painter, state, xf, drawing) {
+    // The crop region of an interior elevation (the view itself, never a
+    // plan: `movable` is for marks in plans), resized by its sides.
+    if crate::interior_ui::crop_handles(ui, resp, painter, state, xf, drawing) {
         return;
     }
     // A double click on an interior elevation marker's arrow opens its view.
