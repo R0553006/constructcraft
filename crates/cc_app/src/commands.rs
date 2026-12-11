@@ -275,6 +275,10 @@ pub enum UiCommand {
     Render,
     OverrideGraphics,
     HideInView,
+    /// Show the elements hidden in the active view again.
+    UnhideInView,
+    /// Reveal Hidden: draw what is hidden in the active view, to pick and unhide it.
+    RevealHidden,
     TempHide,
     TempIsolate,
     TempHideCategory,
@@ -528,6 +532,8 @@ impl UiCommand {
             Render,
             OverrideGraphics,
             HideInView,
+            UnhideInView,
+            RevealHidden,
             TempHide,
             TempIsolate,
             TempHideCategory,
@@ -750,6 +756,8 @@ impl UiCommand {
             HideInView | TempHide | TempHideCategory | TempPermanent => Icon::Hide,
             TempIsolate | TempIsolateCategory => Icon::Isolate,
             TempReset => Icon::ResetTemporary,
+            UnhideInView => Icon::Unhide,
+            RevealHidden => Icon::RevealHidden,
             Phases => Icon::Phases,
             DesignOptions => Icon::DesignOptions,
             ActiveOption => Icon::ActiveOption,
@@ -1001,6 +1009,8 @@ impl UiCommand {
             Render => t!("action-render"),
             OverrideGraphics => t!("action-override-graphics"),
             HideInView => t!("action-hide-in-view"),
+            UnhideInView => t!("action-unhide-in-view"),
+            RevealHidden => t!("action-reveal-hidden"),
             TempHide => t!("action-temp-hide"),
             TempIsolate => t!("action-temp-isolate"),
             TempHideCategory => t!("action-temp-hide-category"),
@@ -1259,6 +1269,8 @@ impl UiCommand {
             Render => t!("cmd-desc-render"),
             OverrideGraphics => t!("cmd-desc-override-graphics"),
             HideInView => t!("cmd-desc-hide-in-view"),
+            UnhideInView => t!("cmd-desc-unhide-in-view"),
+            RevealHidden => t!("cmd-desc-reveal-hidden"),
             TempHide => t!("cmd-desc-temp-hide"),
             TempIsolate => t!("cmd-desc-temp-isolate"),
             TempHideCategory => t!("cmd-desc-temp-hide-category"),
@@ -1296,16 +1308,28 @@ impl UiCommand {
     /// view; two-letter keys follow the user's choices (Preferences →
     /// Shortcuts).
     pub fn shortcut(self) -> Option<String> {
-        let default = self.default_shortcut();
-        if !self.customizable() {
-            return default.map(str::to_string);
-        }
         let custom = KEY_OVERRIDES.read().ok().and_then(|keys| keys.get(&self.id()).cloned());
+        self.keys_with(custom.as_deref())
+    }
+
+    /// The keys the command has when the user chose `custom` for it (two
+    /// letters, or empty for none).
+    pub fn keys_with(self, custom: Option<&str>) -> Option<String> {
+        let default = self.default_shortcut().map(str::to_string);
         match custom {
-            Some(keys) if keys.is_empty() => None,
-            Some(keys) => Some(keys),
-            None => default.map(str::to_string),
+            _ if !self.customizable() => default,
+            // A key that always works stays the shortcut without letters.
+            Some("") if self.fixed_key().is_some() => default,
+            Some("") => None,
+            Some(keys) => Some(keys.to_string()),
+            None => default,
         }
+    }
+
+    /// The key that always runs the command, whatever two letters the user
+    /// gives it as well: Delete deletes.
+    pub fn fixed_key(self) -> Option<&'static str> {
+        (self == UiCommand::Delete).then(|| self.default_shortcut()).flatten()
     }
 
     /// A stable name of the command, under which its custom keys are kept.
@@ -1314,9 +1338,10 @@ impl UiCommand {
     }
 
     /// Whether the user may change the keys: two-letter ones and commands
-    /// without keys (Ctrl chords, Delete and Esc are fixed).
+    /// without keys, and Delete, which takes two letters beside its key
+    /// (Ctrl chords and Esc are fixed).
     pub fn customizable(self) -> bool {
-        self.default_shortcut().is_none_or(is_letter_keys)
+        self.fixed_key().is_some() || self.default_shortcut().is_none_or(is_letter_keys)
     }
 
     /// The keys the command has before any change by the user.
@@ -1394,6 +1419,8 @@ impl UiCommand {
             ZoomFit => "ZE",
             VisibilityGraphics => "VG",
             HideInView => "EH",
+            UnhideInView => "EU",
+            RevealHidden => "RH",
             TempHide => "HH",
             TempIsolate => "HI",
             TempHideCategory => "HC",
@@ -1572,8 +1599,10 @@ impl UiCommand {
             SunSettings | ToggleProjection => "view_set",
             Render => "view_render",
             OverrideGraphics => "element_override_set",
-            HideInView => "element_hide_in_view",
-            TempHide | TempIsolate | TempHideCategory | TempIsolateCategory | TempReset => "view_temporary",
+            HideInView | UnhideInView => "element_hide_in_view",
+            TempHide | TempIsolate | TempHideCategory | TempIsolateCategory | TempReset | RevealHidden => {
+                "view_temporary"
+            }
             TempPermanent => "view_temporary_apply",
             Phases => "phase_set",
             DesignOptions => "option_set",
@@ -1794,17 +1823,21 @@ impl UiCommand {
             ZoomFit | Measure if state.active_view.is_none() => Some(t!("why-no-view")),
             CloseInactiveViews if state.open_tabs <= 1 => Some(t!("why-one-view-open")),
             VisibilityGraphics | OverrideGraphics | HideInView | TempHide | TempIsolate | TempHideCategory
-            | TempIsolateCategory | TempReset | TempPermanent
+            | TempIsolateCategory | TempReset | TempPermanent | UnhideInView | RevealHidden
                 if graphics_view(state).is_none() =>
             {
                 Some(t!("why-no-graphics-view"))
             }
-            OverrideGraphics | HideInView | TempHide | TempIsolate | TempHideCategory | TempIsolateCategory
+            OverrideGraphics | HideInView | UnhideInView | TempHide | TempIsolate | TempHideCategory
+            | TempIsolateCategory
                 if !has_sel =>
             {
                 Some(t!("msg-select-first"))
             }
-            TempReset | TempPermanent if graphics_view(state).and_then(|v| state.session.temporary(v)).is_none() => {
+            UnhideInView if !actions::hidden_selected(state) => Some(t!("why-not-hidden")),
+            TempReset | TempPermanent
+                if graphics_view(state).and_then(|v| state.session.temporary(v)).is_none_or(|t| !t.hides_any()) =>
+            {
                 Some(t!("msg-nothing-temporary"))
             }
             Demolish if phase_view(state).is_none() => Some(t!("why-no-phase-view")),
@@ -1835,6 +1868,7 @@ impl UiCommand {
         use UiCommand::*;
         let tool = &state.tool;
         match self {
+            RevealHidden => actions::revealing(state),
             Place(Category::Component) => is_component_group(state, ComponentGroup::Generic),
             Place(category) => tool.category() == Some(category) && !matches!(tool, Tool::Section | Tool::Truss { .. }),
             PlaceFixture => is_component_group(state, ComponentGroup::Fixture),
@@ -2579,6 +2613,8 @@ pub fn run(state: &mut AppState, ctx: &egui::Context, command: UiCommand) {
         }
         OverrideGraphics => crate::graphics_dialog::open_overrides(state),
         HideInView => actions::hide_in_view(state),
+        UnhideInView => actions::unhide_in_view(state),
+        RevealHidden => actions::reveal_hidden(state, None),
         TempHide => actions::temporary(state, "hide"),
         TempIsolate => actions::temporary(state, "isolate"),
         TempHideCategory => actions::temporary(state, "hide_category"),
@@ -2900,6 +2936,28 @@ mod tests {
         invoke(&mut state, &ctx, UiCommand::TempPermanent);
         assert!(state.session.temporary(plan).is_none());
         assert!(state.project().view(plan).unwrap().graphics.hidden.contains(&wall));
+        // Reveal Hidden lets the hidden wall be picked, and Unhide shows it again.
+        state.selection = [wall].into_iter().collect();
+        assert!(UiCommand::UnhideInView.unavailable(&state).is_none());
+        state.selection.clear();
+        assert_eq!(UiCommand::UnhideInView.unavailable(&state), Some(t!("msg-select-first")));
+        assert!(!UiCommand::RevealHidden.selected(&state));
+        invoke(&mut state, &ctx, UiCommand::RevealHidden);
+        assert!(UiCommand::RevealHidden.selected(&state));
+        assert!(state.session.drawing(plan).unwrap().prims.iter().any(|p| p.element() == Some(wall)));
+        assert_eq!(UiCommand::TempReset.unavailable(&state), Some(t!("msg-nothing-temporary")));
+        let other = state.project().walls().map(|(e, _)| e.id).find(|id| *id != wall).unwrap();
+        state.selection = [other].into_iter().collect();
+        assert_eq!(UiCommand::UnhideInView.unavailable(&state), Some(t!("why-not-hidden")));
+        state.selection = [wall].into_iter().collect();
+        invoke(&mut state, &ctx, UiCommand::UnhideInView);
+        assert!(!state.project().view(plan).unwrap().graphics.hidden.contains(&wall));
+        assert!(state.selection.contains(&wall));
+        state.session.doc.undo();
+        assert!(state.project().view(plan).unwrap().graphics.hidden.contains(&wall));
+        // Leaving the mode drops what is hidden again from the selection.
+        invoke(&mut state, &ctx, UiCommand::RevealHidden);
+        assert!(state.session.temporary(plan).is_none() && state.selection.is_empty());
         // Visibility/Graphics opens on the view and Cancel undoes its edits.
         invoke(&mut state, &ctx, UiCommand::VisibilityGraphics);
         assert!(

@@ -896,7 +896,8 @@ impl RenderWindow {
         let job = Job {
             geom: state.session.view_geometry(view_id).clone(),
             project: state.project().clone(),
-            temporary: state.session.temporary(view_id).cloned(),
+            // A render shows the view as it is, not what Reveal Hidden shows of it.
+            temporary: state.session.temporary(view_id).filter(|t| !t.reveal_hidden).cloned(),
             camera: self.resume.camera,
             fitted: self.resume.fitted,
             settings: settings.clone(),
