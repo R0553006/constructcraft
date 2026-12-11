@@ -10278,3 +10278,4 @@ fn wall_opening_jambs_are_dragged_in_a_plan() {
     assert!((width - 1.45).abs() < 1e-9 && (offset - 2.275).abs() < 1e-9, "{offset} {width}");
     assert_eq!(harness.state().selection.iter().copied().collect::<Vec<_>>(), vec![hole], "still selected");
 }
+}
