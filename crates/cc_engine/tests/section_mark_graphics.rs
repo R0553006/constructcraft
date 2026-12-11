@@ -85,3 +85,29 @@ fn a_mark_type_draws_the_section_line_in_its_pattern_or_line_style() {
     let pen = section_line_pens(&mut s, plan)[0].unwrap();
     assert_eq!((pen.pattern, pen.weight), (Some(LinePattern::Dot), Some(0.35)));
 }
+
+#[test]
+fn the_section_mark_category_draws_halftone_and_its_line_overrides() {
+    let mut s = Session::default();
+    let plan = first_plan(&mut s);
+    section(&mut s, [0.0, 0.0], [10.0, 0.0]);
+    let pen = section_line_pens(&mut s, plan)[0].unwrap();
+    assert!(!pen.halftone);
+    let overrides = json!({"halftone": true, "projection_lines": {"color": [0, 128, 0], "weight": 0.5, "pattern": "Dash"}});
+    let out = run(&mut s, "view_graphics_set", json!({"view": plan.0, "category": "sectionmark", "overrides": overrides}));
+    let cat = out["categories"].as_array().unwrap().iter().find(|c| c["category"] == "sectionmark").unwrap();
+    assert_eq!(cat["overrides"]["halftone"], json!(true));
+    let pen = section_line_pens(&mut s, plan)[0].unwrap();
+    assert!(pen.halftone);
+    assert_eq!((pen.color, pen.weight, pen.pattern), (Some([0, 128, 0]), Some(0.5), Some(LinePattern::Dash)));
+    // The heads go faint too: their texts and outlines take the color, halftone.
+    let d = s.drawing(plan).unwrap();
+    let faint = cc_views::halftone([0, 128, 0]);
+    assert!(
+        d.prims.iter().any(|p| matches!(p, Prim::Text { color: Some(c), element: None, .. } if *c == faint)),
+        "the head's texts are faint"
+    );
+    // Reset: the mark is drawn as before.
+    run(&mut s, "view_graphics_set", json!({"view": plan.0, "category": "sectionmark", "reset": true}));
+    assert!(!section_line_pens(&mut s, plan)[0].unwrap().halftone);
+}

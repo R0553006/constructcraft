@@ -412,6 +412,19 @@ pub(crate) fn override_cells(
     changed
 }
 
+/// The override cells of a row of the marks of views (sections, elevations,
+/// callouts): only their lines and halftone draw them, so the fill, cut and
+/// transparency cells stay empty.
+fn mark_override_cells(ui: &mut Ui, ov: &mut GraphicOverride, enabled: bool) -> bool {
+    let mut changed = line_cell(ui, &t!("vg-projection-lines"), &mut ov.projection_lines, enabled);
+    ui.label("");
+    ui.label("");
+    ui.label("");
+    changed |= halftone_cell(ui, &t!("vg-halftone"), &mut ov.halftone, enabled);
+    ui.label("");
+    changed
+}
+
 pub(crate) fn header(ui: &mut Ui, text: String) {
     ui.label(RichText::new(text).size(11.5).color(PALETTE.text_muted));
 }
@@ -605,7 +618,10 @@ fn categories_table(
             } else {
                 ui.label(name.as_str());
             }
-            changed |= override_cells(ui, &mut g.overrides, enabled, &choices);
+            changed |= match c.is_view_mark() {
+                true => mark_override_cells(ui, &mut g.overrides, enabled),
+                false => override_cells(ui, &mut g.overrides, enabled, &choices),
+            };
             let empty = g.overrides.is_empty() && g.layers.is_empty();
             if ui.add_enabled(enabled && !empty, egui::Button::new(t!("vg-reset")).small()).clicked() {
                 g.overrides = GraphicOverride::default();

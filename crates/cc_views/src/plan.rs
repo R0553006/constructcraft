@@ -242,7 +242,9 @@ pub(crate) fn plan_drawing(
                 && graphics.shows_mark(cc_core::Category::ElevationMark, v.id)
             {
                 let offset = marks.get(&v.id).copied().filter(|o| o.is_finite()).unwrap_or(DVec2::ZERO);
+                let from = d.prims.len();
                 elevation_mark(&mut d, project, v, (lo, hi), direction.look(), (scale, offset));
+                mark_graphics(&mut d, from, graphics, cc_core::Category::ElevationMark);
             }
         }
     }
@@ -1604,6 +1606,7 @@ fn ceiling_grid(d: &mut Drawing2D, boundary: &[DVec2], id: cc_core::ElementId) {
 /// say, each listed in `d.sections` to be picked, moved and flipped; those
 /// the plan's `graphics` hide are left out.
 pub(crate) fn section_marks(d: &mut Drawing2D, project: &Project, scale: u32, graphics: &cc_core::ViewGraphics) {
+    let from = d.prims.len();
     for v in project.views.values() {
         // A detail view of a section is drawn as a callout in it, not here.
         if let ViewKind::Section { start, end, depth, segments } = v.kind
@@ -1614,6 +1617,50 @@ pub(crate) fn section_marks(d: &mut Drawing2D, project: &Project, scale: u32, gr
             let fields = MarkFields::of(project, v);
             let handle = section_mark(d, project, (start, end), (depth, segments), scale, (&style, &fields));
             d.sections.push(crate::SectionHandle { view: v.id, ..handle });
+        }
+    }
+    mark_graphics(d, from, graphics, cc_core::Category::SectionMark);
+}
+
+/// Draw what was added to `d` since prim `from` (marks of views) as the
+/// view's `graphics` override their `category` (#599): the projection
+/// lines' color and halftone go to the whole mark (lines, texts, arrows;
+/// white fills stay white), their weight and pattern to the section line
+/// alone (the heads keep their own pen).
+pub(crate) fn mark_graphics(d: &mut Drawing2D, from: usize, graphics: &cc_core::ViewGraphics, category: cc_core::Category) {
+    let o = graphics.category(category).overrides;
+    let lines = o.projection_lines;
+    let faint = o.halftone == Some(true);
+    if lines.is_empty() && !faint {
+        return;
+    }
+    let tone = |c: [u8; 3]| if faint { crate::drawing::halftone(c) } else { c };
+    for p in d.prims.iter_mut().skip(from) {
+        match p {
+            crate::Prim::Line { style, pen, .. } => {
+                let mut q = pen.unwrap_or_default();
+                q.color = lines.color.or(q.color);
+                if *style != LineStyle::Annotation {
+                    q.weight = lines.weight.or(q.weight);
+                    q.pattern = lines.pattern.or(q.pattern);
+                }
+                q.halftone |= faint;
+                *pen = Some(q);
+            }
+            crate::Prim::Fill { color, .. } => {
+                let [r, g, b, a] = *color;
+                if a <= 1 || [r, g, b] == [255, 255, 255] {
+                    continue;
+                }
+                let [r, g, b] = tone(lines.color.unwrap_or([r, g, b]));
+                *color = [r, g, b, a];
+            }
+            crate::Prim::Text { color, .. } => {
+                // Texts without a color of their own are written in the ink, black.
+                let base = lines.color.or(*color);
+                *color = if faint { Some(tone(base.unwrap_or([0, 0, 0]))) } else { base };
+            }
+            crate::Prim::Image { faded, .. } => *faded |= faint,
         }
     }
 }
