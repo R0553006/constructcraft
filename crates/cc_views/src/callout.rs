@@ -47,12 +47,14 @@ pub(crate) fn marks(d: &mut Drawing2D, project: &Project, view: &View) {
     }
     let k = f64::from(view.scale.max(1)) / 1000.0;
     let shown = |detail: &View| view.graphics.shows_mark(cc_core::Category::CalloutMark, detail.id);
+    let from = d.prims.len();
     for detail in project.callouts_in(view.id).filter(|v| shown(v)) {
         let Some(rect) = detail.callout_rect().filter(|r| r.is_valid()) else { continue };
         let (number, sheet) = crate::plan::section_labels(project, detail);
         let handle = mark(d, rect, k, (&number, &sheet));
         d.callouts.push(CalloutHandle { view: detail.id, ..handle });
     }
+    crate::plan::mark_graphics(d, from, &view.graphics, cc_core::Category::CalloutMark);
 }
 
 /// A callout mark: the rectangle with rounded corners in a medium pen and,

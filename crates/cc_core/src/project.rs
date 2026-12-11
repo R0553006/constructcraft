@@ -1531,6 +1531,21 @@ impl Project {
         self.line_styles.get(&id)
     }
 
+    /// The section mark types whose section line is drawn with a project line style.
+    pub fn line_style_mark_types(&self, id: crate::LineStyleId) -> Vec<crate::ElementTypeId> {
+        let wanted = Some(crate::LineStyleRef::Project(id));
+        self.types
+            .values()
+            .filter(|t| matches!(&t.data, TypeData::ViewMark { style, .. } if style.line_style == wanted))
+            .map(|t| t.id)
+            .collect()
+    }
+
+    /// How many things use a project line style: detail lines, regions and section mark types.
+    pub fn line_style_use_count(&self, id: crate::LineStyleId) -> usize {
+        self.line_style_users(id).len() + self.line_style_mark_types(id).len()
+    }
+
     /// The detail lines and regions drawn with a project line style.
     pub fn line_style_users(&self, id: crate::LineStyleId) -> Vec<ElementId> {
         let wanted = Some(crate::LineStyleRef::Project(id));

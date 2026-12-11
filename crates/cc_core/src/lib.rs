@@ -7,6 +7,7 @@
 pub mod arc;
 pub mod bar_marks;
 pub mod bar_tag;
+pub mod bearing;
 pub mod bracing;
 pub mod browser;
 pub mod cad;
@@ -59,6 +60,7 @@ pub mod profile_sweep;
 pub mod profiles_project;
 mod project;
 pub mod properties;
+pub mod property_line;
 pub mod ramp;
 pub mod raster;
 pub mod recovery;

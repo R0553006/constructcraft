@@ -237,6 +237,11 @@ pub(crate) fn element_json(s: &mut Session, id: ElementId) -> Option<Value> {
         }
     };
     // The walls an interior elevation marker can show, clockwise from north.
+    // A property line's table, area and misclosure.
+    let property_line = match &e.kind {
+        ElementKind::PropertyLine(l) => Some(super::property_line::report(s.project(), l)),
+        _ => None,
+    };
     let marker_walls = match &e.kind {
         ElementKind::InteriorMarker(m) => {
             let phase = s.doc.creation_phase;
@@ -586,6 +591,9 @@ pub(crate) fn element_json(s: &mut Session, id: ElementId) -> Option<Value> {
     }
     if let ElementKind::RoomSeparator(l) = &e.kind {
         derived.insert("length".into(), json!(l.length()));
+    }
+    if let Some(report) = property_line {
+        derived.insert("property_line".into(), report);
     }
     if let Some(boundary) = geom.rooms.get(&id) {
         derived.insert("area".into(), json!(polygon::area(boundary)));

@@ -1072,6 +1072,81 @@ impl Command for ElementAlign {
     }
 }
 
+/// Align a section on a line of a reference element, in plan: the section's
+/// line turns (by less than a right angle, so the section keeps looking the
+/// same way as near as it can) about the point picked on it, then moves
+/// across onto the line picked on the reference (a wall's face or location
+/// line, a detail line, a stair's edge, a column's side: what
+/// `element_align` takes), at any angle. Its length, depth and split are
+/// kept, and its detail views follow it; one undo step.
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SectionAlign {
+    /// The section view (id or name) whose line moves.
+    pub section: refs::Ref,
+    /// Element whose line it moves onto.
+    pub reference: u64,
+    /// Plan point `[x, y]` on the section's line that stays put while it
+    /// turns (default: the line's middle).
+    #[serde(default)]
+    pub pick: Option<Point>,
+    /// Plan point `[x, y]` near the line of `reference` to align to (the edge of its plan outline
+    /// nearest to it). Without it the reference's location line is used.
+    #[serde(default)]
+    pub reference_pick: Option<Point>,
+}
+
+impl Command for SectionAlign {
+    const NAME: &'static str = "section_align";
+    const KIND: CommandKind = CommandKind::Edit;
+    fn run(self, s: &mut Session) -> Result<Value> {
+        use cc_core::wall_ops::{EditError, Path};
+        let p = s.project();
+        let view = refs::view(p, &self.section)?;
+        let v = p.view(view).ok_or_else(|| EngineError::not_found("view"))?;
+        let cc_core::ViewKind::Section { start, end, .. } = v.kind else {
+            return Err(EngineError::invalid("only a section's line is aligned this way"));
+        };
+        if v.is_detail() {
+            return Err(EngineError::invalid("a detail view follows its parent section"));
+        }
+        let reference_id = refs::element(p, self.reference)?;
+        if p.element(reference_id).is_some_and(cc_core::wall_ops::is_spline) {
+            return Err(EditError::Spline.into());
+        }
+        let pick = self.pick.map(point).transpose()?;
+        let reference_pick = self.reference_pick.map(point).transpose()?;
+        s.geometry();
+        let reference = align_line(&s.doc.project, s.geom(), reference_id, reference_pick).ok_or_else(|| {
+            EngineError::invalid(format!(
+                "element {} has no line: give reference_pick near the edge to align to",
+                self.reference
+            ))
+        })?;
+        let Path::Line(r0, r1) = reference else { return Err(EditError::Curved.into()) };
+        let (Some(dir), Some(u)) = ((r1 - r0).try_normalize(), (end - start).try_normalize()) else {
+            return Err(EditError::Degenerate.into());
+        };
+        let on = pick.map_or((start + end) * 0.5, |p| start + u * (p - start).dot(u));
+        let turn = DVec2::from_angle(turn_to_parallel(u, dir));
+        let n = dir.perp();
+        let shift = n * (r0 - on).dot(n);
+        let moved = |q: DVec2| on + turn.rotate(q - on) + shift;
+        let (a, b) = (moved(start), moved(end));
+        if !(a.is_finite() && b.is_finite()) {
+            return Err(EditError::Degenerate.into());
+        }
+        edit(s, t!("tx-align"), |e| {
+            let v = e.view_mut(view).ok_or_else(|| EngineError::not_found("view"))?;
+            if let cc_core::ViewKind::Section { start, end, .. } = &mut v.kind {
+                (*start, *end) = (a, b);
+            }
+            Ok(())
+        })?;
+        Ok(json!({ "view": view.0, "start": a.to_array(), "end": b.to_array() }))
+    }
+}
+
 /// The line of element `id` drawn in a view nearest to `at` (view
 /// coordinates): its cut and projected linework, not hatching or annotation.
 pub fn view_align_line(drawing: &cc_views::Drawing2D, id: ElementId, at: DVec2) -> Option<(DVec2, DVec2)> {

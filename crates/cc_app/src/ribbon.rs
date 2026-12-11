@@ -68,6 +68,7 @@ pub fn category_icon(category: Category) -> Icon {
         Category::WallFraming => Icon::WallFraming,
         Category::Topography => Icon::Topography,
         Category::Pad => Icon::Pad,
+        Category::PropertyLine => Icon::PropertyLine,
         Category::Sweep => Icon::Sweep,
     }
 }
@@ -1293,6 +1294,10 @@ fn massing_site_tab(ui: &mut Ui, state: &mut AppState) {
     });
     group(ui, t!("group-site"), |ui| {
         command_buttons(ui, state, &[place(Category::Topography), place(Category::Pad), UiCommand::SiteLocation]);
+    });
+    // A property line is sketched, or entered as a table of distances and bearings.
+    group(ui, t!("group-property-line"), |ui| {
+        command_buttons(ui, state, &[place(Category::PropertyLine), UiCommand::PropertyLineTable]);
     });
 }
 

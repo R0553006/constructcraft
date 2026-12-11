@@ -125,6 +125,7 @@ impl Element {
                 p(&mut l.start);
                 p(&mut l.end);
             }
+            ElementKind::PropertyLine(l) => l.transform(t),
             ElementKind::ShapedRebar(r) => r.points_mut().for_each(|q| {
                 let plan = t.apply(q.truncate());
                 (q.x, q.y) = (plan.x, plan.y);
