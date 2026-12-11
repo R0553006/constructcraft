@@ -1026,6 +1026,22 @@ pub(crate) fn snap_on_level(
     s
 }
 
+/// `s` held on the line from `fixed` along the unit `dir`: the foot of the
+/// snapped point on it, at a length rounded to `step` unless the snapped
+/// point lies on the line already. A guide runs along the line.
+fn along_line(s: Snap, fixed: DVec2, dir: DVec2, step: f64) -> Snap {
+    let t = (s.point - fixed).dot(dir);
+    let foot = fixed + dir * t;
+    if foot.distance(s.point) <= 1e-9 && !s.is_free() {
+        return s;
+    }
+    // A snapped point off the line gives its foot; a free one a round length.
+    let t = if s.is_free() && step > 0.0 { (t / step).round() * step } else { t };
+    let point = fixed + dir * t;
+    let kind = if s.is_free() { SnapKind::Free } else { SnapKind::Alignment };
+    Snap { point, kind, guides: [Some((fixed, point)), (!s.is_free()).then_some((s.point, point))] }
+}
+
 /// Snap distance on screen, points.
 pub(crate) const SNAP_PX: f64 = 10.0;
 
@@ -5111,13 +5127,24 @@ fn select(
     if let (Some(Drag::Grip { id, at_start, fixed }), Some(raw)) = (state.interaction.drag.clone(), raw) {
         ui.ctx().set_cursor_icon(resize_cursor(xf.to_screen(raw) - xf.to_screen(fixed)));
         let level = state.project().element(id).map(|e| e.level);
-        let s = snap_at(state, level, raw, Some(fixed), &[], xf.scale, shift);
+        // An arc wall keeps its bulge: the arc stretches with the end.
+        let bulge = state.project().element(id).and_then(|e| e.as_wall()).map_or(0.0, |w| w.bulge);
+        // Shift holds a straight element on its own line, as Revit does:
+        // the end only lengthens or shortens it, at whatever angle it runs.
+        let line = (shift && bulge == 0.0 && spline_wall_of(state.project(), id).is_none())
+            .then(|| state.project().element(id).and_then(cc_core::wall_ops::line_of))
+            .flatten()
+            .map(|(a, b)| if at_start { a - b } else { b - a })
+            .and_then(|d| d.try_normalize());
+        let s = snap_at(state, level, raw, Some(fixed), &[], xf.scale, shift && line.is_none());
         // A grid's end lines up with the ends of the other grids.
         let is_grid = state.project().element(id).is_some_and(|e| e.category() == Category::Grid);
         let s = if is_grid { align_grid_end(state.project(), Some(id), Some(fixed), raw, s, xf.scale) } else { s };
+        let s = match line {
+            Some(dir) => along_line(s, fixed, dir, round_step(xf.scale)),
+            None => s,
+        };
         draw_snap(painter, xf, s);
-        // An arc wall keeps its bulge: the arc stretches with the end.
-        let bulge = state.project().element(id).and_then(|e| e.as_wall()).map_or(0.0, |w| w.bulge);
         // A spline wall's end moves with its handle (as the engine moves it).
         let spline = spline_wall_of(state.project(), id).map(|(type_id, line, mut spline)| {
             let old = if at_start { spline.ends().map(|e| e.0) } else { spline.ends().map(|e| e.1) };
@@ -5435,6 +5462,24 @@ pub fn rotate_selection(state: &mut AppState) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Shift holds a dragged end on its element's line: a free point's foot
+    /// at a round length, a snapped point's foot exactly, on a slanted line too.
+    #[test]
+    fn shift_holds_an_end_on_its_line() {
+        let dir = DVec2::new(1.0, 1.0).normalize();
+        let fixed = DVec2::ZERO;
+        let free = along_line(Snap::plain(DVec2::new(3.0, 2.0), false), fixed, dir, 0.1);
+        assert!(
+            free.point.perp_dot(dir).abs() < 1e-9
+                && ((free.point.length() * 10.0).round() - free.point.length() * 10.0).abs() < 1e-9
+        );
+        let snapped = along_line(Snap::plain(DVec2::new(4.0, 0.0), true), fixed, dir, 0.1);
+        assert!((snapped.point - DVec2::new(2.0, 2.0)).length() < 1e-9 && snapped.kind == SnapKind::Alignment);
+        // A snap on the line already stays as it is.
+        let on = along_line(Snap::plain(DVec2::new(1.0, 1.0), true), fixed, dir, 0.1);
+        assert_eq!(on.kind, SnapKind::Endpoint);
+    }
 
     /// 100 px per meter: the snap radius is 0.1 m.
     const SCALE: f64 = 100.0;
