@@ -293,6 +293,17 @@ A roof type sets its **covering** and its **framing**, in the type dialog's *Cov
 - **Properties**: the elevation, the cut and fill slopes (*By type*, or the pad's own ratio, shown as 1:n), the area, the cut and fill volumes and the net, any warning (the slopes reach past the terrain), and *Edit Boundary*. The type sets the two ratios. Pad schedules list the elevation, area and volumes, with totals.
 - The pad moves and is deleted with its terrain. IFC export keeps its pads in the terrain's `ConstructCAD_Pads` property set, which import reads back.
 
+## Property lines
+
+The boundary of a lot is a property line: a chain of lines and arcs on a level, open or closed.
+
+- **Massing & Site → Property Line → Property Line** (`PL`) sketches it in a plan with the sketch tools (lines, arcs, rectangles…); it may stay open (one side along a street) or close. *Edit Boundary* redraws it.
+- **Massing & Site → Property Line → By Table** opens a table of courses, one row each: a distance and a bearing from true north, typed as a quadrant bearing (`N 45°30'00" E`, `S 12 15 30 W`, `N45.5E`) or an azimuth in degrees (`225.5`), and, for a curve, its radius and the way it turns (the distance and bearing are then the chord's). Rows are added and removed; a bearing that does not read turns red. Under the table the misclosure (the gap from the end back to the start, with its bearing), the precision (1:N), the area and the perimeter follow what is typed. *OK* makes the line from the start point; with a selected line's *Edit Table…* the same dialog changes it.
+- Bearings are measured from true north as *Site Location* sets it (from project north when the project has no site). The line keeps its place in plan, so turning true north later changes the bearings it shows, not where it lies.
+- A traverse that does not come back within 0.01 m of its start is drawn open, with no area; its properties show the misclosure so a survey that does not close is plain to see.
+- **Plans** of its level draw it in a heavier dash-dot-dot line, with each segment's bearing above it and its distance below (a curve's arc length and radius); *Bearings and distances* in its properties turns the labels off. Its category, *Property lines*, can be hidden or restyled in the view's graphics.
+- **Properties**: area (closed lines), perimeter, number of courses, misclosure and precision. Property line schedules list the area, perimeter and misclosure. No 3D view, section or IFC entity shows it.
+
 ## Railings and their hosts
 
 Curtain walls are walls of a curtain type (a project without one gets one from the wall tool's type list: *+ Curtain Wall*). Their type properties set the vertical and horizontal grids (layout, spacing or number, justification), the panel (glass, solid, empty, or a door, window or other component) and the vertical, horizontal and border mullions. *Architecture → Build → Curtain Grid* edits one wall's grid by clicking it in a plan, elevation or section: *Add Line* (vertical or horizontal; plans add vertical ones), *Remove Line* (the nearest), *Merge/Split Segment* (the piece of a line between two others: the cells on both sides become one panel, or two again) and *Swap Panel* (the panel chosen in the options bar, or the type's again); hovering shows what a click does. A selected curtain wall's properties show its cells, panel count, glazed area and mullion length, and *Reset* puts back the type's lines or panels.
