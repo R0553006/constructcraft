@@ -389,6 +389,7 @@ msg-wall-spline-two-points = 雲形線牆至少需要兩個點
 msg-spline-wall-hosts = 尚不支援在雲形線牆中放置門、窗和壁龕
 hint-hosted = 將游標移至牆上並按一下 · 按空白鍵可反轉開口方向
 hint-hosted-distance = 輸入中心到牆起點的距離 · Tab：到終點 · Enter 放置
+hint-opening-handles = 拖曳側框、窗台或楣樑以調整開口大小 · 在開口內拖曳以移動它
 hint-sketch = 按一下各頂點 · 按一下起點或按 Enter 結束 · 按 Backspace 移除最後一個頂點
 hint-roof-opening = 在屋頂內按一下開口（天井）的各頂點 · 按一下起點或按 Enter 結束
 hint-floor-opening = 在樓板內點選開口（管道間、樓梯井）的頂點 · 點選第一個點或按 Enter 完成

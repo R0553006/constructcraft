@@ -389,6 +389,7 @@ msg-wall-spline-two-points = 样条曲线墙至少需要两个点
 msg-spline-wall-hosts = 暂不支持在样条曲线墙中放置门、窗和壁龛
 hint-hosted = 将光标移到墙上并单击 · 空格键翻转洞口
 hint-hosted-distance = 输入中心到墙起点的距离 · Tab：到终点 · Enter 放置
+hint-opening-handles = 拖动侧框、窗台或过梁以调整洞口大小 · 在洞口内拖动以移动它
 hint-sketch = 单击各顶点 · 单击第一个点或按 Enter 完成 · Backspace 删除最后一个点
 hint-roof-opening = 在屋顶内单击洞口（天井）的各顶点 · 单击第一个点或按 Enter 完成
 hint-floor-opening = 在楼板内单击洞口（竖井、楼梯井）的各顶点 · 单击第一个点或按 Enter 完成

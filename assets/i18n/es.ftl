@@ -389,6 +389,7 @@ msg-wall-spline-two-points = Un muro en spline necesita al menos dos puntos
 msg-spline-wall-hosts = Las puertas, ventanas y nichos aún no se colocan en muros en spline
 hint-hosted = Pase el cursor sobre un muro y haga clic · Espacio invierte la abertura
 hint-hosted-distance = Escriba la distancia del centro al inicio del muro · Tab: al final · Intro inserta
+hint-opening-handles = Arrastre una jamba, el alféizar o el dintel para cambiar el tamaño de la abertura · arrastre dentro de ella para moverla
 hint-sketch = Haga clic en los vértices · haga clic en el primer punto o pulse Enter para terminar · Retroceso quita el último
 hint-roof-opening = Haga clic en los vértices de la abertura (patio) dentro de la cubierta · haga clic en el primer punto o pulse Enter para terminar
 hint-floor-opening = Haga clic en los vértices de la abertura (patinillo, escalera) dentro del suelo · haga clic en el primer punto o pulse Intro para terminar
