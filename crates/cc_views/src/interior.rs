@@ -7,6 +7,8 @@
 //! extent (the side walls' inner faces); up, from the level to the
 //! underside of what covers the space above the marker (a ceiling, the
 //! floor above or a roof), else the room's height, else the level above.
+//! With the view's `surroundings` that crop takes in the walls, floor and
+//! ceiling cut around the space too.
 
 use crate::projected::Frame;
 use cc_core::callout::CropBox;
@@ -22,13 +24,20 @@ const DEFAULT_HEIGHT: f64 = 3.0;
 const MIN_HEADROOM: f64 = 0.5;
 /// Thickest wall the view looks into past the space, meters.
 const MAX_WALL: f64 = 3.0;
+/// What the surroundings of a space take in past the walls, floor and
+/// ceiling cut around it, meters.
+const SURROUNDINGS_PAD: f64 = 0.05;
 
 /// How an interior elevation is drawn: its frame and its crop.
 #[derive(Debug, Clone)]
 pub struct Resolved {
     pub frame: Frame,
-    /// The crop of the drawing (the space's, or the one drawn on the view).
+    /// The crop of the drawing (the space's, with its surroundings when
+    /// the view takes them in, or the one drawn on the view).
     pub crop: Option<CropBox>,
+    /// With automatic extents, the space itself: from its floor to its
+    /// ceiling, across its inner faces.
+    pub space: Option<CropBox>,
 }
 
 /// The frame of an interior elevation without the space: it looks from its
@@ -73,7 +82,8 @@ pub fn resolve(project: &Project, geom: &ModelGeometry, view: &View) -> Option<R
 /// wall's view keeps the stretch of the boundary on the face it shows and
 /// looks to the wall's other face.
 pub fn try_resolve(project: &Project, geom: &ModelGeometry, view: &View) -> Result<Resolved, Unresolved> {
-    let ViewKind::InteriorElevation { marker, face, left, origin, look, auto_extents, .. } = view.kind else {
+    let ViewKind::InteriorElevation { marker, face, left, origin, look, auto_extents, surroundings, .. } = view.kind
+    else {
         return Err(Unresolved::NoMarker);
     };
     let e = project.element(marker).ok_or(Unresolved::NoMarker)?;
@@ -99,18 +109,51 @@ pub fn try_resolve(project: &Project, geom: &ModelGeometry, view: &View) -> Resu
     let depth = far + if wall.is_finite() { wall.clamp(0.0, MAX_WALL) } else { 0.0 } + 0.01;
     let mut frame = frame(view).ok_or(Unresolved::NoMarker)?;
     frame.far = Some(depth);
-    frame.crop_x = Some((xa, xb));
-    let crop = if auto_extents {
+    let (space, crop) = if auto_extents {
         let z0 = project.level_elevation(e.level);
         let top = covered_at(geom, m.position, z0)
             .or_else(|| room_top(project, m.room, z0))
             .or_else(|| level_above(project, z0))
             .unwrap_or(z0 + DEFAULT_HEIGHT);
-        Some(CropBox::new(DVec2::new(xa, z0), DVec2::new(xb, top)))
+        let space = CropBox::new(DVec2::new(xa, z0), DVec2::new(xb, top));
+        let crop = if surroundings { around(project, geom, e.level, m.position, space) } else { space };
+        (Some(space), Some(crop))
     } else {
-        view.crop
+        (None, view.crop)
     };
-    Ok(Resolved { frame, crop: crop.filter(CropBox::is_valid) })
+    // Across, the drawing keeps what the crop does (the walls beside the
+    // space with its surroundings, or as far as a crop dragged by hand), and
+    // no more than the space without a crop.
+    frame.crop_x = Some(match crop.filter(CropBox::is_valid) {
+        Some(c) => (c.min.x, c.max.x),
+        None => (xa, xb),
+    });
+    Ok(Resolved { frame, crop: crop.filter(CropBox::is_valid), space: space.filter(CropBox::is_valid) })
+}
+
+/// `space` (from the floor to the ceiling across the inner faces of a space
+/// around `at` on `level`) with what is cut around it: the thickest wall of
+/// the level beside it, the floor's slab below and the ceiling's or the
+/// floor's above (else as much as that wall), and a little more.
+fn around(project: &Project, geom: &ModelGeometry, level: cc_core::LevelId, at: DVec2, space: CropBox) -> CropBox {
+    let wall = thickest_wall(project, level).clamp(0.0, MAX_WALL);
+    let (z0, top) = (space.min.y, space.max.y);
+    let below = faces_over(geom, at, &[Category::Floor, Category::Foundation], true)
+        .filter(|z| *z < z0 - 1e-6 && *z >= z0 - MAX_WALL)
+        .reduce(f64::max)
+        .map_or(wall, |z| z0 - z);
+    // Above, the slab's top (a floor or roof over a suspended ceiling's
+    // plenum), else the ceiling's own.
+    let top_of = |categories: &[Category]| {
+        faces_over(geom, at, categories, false).filter(|z| *z > top + 1e-6 && *z <= top + MAX_WALL).reduce(f64::min)
+    };
+    let above =
+        top_of(&[Category::Floor, Category::Roof]).or_else(|| top_of(&[Category::Ceiling])).map_or(wall, |z| z - top);
+    let pad = |m: f64| if m.is_finite() { m.max(0.0) + SURROUNDINGS_PAD } else { SURROUNDINGS_PAD };
+    CropBox::new(
+        DVec2::new(space.min.x - pad(wall), z0 - pad(below)),
+        DVec2::new(space.max.x + pad(wall), top + pad(above)),
+    )
 }
 
 /// The extents of `points` seen from `origin` along `look`: the least and
@@ -235,28 +278,36 @@ fn thickest_wall(project: &Project, level: cc_core::LevelId) -> f64 {
 /// The lowest underside of a ceiling, floor or roof over `at`, at least
 /// [`MIN_HEADROOM`] above `z0`.
 fn covered_at(geom: &ModelGeometry, at: DVec2, z0: f64) -> Option<f64> {
-    let mut best: Option<f64> = None;
-    for s in &geom.solids {
-        if !matches!(s.category, Category::Ceiling | Category::Floor | Category::Roof) || s.secondary {
-            continue;
-        }
-        for f in &s.faces {
-            // Faces looking down, over the point.
-            if f.normal.z > -0.1 || f.verts.len() < 3 {
-                continue;
+    faces_over(geom, at, &[Category::Ceiling, Category::Floor, Category::Roof], true)
+        .filter(|z| *z >= z0 + MIN_HEADROOM)
+        .reduce(f64::min)
+}
+
+/// The heights at `at` of the faces of solids of `categories` that look
+/// down (`down`), or up, over that point.
+fn faces_over<'a>(
+    geom: &'a ModelGeometry,
+    at: DVec2,
+    categories: &'a [Category],
+    down: bool,
+) -> impl Iterator<Item = f64> + 'a {
+    geom.solids
+        .iter()
+        .filter(move |s| categories.contains(&s.category) && !s.secondary)
+        .flat_map(|s| &s.faces)
+        .filter_map(move |f| {
+            let facing = if down { f.normal.z < -0.1 } else { f.normal.z > 0.1 };
+            let p0 = *f.verts.first()?;
+            if !facing || f.verts.len() < 3 {
+                return None;
             }
             let plan: Vec<DVec2> = f.verts.iter().map(|v| v.truncate()).collect();
             if !polygon::contains(&plan, at) {
-                continue;
+                return None;
             }
-            let p0 = f.verts[0];
             let z = p0.z - (f.normal.x * (at.x - p0.x) + f.normal.y * (at.y - p0.y)) / f.normal.z;
-            if z.is_finite() && z >= z0 + MIN_HEADROOM && best.is_none_or(|b| z < b) {
-                best = Some(z);
-            }
-        }
-    }
-    best
+            z.is_finite().then_some(z)
+        })
 }
 
 /// The top of room `room`, its height above `z0`.
@@ -273,16 +324,25 @@ fn level_above(project: &Project, z0: f64) -> Option<f64> {
 }
 
 /// Radius of a marker's circle on paper, millimeters.
-const MARKER_RADIUS_MM: f64 = 3.0;
-/// Height of the numbers at its arrows on paper, millimeters.
-const NUMBER_SIZE_MM: f64 = 2.2;
+pub const MARKER_RADIUS_MM: f64 = 5.0;
+/// Height of the labels of its views on paper, millimeters.
+pub const LABEL_SIZE_MM: f64 = 2.5;
+/// Where a side's arrow leaves the circle, and how far its label stands
+/// from the center, in radii: the label inside the circle, clear of the
+/// arrow's base.
+const ARROW_BASE: f64 = 0.8;
+const LABEL_AT: f64 = 0.45;
+/// How far an arrow reaches from its base, in radii.
+const ARROW_LENGTH: f64 = 0.95;
 
 /// The interior elevation markers on `level` in a plan at 1:`scale`: a
-/// circle (the marker, to pick and move) and, for each of its views, a
-/// filled arrow pointing at the wall it shows with the view's number (its
-/// drawing number once on a sheet). A side's arrow stands on the circle; a
-/// wall's stands where its view is cut, in front of the middle of the
-/// wall's stretch of the space (in the view's phase).
+/// circle (the marker, to pick and move) and, for each of its views, an
+/// arrow pointing at the wall it shows (filled or outlined, as the marker
+/// says), labelled with the view's number or letter (its drawing number
+/// once on a sheet). A side's arrow stands out of the circle and its label
+/// is inside the circle behind it; a wall's arrow stands where its view is
+/// cut, in front of the middle of the wall's stretch of the space (in the
+/// view's phase), its label behind it. Labels never lie on an arrow.
 pub(crate) fn marks(
     d: &mut crate::Drawing2D,
     project: &Project,
@@ -295,7 +355,7 @@ pub(crate) fn marks(
         let ElementKind::InteriorMarker(m) = &e.kind else { continue };
         let c = m.position;
         let circle: Vec<DVec2> =
-            (0..24).map(|i| c + DVec2::from_angle(f64::from(i) / 24.0 * std::f64::consts::TAU) * r).collect();
+            (0..32).map(|i| c + DVec2::from_angle(f64::from(i) / 32.0 * std::f64::consts::TAU) * r).collect();
         d.fill(circle.clone(), [255, 255, 255, 255], Some(e.id));
         d.polyline(&circle, true, crate::LineStyle::Annotation, Some(e.id));
         // The space's edges, found once per phase its walls' views are in.
@@ -305,9 +365,13 @@ pub(crate) fn marks(
             let ViewKind::InteriorElevation { origin, look, left, .. } = v.kind else { continue };
             let Some(look) = look.try_normalize() else { continue };
             let across = look.perp();
-            // Where the arrow's base stands, and where its number goes.
-            let (base, text) = match face {
-                Face::Side(_) => (c + look * (r * 0.3), c + look * (r * 0.55)),
+            // Where the arrow's base stands, how wide it is, and where its label goes.
+            let (base, half, text) = match face {
+                Face::Side(_) => {
+                    // Its base a chord of the circle.
+                    let half = (1.0 - ARROW_BASE * ARROW_BASE).max(0.0).sqrt();
+                    (c + look * (r * ARROW_BASE), r * half, c + look * (r * LABEL_AT))
+                }
                 Face::Wall(id) => {
                     let edges = spaces
                         .entry(v.phase)
@@ -318,16 +382,34 @@ pub(crate) fn marks(
                         .and_then(|points| extents(&points, origin, look))
                         .map_or(0.0, |(xa, xb, _)| (xa + xb) * 0.5);
                     let on_plane = origin - across * along;
-                    (on_plane, on_plane - look * (r * 0.7))
+                    (on_plane, r * 0.6, on_plane - look * (r * LABEL_AT))
                 }
             };
-            let arrow = vec![base + across * (r * 0.95), base + look * (r * 1.6), base - across * (r * 0.95)];
-            d.fill(arrow, [0, 0, 0, 255], Some(e.id));
-            // Picked on the arrow's body, clear of the marker's circle.
-            d.interior_arrows.push(crate::InteriorArrow { view, center: base + look * (r * 0.8), radius: r * 0.9 });
+            let arrow = arrow_at(base, look, half, r * ARROW_LENGTH);
+            match m.arrows {
+                cc_core::interior::Arrows::Filled => d.fill(arrow.to_vec(), [0, 0, 0, 255], Some(e.id)),
+                cc_core::interior::Arrows::Outlined => {
+                    // White inside, so it reads over the circle and the model.
+                    d.fill(arrow.to_vec(), [255, 255, 255, 255], Some(e.id));
+                    d.polyline(&arrow, true, crate::LineStyle::Annotation, Some(e.id));
+                }
+            }
+            // Picked on the arrow's body.
+            d.interior_arrows.push(crate::InteriorArrow {
+                view,
+                center: base + look * (r * ARROW_LENGTH * 0.45),
+                radius: r * 0.6,
+            });
             let (drawing, sheet) = crate::plan::section_labels(project, v);
-            let label = if sheet == crate::plan::UNPLACED { number.to_string() } else { drawing };
-            d.text_at(text, label, NUMBER_SIZE_MM, crate::Anchor::Center, 0.0);
+            let label = if sheet == crate::plan::UNPLACED { m.label(number) } else { drawing };
+            d.text_at(text, label, LABEL_SIZE_MM, crate::Anchor::Center, 0.0);
         }
     }
+}
+
+/// The triangle of an arrow from `base` (`half` to each side of it) to its
+/// tip `length` along `look`.
+pub fn arrow_at(base: DVec2, look: DVec2, half: f64, length: f64) -> [DVec2; 3] {
+    let across = look.perp();
+    [base + across * half, base + look * length, base - across * half]
 }

@@ -96,6 +96,8 @@ pub enum Icon {
     Close,
     Room,
     RoomSeparator,
+    PropertyLine,
+    PropertyLineTable,
     Grid,
     Dimension,
     Column,
@@ -210,6 +212,8 @@ pub enum Icon {
     Isolate,
     OverrideGraphics,
     ResetTemporary,
+    RevealHidden,
+    Unhide,
     Phases,
     DesignOptions,
     ActiveOption,
@@ -232,7 +236,7 @@ pub enum Icon {
 
 impl Icon {
     #[cfg(test)]
-    pub const ALL: [Icon; 215] = [
+    pub const ALL: [Icon; 219] = [
         Icon::New,
         Icon::Open,
         Icon::Save,
@@ -316,6 +320,8 @@ impl Icon {
         Icon::Close,
         Icon::Room,
         Icon::RoomSeparator,
+        Icon::PropertyLine,
+        Icon::PropertyLineTable,
         Icon::Grid,
         Icon::Dimension,
         Icon::Column,
@@ -430,6 +436,8 @@ impl Icon {
         Icon::Isolate,
         Icon::OverrideGraphics,
         Icon::ResetTemporary,
+        Icon::RevealHidden,
+        Icon::Unhide,
         Icon::Phases,
         Icon::DesignOptions,
         Icon::ActiveOption,
@@ -536,6 +544,8 @@ impl Icon {
             Icon::Close => include_str!("../../../assets/icons/ui/close.svg"),
             Icon::Room => include_str!("../../../assets/icons/ui/room.svg"),
             Icon::RoomSeparator => include_str!("../../../assets/icons/ui/room-separator.svg"),
+            Icon::PropertyLine => include_str!("../../../assets/icons/ui/property-line.svg"),
+            Icon::PropertyLineTable => include_str!("../../../assets/icons/ui/property-line-table.svg"),
             Icon::Grid => include_str!("../../../assets/icons/ui/grid.svg"),
             Icon::Dimension => include_str!("../../../assets/icons/ui/dimension.svg"),
             Icon::Column => include_str!("../../../assets/icons/ui/column.svg"),
@@ -650,6 +660,8 @@ impl Icon {
             Icon::Isolate => include_str!("../../../assets/icons/ui/isolate.svg"),
             Icon::OverrideGraphics => include_str!("../../../assets/icons/ui/override-graphics.svg"),
             Icon::ResetTemporary => include_str!("../../../assets/icons/ui/reset-temporary.svg"),
+            Icon::RevealHidden => include_str!("../../../assets/icons/ui/reveal-hidden.svg"),
+            Icon::Unhide => include_str!("../../../assets/icons/ui/unhide.svg"),
             Icon::Phases => include_str!("../../../assets/icons/ui/phases.svg"),
             Icon::DesignOptions => include_str!("../../../assets/icons/ui/design-options.svg"),
             Icon::ActiveOption => include_str!("../../../assets/icons/ui/active-option.svg"),

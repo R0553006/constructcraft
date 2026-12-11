@@ -682,6 +682,45 @@ impl<'a> EditCtx<'a> {
                 *look = dir;
             }
         }
+        self.relabel_interior_views();
+    }
+
+    /// Markers whose labels changed in this edit rename their views that
+    /// still end in the old label (`Kitchen 2` becomes `Kitchen B`).
+    fn relabel_interior_views(&mut self) {
+        let labels_of = |e: &Option<crate::Element>| match e.as_ref().map(|e| &e.kind) {
+            Some(crate::ElementKind::InteriorMarker(m)) => Some(m.labels),
+            _ => None,
+        };
+        let changed: BTreeMap<ElementId, (crate::interior::Labels, crate::interior::Labels)> = self
+            .tx
+            .elements
+            .iter()
+            .filter_map(|(id, (before, _))| {
+                let old = labels_of(before)?;
+                let new = labels_of(&self.project.elements.get(id).cloned())?;
+                (old != new).then_some((*id, (old, new)))
+            })
+            .collect();
+        if changed.is_empty() {
+            return;
+        }
+        let renames: Vec<(ViewId, String)> = self
+            .project
+            .views
+            .values()
+            .filter_map(|v| {
+                let ViewKind::InteriorElevation { marker, number, .. } = v.kind else { return None };
+                let (old, new) = changed.get(&marker)?;
+                let stem = v.name.strip_suffix(&old.label(number))?;
+                stem.ends_with(' ').then(|| (v.id, format!("{stem}{}", new.label(number))))
+            })
+            .collect();
+        for (id, name) in renames {
+            if let Some(v) = self.view_mut(id) {
+                v.name = name;
+            }
+        }
     }
 
     /// Keep view graphics consistent with the model: drop overrides of

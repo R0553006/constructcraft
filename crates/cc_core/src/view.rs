@@ -364,6 +364,52 @@ pub struct Viewport {
     pub view: ViewId,
     /// Center of the viewport on the sheet, millimeters from the bottom-left corner.
     pub center: DVec2,
+    /// A schedule split into columns side by side: the tallest column,
+    /// paper millimeters (title and headers included; none: no limit).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_height: Option<f64>,
+    /// A schedule split into columns side by side: its rows balanced over
+    /// this many columns (none: one, unless `max_height` asks for more).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub columns: Option<u32>,
+}
+
+/// Lowest and highest column of a schedule split on a sheet, paper millimeters.
+pub const MIN_SPLIT_HEIGHT: f64 = 10.0;
+pub const MAX_SPLIT_HEIGHT: f64 = 5000.0;
+/// Most columns a schedule splits into on a sheet.
+pub const MAX_SPLIT_COLUMNS: u32 = 50;
+
+impl Viewport {
+    /// `view` placed with its center at `center`, whole.
+    pub fn new(view: ViewId, center: DVec2) -> Self {
+        Self { view, center, max_height: None, columns: None }
+    }
+
+    /// Why the split cannot be kept (`None`: it can), as a message.
+    pub fn check(&self) -> Option<String> {
+        if self.max_height.is_some_and(|h| !(h.is_finite() && (MIN_SPLIT_HEIGHT..=MAX_SPLIT_HEIGHT).contains(&h))) {
+            return Some(format!("max_height must be between {MIN_SPLIT_HEIGHT} and {MAX_SPLIT_HEIGHT} mm"));
+        }
+        if self.columns.is_some_and(|c| !(1..=MAX_SPLIT_COLUMNS).contains(&c)) {
+            return Some(format!("columns must be between 1 and {MAX_SPLIT_COLUMNS}"));
+        }
+        None
+    }
+
+    /// Bring the split into range (out of range: not split); returns how many changed.
+    pub fn repair(&mut self) -> usize {
+        let mut n = 0;
+        if self.max_height.is_some_and(|h| !(h.is_finite() && (MIN_SPLIT_HEIGHT..=MAX_SPLIT_HEIGHT).contains(&h))) {
+            self.max_height = None;
+            n += 1;
+        }
+        if self.columns.is_some_and(|c| !(1..=MAX_SPLIT_COLUMNS).contains(&c)) {
+            self.columns = None;
+            n += 1;
+        }
+        n
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -431,6 +477,11 @@ pub enum ViewKind {
         /// crop drawn on it ([`View::crop`]).
         #[serde(default = "yes")]
         auto_extents: bool,
+        /// With `auto_extents`, the crop also takes in the walls, floor and
+        /// ceiling cut around the space (on for new views; files written
+        /// before it was added keep the crop at the space's inner faces).
+        #[serde(default)]
+        surroundings: bool,
     },
     /// Section line from `start` to `end`; looks to the right of the line.
     Section {

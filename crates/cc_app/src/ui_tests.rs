@@ -5416,6 +5416,19 @@ fn every_dialog_keeps_its_body_inside() {
         ("gltf import".into(), Box::new(|s| s.dialogs.obj_import = Some(std::path::PathBuf::from("a model.glb")))),
         ("grid frame".into(), Box::new(crate::grid_frame_ui::open)),
         (
+            "property line".into(),
+            Box::new(|s| {
+                crate::property_line_ui::open(s);
+                if let Some(d) = s.dialogs.property_line.as_mut() {
+                    // A long table scrolls, and a refused bearing shows in the summary.
+                    let row = d.rows[0].clone();
+                    d.rows.extend(std::iter::repeat_n(row, 30));
+                    d.rows[2].bearing = "not a bearing".into();
+                    d.error = Some("The property line could not be made. ".repeat(6));
+                }
+            }),
+        ),
+        (
             "group rename".into(),
             Box::new(|s| {
                 let g = make_group(s, "A group with a rather long name to rename");
@@ -9533,6 +9546,60 @@ fn interior_elevations_can_keep_their_crop() {
     assert!(v.crop.is_some_and(|c| c.is_valid()), "the crop it had is kept: {:?}", v.crop);
 }
 
+/// Issue #623: an interior elevation shows its crop region with a handle
+/// on each side even while its extents are automatic; dragging one gives
+/// the view its own crop and turns the automatic extents off, in one undo step.
+#[test]
+fn an_interior_elevation_crop_is_dragged_by_its_sides() {
+    let (mut state, room, _) = interior_state();
+    state.selection = [room].into_iter().collect();
+    crate::interior_ui::for_selected_rooms(&mut state);
+    let marker = *state.selection.iter().next().unwrap();
+    let view = state.project().marker_faces(marker)[0].2;
+    state.selection.clear();
+    state.active_view = Some(view);
+    state.set_tool(crate::tools::Tool::Select);
+    let auto = state.drawing(view).unwrap().crop.expect("the automatic crop");
+    let xf_of = move |rect: egui::Rect| crate::paint::Xf {
+        screen: rect.center(),
+        origin: (auto.min + auto.max) * 0.5,
+        scale: 40.0,
+    };
+    let mut harness = themed_harness(state, egui::vec2(600.0, 400.0), egui::Theme::Light, move |ui, state| {
+        let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::click_and_drag());
+        let xf = xf_of(resp.rect);
+        let Some(view) = state.active_view.and_then(|v| state.project().view(v).cloned()) else { return };
+        let Some(drawing) = state.drawing(view.id) else { return };
+        crate::tools::handle(ui, &resp, &painter, state, &view, &xf, &drawing);
+    });
+    harness.run();
+    let xf = xf_of(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(600.0, 400.0)));
+    // The right side's handle, dragged 40 points (1 m) to the left.
+    let from = xf.to_screen(glam::DVec2::new(auto.max.x, (auto.min.y + auto.max.y) * 0.5));
+    let by = egui::vec2(-40.0, 0.0);
+    let press = |h: &mut Harness<'static, AppState>, pos: egui::Pos2, pressed: bool| {
+        h.input_mut().events.push(egui::Event::PointerMoved(pos));
+        let button = egui::PointerButton::Primary;
+        h.input_mut().events.push(egui::Event::PointerButton { pos, button, pressed, modifiers: Default::default() });
+        h.run();
+    };
+    press(&mut harness, from, true);
+    for k in 1..=4 {
+        harness.input_mut().events.push(egui::Event::PointerMoved(from + by * (k as f32 / 4.0)));
+        harness.run();
+    }
+    press(&mut harness, from + by, false);
+    let v = harness.state().project().view(view).unwrap().clone();
+    assert!(matches!(v.kind, cc_core::ViewKind::InteriorElevation { auto_extents: false, .. }), "{:?}", v.kind);
+    let crop = v.crop.expect("its own crop");
+    assert!((crop.max.x - (auto.max.x - 1.0)).abs() < 0.11, "{crop:?} from {auto:?}");
+    assert!((crop.min - auto.min).length() < 1e-9, "the other sides stay: {crop:?} {auto:?}");
+    harness.state_mut().session.doc.undo();
+    let v = harness.state().project().view(view).unwrap().clone();
+    assert!(matches!(v.kind, cc_core::ViewKind::InteriorElevation { auto_extents: true, .. }));
+    assert!(v.crop.is_none(), "one undo step");
+}
+
 /// The tool's options bar picks *One per wall*: a click then makes a view
 /// per wall of the space, and the marker's properties list those walls,
 /// each with its checkbox.
@@ -10126,6 +10193,80 @@ fn the_component_editor_edits_actions_and_parameter_options() {
     harness.run();
     harness.run();
     assert!(harness.state().message.is_empty(), "{}", harness.state().message);
+}
+
+/// Issue #566: *By Table* makes a property line from distances and
+/// bearings; *Edit Table…* reopens the table, and a course that falls short
+/// leaves the line open with its misclosure.
+#[test]
+fn property_line_table_creates_and_edits() {
+    let mut state = sample_state();
+    state.ribbon_tab = RibbonTab::MassingSite;
+    let lines =
+        |s: &AppState| s.project().elements_of(cc_core::Category::PropertyLine).map(|e| e.id).collect::<Vec<_>>();
+    let mut harness = app_harness(state);
+    harness.get_by_role_and_label(Role::Button, &t!("tool-property-line-table")).click();
+    harness.run();
+    assert!(harness.state().dialogs.property_line.is_some());
+    harness.get_by_label(&t!("action-cancel")).click();
+    harness.run();
+    assert!(harness.state().dialogs.property_line.is_none());
+    assert!(lines(harness.state()).is_empty(), "Cancel makes nothing");
+    harness.get_by_role_and_label(Role::Button, &t!("tool-property-line-table")).click();
+    harness.run();
+    harness.get_by_label(&t!("action-ok")).click();
+    harness.run();
+    let made = lines(harness.state());
+    assert_eq!(made.len(), 1, "{}", harness.state().message);
+    let id = made[0];
+    let line = |s: &AppState| match s.project().element(id).map(|e| &e.kind) {
+        Some(cc_core::ElementKind::PropertyLine(l)) => l.clone(),
+        _ => panic!("no property line"),
+    };
+    assert!((line(harness.state()).area().unwrap() - 400.0).abs() < 1e-6);
+    // Edit the table: the last course falls 0.5 m short.
+    crate::property_line_ui::open_edit(harness.state_mut(), id);
+    harness.run();
+    if let Some(d) = harness.state_mut().dialogs.property_line.as_mut() {
+        assert_eq!(d.rows.len(), 4);
+        d.rows[3].distance = 19.5;
+    }
+    harness.run();
+    harness.get_by_label(&t!("action-ok")).click();
+    harness.run();
+    let edited = line(harness.state());
+    assert_eq!(edited.area(), None);
+    assert!((edited.closure(0.0).distance - 0.5).abs() < 1e-9);
+}
+
+/// A property line is sketched like a floor's outline, but may stay open.
+#[test]
+fn an_open_property_line_is_sketched() {
+    use crate::commands::UiCommand;
+    use cc_core::sketch::SketchCurve;
+    use glam::DVec2;
+    let mut state = sample_state();
+    let plan = state.project().views.values().find(|v| v.level().is_some()).map(|v| v.id).unwrap();
+    state.active_view = Some(plan);
+    assert_eq!(UiCommand::Place(cc_core::Category::PropertyLine).unavailable(&state), None);
+    crate::actions::activate_category_tool(&mut state, cc_core::Category::PropertyLine);
+    assert!(state.project().default_type(cc_core::Category::PropertyLine).is_some());
+    let p = |x: f64, y: f64| DVec2::new(x, y);
+    let s = state.sketch.as_mut().unwrap();
+    s.add(vec![
+        SketchCurve::Line { a: p(100.0, 0.0), b: p(130.0, 0.0) },
+        SketchCurve::Line { a: p(130.0, 0.0), b: p(130.0, 20.0) },
+    ]);
+    crate::sketch_mode::finish(&mut state);
+    assert!(state.sketch.is_none(), "{}", state.message);
+    let id = *state.selection.iter().next().unwrap();
+    let Some(cc_core::ElementKind::PropertyLine(l)) = state.project().element(id).map(|e| &e.kind) else {
+        panic!("a property line")
+    };
+    assert!(!l.is_closed());
+    assert!((l.perimeter() - 50.0).abs() < 1e-9);
+    // Edit Boundary reopens its segments.
+    assert_eq!(crate::sketch_mode::boundary_target(&state), Some(id));
 }
 
 /// A wall opening is picked by a click inside its hole in a plan; dragging
