@@ -396,6 +396,7 @@ registry![
         modify::ElementSplit,
         modify::ElementOffset,
         modify::ElementAlign,
+        modify::SectionAlign,
         modify::ElementMoveEnd,
         modify::GridsAlignEnds,
         edit::ElementSet,

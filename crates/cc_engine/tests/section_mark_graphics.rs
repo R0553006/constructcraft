@@ -131,3 +131,45 @@ fn plans_leave_out_the_far_clip_line() {
         Some((DVec2::new(0.0, -4.0), DVec2::new(10.0, -4.0)))
     );
 }
+
+#[test]
+fn a_section_aligns_onto_a_skewed_wall() {
+    let mut s = Session::default();
+    let plan = first_plan(&mut s);
+    // A wall at 30°, its location line through the origin.
+    let dir = DVec2::from_angle(30f64.to_radians());
+    let end = dir * 8.0;
+    let wall = run(&mut s, "wall_create", json!({"start": [0.0, 0.0], "end": end.to_array()}));
+    let wall = wall["id"].as_u64().unwrap();
+    let sec = section(&mut s, [2.0, 5.0], [8.0, 5.0]);
+    run(&mut s, "view_set", json!({"view": sec.0, "params": {"segments": [1.5, 1.5]}}));
+    let before = s.project().view(sec).unwrap().kind.clone();
+    let cc_core::ViewKind::Section { depth, .. } = before else { panic!("a section") };
+    let undo = s.doc.undo_depth();
+
+    // No reference pick: the wall's location line.
+    run(&mut s, "section_align", json!({"section": sec.0, "reference": wall, "pick": [5.0, 5.0]}));
+    assert_eq!(s.doc.undo_depth(), undo + 1, "one undo step");
+    let cc_core::ViewKind::Section { start, end: e, depth: d, segments } = s.project().view(sec).unwrap().kind else {
+        panic!("a section")
+    };
+    // On the wall's line, parallel to it, as long as before, looking the same way as near as it can.
+    for q in [start, e] {
+        assert!(q.perp_dot(dir).abs() < 1e-9, "{q} on the line");
+    }
+    assert!(((e - start).length() - 6.0).abs() < 1e-9);
+    assert!((e - start).normalize().dot(dir) > 0.999, "kept its direction");
+    assert_eq!((d, segments), (depth, Some([1.5, 1.5])));
+    // The plan still marks it, now along the wall.
+    let pens = section_line_pens(&mut s, plan);
+    assert!(!pens.is_empty());
+
+    // Only sections.
+    assert_eq!(
+        fails(&mut s, "section_align", json!({"section": plan.0, "reference": wall})),
+        ErrorCode::InvalidArguments
+    );
+    s.doc.undo();
+    let cc_core::ViewKind::Section { start, .. } = s.project().view(sec).unwrap().kind else { panic!("a section") };
+    assert_eq!(start, DVec2::new(2.0, 5.0));
+}
