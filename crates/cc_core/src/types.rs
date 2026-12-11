@@ -14,6 +14,8 @@ pub enum Category {
     /// Room separation lines: lines in plan that bound rooms like a wall,
     /// with no body (see [`crate::RoomSeparator`]).
     RoomSeparator,
+    /// Property lines: the boundaries of lots on the site (see [`crate::property_line`]).
+    PropertyLine,
     Grid,
     /// Levels as drawn in elevations and sections: a line across the view
     /// with a head (name and elevation) at its ends (see [`crate::level_head`]).
@@ -100,7 +102,7 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Category; 49] = [
+    pub const ALL: [Category; 50] = [
         Category::Wall,
         Category::Door,
         Category::Window,
@@ -127,6 +129,7 @@ impl Category {
         Category::Component,
         Category::Room,
         Category::RoomSeparator,
+        Category::PropertyLine,
         Category::Grid,
         Category::Level,
         Category::Dimension,
@@ -198,7 +201,7 @@ impl Category {
     ];
 
     /// Categories that can be listed in a schedule.
-    pub const SCHEDULABLE: [Category; 28] = [
+    pub const SCHEDULABLE: [Category; 29] = [
         Category::Wall,
         Category::Door,
         Category::Window,
@@ -227,6 +230,7 @@ impl Category {
         Category::Mass,
         Category::Topography,
         Category::Pad,
+        Category::PropertyLine,
     ];
 
     pub fn is_model(self) -> bool {
@@ -252,6 +256,7 @@ impl Category {
             Category::Roof => "category-roof",
             Category::Room => "category-room",
             Category::RoomSeparator => "category-room-separator",
+            Category::PropertyLine => "category-property-line",
             Category::Grid => "category-grid",
             Category::Level => "category-level",
             Category::Dimension => "category-dimension",
@@ -452,6 +457,8 @@ pub enum TypeData {
     Room {},
     /// Room separation lines have no type parameters.
     RoomSeparator {},
+    /// Property lines have no type parameters.
+    PropertyLine {},
     /// Grid line with a bubble of `bubble` paper millimeters, drawn as `style` says.
     Grid {
         bubble: f64,
@@ -777,6 +784,7 @@ impl TypeData {
                 .collect(),
             TypeData::Room {}
             | TypeData::RoomSeparator {}
+            | TypeData::PropertyLine {}
             | TypeData::Grid { .. }
             | TypeData::Dimension { .. }
             | TypeData::Text { .. }
@@ -861,6 +869,7 @@ impl TypeData {
             }
             TypeData::Room {}
             | TypeData::RoomSeparator {}
+            | TypeData::PropertyLine {}
             | TypeData::Grid { .. }
             | TypeData::Dimension { .. }
             | TypeData::Text { .. }
@@ -1092,6 +1101,7 @@ impl ElementType {
             TypeData::Roof { .. } => Category::Roof,
             TypeData::Room {} => Category::Room,
             TypeData::RoomSeparator {} => Category::RoomSeparator,
+            TypeData::PropertyLine {} => Category::PropertyLine,
             TypeData::Grid { .. } => Category::Grid,
             TypeData::Dimension { .. } => Category::Dimension,
             TypeData::Text { .. } => Category::Text,
@@ -1290,6 +1300,7 @@ impl ElementType {
             }
             TypeData::Room {}
             | TypeData::RoomSeparator {}
+            | TypeData::PropertyLine {}
             | TypeData::Grid { .. }
             | TypeData::Dimension { .. }
             | TypeData::Text { .. }

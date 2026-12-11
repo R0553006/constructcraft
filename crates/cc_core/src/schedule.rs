@@ -111,6 +111,8 @@ pub enum ScheduleField {
     BoltCount,
     /// Bolt diameter of a connection.
     BoltDiameter,
+    /// The gap between a property line's end and its start (see [`crate::property_line`]).
+    Misclosure,
     /// Inside diameter of a pipe (its series row's, else its type's own).
     InsideDiameter,
     /// The pipe series of a pipe's type.
@@ -201,6 +203,7 @@ impl ScheduleField {
             ScheduleField::PlateMass => "col-plate-mass",
             ScheduleField::BoltCount => "col-bolt-count",
             ScheduleField::BoltDiameter => "col-bolt-diameter",
+            ScheduleField::Misclosure => "col-misclosure",
         }
     }
 
@@ -285,6 +288,7 @@ impl ScheduleField {
             }
             Category::Topography => &[F::Area, F::Volume, F::Material, F::CutVolume, F::FillVolume],
             Category::Pad => &[F::Elevation, F::Area, F::CutVolume, F::FillVolume],
+            Category::PropertyLine => &[F::Area, F::Perimeter, F::Misclosure],
             Category::Pipe => &[
                 F::Diameter,
                 F::InsideDiameter,
@@ -406,6 +410,7 @@ impl ScheduleField {
             }
             Category::Topography => vec![F::Mark, F::Type, F::Level, F::Area, F::Volume],
             Category::Pad => vec![F::Mark, F::Type, F::Level, F::Elevation, F::Area, F::CutVolume, F::FillVolume],
+            Category::PropertyLine => vec![F::Mark, F::Area, F::Perimeter, F::Misclosure, F::Comments],
             Category::Grid
             | Category::RoomSeparator
             | Category::Level
