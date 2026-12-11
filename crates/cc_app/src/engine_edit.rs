@@ -132,6 +132,8 @@ pub fn view(state: &mut AppState, id: ViewId, key: Option<u64>, f: impl FnOnce(&
             .then(|| new.visual_style.map_or("default", |s| s.name()).to_string()),
         phase_filter: (new.phase_filter != old.phase_filter).then(|| new.phase_filter.map(|f| Ref::Id(f.0))),
         crop,
+        crop_settings: (new.crop_settings != old.crop_settings)
+            .then(|| cc_engine::commands::views::crop_settings_arg(&new.crop_settings)),
         sun: (new.sun != old.sun)
             .then(|| new.sun.as_ref().map(|sun| cc_engine::commands::sun::sun_arg(state.project(), sun))),
         render: (new.render != old.render).then(|| new.render.as_ref().map(json)),

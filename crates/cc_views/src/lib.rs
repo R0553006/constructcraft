@@ -7,6 +7,7 @@
 mod annotate;
 pub mod bar_tags;
 pub mod bending;
+pub mod breaks;
 pub mod cad;
 pub mod callout;
 pub mod component_view;
@@ -82,7 +83,9 @@ pub fn schedule_on_sheet(
     Some(schedule::drawing_split(&table, &view.name, view.scale, label, split))
 }
 
-pub use sheet::{MARGIN, PlacedViewport, Sheet, SheetEnv, compose as compose_sheet, title_block_drawing};
+pub use sheet::{
+    MARGIN, PlacedCrop, PlacedTitle, PlacedViewport, Sheet, SheetEnv, compose as compose_sheet, title_block_drawing,
+};
 pub use sun_path::{SunDiagram, SunLabel, SunLabelKind, SunLine, SunLineKind, SunText, diagram as sun_diagram};
 
 use cc_core::{Project, View, ViewKind};
@@ -161,7 +164,7 @@ pub fn generate_temporary(
         .map(|skip| Indoors::of(project, geom, Some(skip), view.detail));
     let look = Look::of(project, geom, view, skip.as_ref(), indoors.as_ref());
     // The crop of the drawing: the view's own, or an interior elevation's space.
-    let mut crop = view.crop;
+    let mut crop = view.drawn_crop();
     // The space an interior elevation is fitted to, whose floor and ceiling it draws.
     let mut space = None;
     let mut d = match &view.kind {
@@ -214,7 +217,12 @@ pub fn generate_temporary(
             d
         }
         ViewKind::Elevation { direction } => {
-            let mut d = elevation(project, geom, *direction, look);
+            // Far Clipping: measured from the elevation's marker in plan.
+            let far = view.crop_settings.far_clip.and_then(|offset| {
+                let marker = plan::elevation_marker(project, geom, view)?;
+                Some(projected::elevation_depth(*direction, marker) + offset)
+            });
+            let mut d = elevation(project, geom, *direction, far, look);
             rebar_view::draw_all(&mut d, project, geom, view);
             if let Some(frame) = projected::view_frame(view) {
                 level_heads::draw(&mut d, project, view, &frame);
@@ -287,7 +295,18 @@ pub fn generate_temporary(
     }
     underlay(&mut d, project, geom, view);
     if let Some(rect) = crop.filter(|r| r.is_valid() && view.kind.croppable()) {
-        callout::crop(&mut d, project, view.id, rect);
+        let settings = &view.crop_settings;
+        let annotation = callout::Clip::annotation(settings, rect, view.scale);
+        let clip = callout::Clip::new(rect, settings.region(rect));
+        // Crop View off keeps the crop (it may still show) but clips nothing.
+        if settings.active {
+            callout::crop(&mut d, project, view.id, &clip, annotation.as_ref());
+        }
+        // The boundary goes on paper only when asked: on screen the
+        // application draws it over the view (see `Crop Region Visible`).
+        if settings.visible && settings.printed {
+            callout::boundary(&mut d, &clip.outline(), annotation.as_ref());
+        }
         d.crop = Some(rect);
     }
     // The floor and the ceiling of an interior elevation's space, as cut
@@ -357,6 +376,32 @@ fn hole_picks(
             (None, None) => {}
         }
     }
+}
+
+/// How `view` is turned on screen, on sheets and in exports (see
+/// [`cc_core::CropSettings::frame`]): its crop's turn, as a unit vector
+/// (cos, sin); `DVec2::X` for a view without a crop, and for 3D views
+/// (which turn with their camera).
+pub fn view_turn(view: &View) -> glam::DVec2 {
+    if view.kind.holds_callouts() && view.crop.is_some_and(|r| r.is_valid()) {
+        view.crop_settings.turn()
+    } else {
+        glam::DVec2::X
+    }
+}
+
+/// The primitives of `d` turned by `turn` (a unit vector) about the origin,
+/// texts with them: a turned view as it goes on paper.
+pub fn turned(d: &Drawing2D, turn: glam::DVec2) -> Drawing2D {
+    let angle = turn.to_angle();
+    let mut out = d.clone();
+    for prim in &mut out.prims {
+        *prim = prim.mapped(|p| turn.rotate(p));
+        if let Prim::Text { angle: a, .. } = prim {
+            *a += angle;
+        }
+    }
+    out
 }
 
 /// Mark the drawing's datum elements and the ones whose outline yields to

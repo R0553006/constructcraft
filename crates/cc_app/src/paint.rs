@@ -19,16 +19,34 @@ pub struct Xf {
     pub origin: DVec2,
     /// Screen points per drawing unit.
     pub scale: f64,
+    /// How the drawing is turned on screen, a unit vector (cos, sin):
+    /// `DVec2::X` upright (a turned view, see [`cc_views::view_turn`]).
+    pub turn: DVec2,
 }
 
 impl Xf {
     pub fn to_screen(self, p: DVec2) -> Pos2 {
-        let d = (p - self.origin) * self.scale;
+        let d = self.turn.rotate(p - self.origin) * self.scale;
         Pos2::new(self.screen.x + d.x as f32, self.screen.y - d.y as f32)
     }
 
     pub fn to_world(self, s: Pos2) -> DVec2 {
-        self.origin + DVec2::new((s.x - self.screen.x) as f64, (self.screen.y - s.y) as f64) / self.scale
+        self.origin + self.unturn(DVec2::new((s.x - self.screen.x) as f64, (self.screen.y - s.y) as f64)) / self.scale
+    }
+
+    /// A screen direction (y up) as a drawing direction.
+    pub fn unturn(self, v: DVec2) -> DVec2 {
+        DVec2::new(self.turn.x, -self.turn.y).rotate(v)
+    }
+
+    /// The turn as an angle, radians counter-clockwise (texts add it).
+    pub fn angle(self) -> f64 {
+        self.turn.y.atan2(self.turn.x)
+    }
+
+    /// Whether the drawing shows upright.
+    pub fn upright(self) -> bool {
+        self.turn == DVec2::X
     }
 }
 
@@ -333,7 +351,7 @@ pub fn paint_drawing(painter: &Painter, d: &Drawing2D, xf: &Xf, opts: &PaintOpti
             Drawn::Shapes => painter.extend(out.drain(..)),
             Drawn::Text { at, px } => {
                 if let Prim::Text { text, anchor, angle, color, .. } = prim {
-                    paint_text(painter, at, text, px, (*anchor, *angle as f32), *color);
+                    paint_text(painter, at, text, px, (*anchor, (*angle + xf.angle()) as f32), *color);
                 }
             }
         };
@@ -458,7 +476,7 @@ pub(crate) fn prim_shapes(
             // Too small to read: a thin line where the text is, so it is
             // seen to be there (issue #318).
             if (GREEK_PX..MIN_TEXT_PX).contains(&px) {
-                let (a, b) = greek(text, px, at, *anchor, *angle as f32);
+                let (a, b) = greek(text, px, at, *anchor, (*angle + xf.angle()) as f32);
                 if !egui::Rect::from_two_pos(a, b).intersects(clip) {
                     return Drawn::Nothing;
                 }
@@ -622,12 +640,25 @@ mod tests {
         let ctx = egui::Context::default();
         let none = BTreeSet::new();
         let opts = PaintOptions { highlight: &none, px_per_mm: 4.0, mono: None, only: None };
-        let xf = Xf { screen: Pos2::new(0.0, 800.0), origin: DVec2::ZERO, scale };
+        let xf = Xf { screen: Pos2::new(0.0, 800.0), origin: DVec2::ZERO, scale, turn: glam::DVec2::X };
         ctx.begin_pass(egui::RawInput::default());
         paint_drawing(&ctx.layer_painter(egui::LayerId::background()), d, &xf, &opts);
         let mut output = ctx.end_pass();
         output.textures_delta.clear();
         vertices(&ctx.tessellate(output.shapes, output.pixels_per_point))
+    }
+
+    /// A turned view: the drawing turns on screen and back again.
+    #[test]
+    fn a_turned_transform_turns_and_returns() {
+        let turn = DVec2::from_angle(-std::f64::consts::FRAC_PI_2);
+        let xf = Xf { screen: Pos2::new(100.0, 100.0), origin: DVec2::new(1.0, 1.0), scale: 10.0, turn };
+        // A point east of the center shows below it (the model turned a quarter clockwise).
+        let p = xf.to_screen(DVec2::new(2.0, 1.0));
+        assert!((p - Pos2::new(100.0, 110.0)).length() < 1e-4, "{p:?}");
+        let back = xf.to_world(Pos2::new(130.0, 80.0));
+        assert!(xf.to_screen(back).distance(Pos2::new(130.0, 80.0)) < 1e-3);
+        assert!((xf.angle() + std::f64::consts::FRAC_PI_2).abs() < 1e-12 && !xf.upright());
     }
 
     /// Issue #318: a text too small to read still shows, as a line where
@@ -639,7 +670,7 @@ mod tests {
         let mut d = Drawing2D::default();
         d.tag_text(DVec2::new(1.0, 1.0), "2.00", 2.5, cc_views::Anchor::CenterBottom, 0.0, None);
         let clip = egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 800.0));
-        let xf = Xf { screen: Pos2::new(0.0, 800.0), origin: DVec2::ZERO, scale: 100.0 };
+        let xf = Xf { screen: Pos2::new(0.0, 800.0), origin: DVec2::ZERO, scale: 100.0, turn: glam::DVec2::X };
         let drawn = |px_per_mm: f64| {
             let opts = PaintOptions { highlight: &none, px_per_mm, mono: None, only: None };
             let mut budget = Budget::with_left(1000);

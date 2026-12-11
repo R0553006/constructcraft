@@ -8,7 +8,7 @@
 use crate::drawing::{Anchor, Pen};
 use crate::{Drawing2D, LineStyle, Prim};
 use cc_core::title_block::{SheetPieces, TextAnchor};
-use cc_core::{Project, TypeData, View, ViewId, ViewKind, Viewport};
+use cc_core::{CropBox, Project, TypeData, View, ViewId, ViewKind, Viewport};
 use glam::DVec2;
 use std::rc::Rc;
 
@@ -34,7 +34,72 @@ pub struct PlacedViewport {
     /// Center and half extents of the drawing on the sheet, in millimeters.
     pub center: DVec2,
     pub half: DVec2,
+    /// Its title as drawn (schedules, whose title is a row, have none).
+    pub title: Option<PlacedTitle>,
+    /// The crop its sides are dragged by on the sheet (issue #655), when
+    /// the view is cropped by a plain rectangle (not turned, edited into a
+    /// polygon or broken; not a 3D view or a schedule).
+    pub crop: Option<PlacedCrop>,
 }
+
+/// The crop of a placed view, as its sides are dragged on the sheet: the
+/// view's crop, or for a view without one the extents of its drawing.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlacedCrop {
+    /// In the view's coordinates, meters.
+    pub model: CropBox,
+    /// On the sheet, millimeters.
+    pub paper: CropBox,
+}
+
+impl PlacedCrop {
+    /// Millimeters on the sheet per meter of the view.
+    pub fn k(&self) -> f64 {
+        let (m, p) = (self.model.size(), self.paper.size());
+        if m.x > 1e-12 { p.x / m.x } else { 1.0 }
+    }
+
+    /// Where a point of the view lands on the sheet.
+    pub fn to_paper(&self, p: DVec2) -> DVec2 {
+        self.paper.min + (p - self.model.min) * self.k()
+    }
+}
+
+/// A viewport's title on the sheet, millimeters: where it is picked and dragged.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlacedTitle {
+    /// The left end of the line under the title (where the name starts).
+    pub origin: DVec2,
+    /// The right end of that line: its length grip.
+    pub line_end: DVec2,
+    /// The box around the name, the scale and the line.
+    pub min: DVec2,
+    pub max: DVec2,
+}
+
+impl PlacedTitle {
+    pub fn contains(&self, p: DVec2) -> bool {
+        p.cmpge(self.min).all() && p.cmple(self.max).all()
+    }
+}
+
+impl PlacedViewport {
+    /// The box around the drawing and its title, millimeters (what a
+    /// selected or hovered viewport is outlined by).
+    pub fn outline(&self) -> (DVec2, DVec2) {
+        let (lo, hi) = (self.center - self.half, self.center + self.half);
+        match &self.title {
+            Some(t) => (lo.min(t.min), hi.max(t.max)),
+            None => (lo, hi),
+        }
+    }
+}
+
+/// Paper height of a viewport title's name and scale, millimeters.
+const TITLE_MM: f64 = 3.0;
+const TITLE_SCALE_MM: f64 = 2.2;
+/// Pen of the crop boundary drawn on a sheet, millimeters.
+const SHEET_CROP_PEN_MM: f64 = 0.18;
 
 /// A composed sheet.
 #[derive(Debug, Clone, Default)]
@@ -45,7 +110,8 @@ pub struct Sheet {
 }
 
 /// Compose `sheet`; `drawing_of` returns the drawing of a placed view as
-/// its viewport shows it (a schedule split into columns, see
+/// its viewport shows it, as printed: a turned view turned (see
+/// [`crate::turned`]), a schedule split into columns (see
 /// [`crate::schedule_on_sheet`]). A viewport's extent is its whole drawing,
 /// every column of a split schedule.
 pub fn compose(
@@ -78,24 +144,84 @@ pub fn compose(
     for (index, vp) in viewports.iter().enumerate() {
         let Some(view) = project.view(vp.view) else { continue };
         let Some(drawing) = drawing_of(vp) else { continue };
+        // View breaks leave their strips out here.
+        let breaks: &[cc_core::CropBreak] =
+            if view.kind.croppable() && view.crop.is_some() { &view.crop_settings.breaks } else { &[] };
+        let drawing =
+            if breaks.is_empty() { drawing } else { Rc::new(crate::breaks::apply(&drawing, breaks, view.scale)) };
         let (lo, hi) = drawing.bounds().unwrap_or((DVec2::ZERO, DVec2::ONE));
         let k = 1000.0 / view.scale.max(1) as f64;
         let anchor = (lo + hi) * 0.5;
         let map = |p: DVec2| vp.center + (p - anchor) * k;
         d.prims.extend(drawing.prims.iter().map(|prim| prim.mapped(map)));
         let half = (hi - lo) * 0.5 * k;
-        placed.push(PlacedViewport { index, view: vp.view, center: vp.center, half });
+        let plain = view.kind.croppable()
+            && !matches!(view.kind, ViewKind::ThreeD { .. })
+            && breaks.is_empty()
+            && view.crop_settings.rotation == 0.0
+            && view.crop_settings.shape.is_none();
+        let crop = plain
+            .then(|| view.crop.filter(CropBox::is_valid).unwrap_or(CropBox { min: lo, max: hi }))
+            .filter(CropBox::is_valid)
+            .map(|model| PlacedCrop { model, paper: CropBox { min: map(model.min), max: map(model.max) } });
+        // The view's crop, when this sheet shows it (and the view's own
+        // drawing does not carry it already).
+        let settings = &view.crop_settings;
+        if vp.show_crop
+            && !(settings.visible && settings.printed)
+            && view.kind.croppable()
+            && let Some(rect) = view.drawn_crop().filter(cc_core::CropBox::is_valid)
+        {
+            let solid = crate::Pen { weight: Some(SHEET_CROP_PEN_MM), ..Default::default() };
+            let dashed = crate::Pen { pattern: Some(cc_core::LinePattern::Dash), ..solid };
+            let mut outline = Drawing2D::default();
+            let mut ring = |c: &[DVec2], pen: crate::Pen| {
+                for i in 0..c.len() {
+                    let (a, b) = (c[i], c[(i + 1) % c.len()]);
+                    outline.prims.push(Prim::Line {
+                        a,
+                        b,
+                        style: LineStyle::Annotation,
+                        element: None,
+                        pen: Some(pen),
+                    });
+                }
+            };
+            // In the turned view, as the drawing is.
+            let framed: Vec<DVec2> = settings.outline(rect).iter().map(|p| settings.frame(*p)).collect();
+            ring(&framed, solid);
+            if let Some(a) = settings.annotation_rect(rect, view.scale) {
+                ring(&a.corners(), dashed);
+            }
+            // Each part of a broken view is closed at its strip's sides.
+            for (a, b) in crate::breaks::strip_sides(breaks, settings.frame_bounds(rect)) {
+                outline.prims.push(Prim::Line { a, b, style: LineStyle::Annotation, element: None, pen: Some(solid) });
+            }
+            let outline = if breaks.is_empty() { outline } else { crate::breaks::apply(&outline, breaks, view.scale) };
+            d.prims.extend(outline.prims.iter().map(|prim| prim.mapped(map)));
+        }
         // A schedule's title is in its first row.
         if matches!(view.kind, ViewKind::Schedule { .. }) {
+            placed.push(PlacedViewport { index, view: vp.view, center: vp.center, half, title: None, crop: None });
             continue;
         }
-        // Viewport title: name, scale (not for 3D views) and an underline.
-        let title = vp.center + DVec2::new(-half.x, -half.y - 7.0);
-        d.text(title, &view.name, 3.0);
-        if !matches!(view.kind, ViewKind::ThreeD { .. }) {
-            d.text(title - DVec2::new(0.0, 4.0), crate::format::scale_with(&project.units, view.scale), 2.2);
+        // Viewport title: name, scale (not for 3D views) and an underline,
+        // under the drawing's lower left corner unless moved.
+        let title = vp.center + DVec2::new(-half.x, -half.y - 7.0) + vp.title_offset;
+        d.text(title, &view.name, TITLE_MM);
+        let scale = !matches!(view.kind, ViewKind::ThreeD { .. });
+        if scale {
+            d.text(title - DVec2::new(0.0, 4.0), crate::format::scale_with(&project.units, view.scale), TITLE_SCALE_MM);
         }
-        d.line(title + DVec2::new(0.0, -0.8), title + DVec2::new(half.x.min(60.0), -0.8), LineStyle::Cut, None);
+        let line = vp.title_line_mm(half.x);
+        let (start, end) = (title + DVec2::new(0.0, -0.8), title + DVec2::new(line, -0.8));
+        d.line(start, end, LineStyle::Cut, None);
+        // The name's width, roughly (glyphs about 0.6 of the height across).
+        let name_w = view.name.chars().count() as f64 * TITLE_MM * 0.6;
+        let min = title + DVec2::new(-1.0, if scale { -5.0 } else { -2.0 });
+        let max = title + DVec2::new(name_w.max(line) + 1.0, TITLE_MM + 1.0);
+        let placed_title = PlacedTitle { origin: start, line_end: end, min, max };
+        placed.push(PlacedViewport { index, view: vp.view, center: vp.center, half, title: Some(placed_title), crop });
     }
     Some(Sheet { paper, drawing: d, viewports: placed })
 }
@@ -262,6 +388,63 @@ mod tests {
                 .collect();
             assert!(texts.contains(&expected), "{system:?}: {texts:?}");
         }
+    }
+
+    #[test]
+    fn a_viewport_title_moves_and_stretches_on_its_own_and_the_crop_shows_on_request() {
+        use cc_core::{CropBox, Viewport};
+        let mut p = Project::from_template();
+        let plan_id = p.views.values().find(|v| matches!(v.kind, ViewKind::FloorPlan { .. })).unwrap().id;
+        let plan = p.views.get_mut(&plan_id).unwrap();
+        plan.scale = 100;
+        plan.crop = Some(CropBox::new(DVec2::ZERO, DVec2::new(10.0, 5.0)));
+        let name = plan.name.clone();
+        let mut sheet = p.views.values().find(|v| matches!(v.kind, ViewKind::Sheet { .. })).unwrap().clone();
+        let center = DVec2::new(200.0, 150.0);
+        let mut vp = Viewport::new(plan_id, center);
+        // 10 x 5 m at 1:100 is 100 x 50 mm: the title sits 7 mm under the
+        // lower left corner, here moved 20 mm right and 10 mm down.
+        vp.title_offset = DVec2::new(20.0, -10.0);
+        vp.title_line = Some(30.0);
+        vp.show_crop = true;
+        let set = |sheet: &mut View, vp: Viewport| {
+            if let ViewKind::Sheet { viewports, title_block, .. } = &mut sheet.kind {
+                *title_block = None;
+                *viewports = vec![vp];
+            }
+        };
+        set(&mut sheet, vp.clone());
+        let mut drawing = Drawing2D::default();
+        drawing.line(DVec2::ZERO, DVec2::new(10.0, 5.0), LineStyle::Cut, None);
+        let drawing = Rc::new(drawing);
+        let s = compose(&p, &sheet, &env(), |_| Some(drawing.clone())).unwrap();
+        let title = center + DVec2::new(-50.0, -25.0 - 7.0) + DVec2::new(20.0, -10.0);
+        assert!(
+            s.drawing.prims.iter().any(|q| matches!(q, Prim::Text { text, pos, .. } if *text == name && *pos == title))
+        );
+        let placed = s.viewports[0].title.unwrap();
+        assert_eq!(placed.line_end - placed.origin, DVec2::new(30.0, 0.0));
+        assert!(placed.contains(title + DVec2::new(1.0, 1.0)));
+        let (lo, hi) = s.viewports[0].outline();
+        assert!(lo.y <= title.y - 4.0 && hi.y >= center.y + 25.0);
+        // The crop: four thin lines around the drawing.
+        let crop_lines = |s: &Sheet| {
+            s.drawing
+                .prims
+                .iter()
+                .filter(|q| matches!(q, Prim::Line { pen: Some(pen), .. } if pen.weight == Some(SHEET_CROP_PEN_MM)))
+                .count()
+        };
+        assert_eq!(crop_lines(&s), 4);
+        assert!(
+            s.drawing.prims.iter().any(|q| matches!(q, Prim::Line { a, .. } if *a == center - DVec2::new(50.0, 25.0)))
+        );
+        // Off by default.
+        set(&mut sheet, Viewport::new(plan_id, center));
+        let s = compose(&p, &sheet, &env(), |_| Some(drawing.clone())).unwrap();
+        assert_eq!(crop_lines(&s), 0);
+        let placed = s.viewports[0].title.unwrap();
+        assert_eq!(placed.line_end.x - placed.origin.x, 50.0, "half the width, at most 60 mm");
     }
 
     #[test]

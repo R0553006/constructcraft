@@ -19,6 +19,8 @@ mod component_sketch;
 mod connection_ui;
 mod context_menu;
 mod crafthouse;
+mod crop3d;
+mod crop_ui;
 mod curtain_ui;
 mod design_options_ui;
 mod detail_component_ui;

@@ -101,7 +101,7 @@ impl Command for CalloutCreate {
         let p = s.project();
         let parent_id = refs::view(p, &self.parent)?;
         let parent = p.view(parent_id).ok_or_else(|| EngineError::not_found("view"))?.clone();
-        if !parent.kind.croppable() {
+        if !parent.kind.holds_callouts() {
             return Err(EngineError::invalid(t!("msg-callout-parent")));
         }
         let rect = crop_box(self.rect)?;

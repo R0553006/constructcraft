@@ -92,6 +92,8 @@ pub struct View2DState {
     /// "Zoom in region" waits for a window; the drag's start once it began.
     pub zoom_region: bool,
     region_start: Option<egui::Pos2>,
+    /// How the view is turned on screen (see [`cc_views::view_turn`]).
+    pub turn: DVec2,
 }
 
 impl Default for View2DState {
@@ -106,13 +108,19 @@ impl Default for View2DState {
             last_wheel: f64::NEG_INFINITY,
             zoom_region: false,
             region_start: None,
+            turn: DVec2::X,
         }
     }
 }
 
 impl View2DState {
     pub fn xf(&self, rect: Rect) -> Xf {
-        Xf { screen: rect.center(), origin: self.center, scale: self.ppm }
+        Xf { screen: rect.center(), origin: self.center, scale: self.ppm, turn: self.turn }
+    }
+
+    /// A drawing point as the turned view shows it (upright on screen).
+    pub fn framed(&self, p: DVec2) -> DVec2 {
+        self.turn.rotate(p)
     }
 
     /// Remember the current pan/zoom before changing it.
@@ -185,12 +193,14 @@ impl View2DState {
         self.fitted = true;
     }
 
+    /// Zoom to the rectangle from `lo` to `hi` as the view shows it (in a
+    /// turned view, turned with it: see [`Self::framed`]).
     pub fn fit(&mut self, (lo, hi): (DVec2, DVec2), rect: Rect) {
         let size = (hi - lo).max(DVec2::splat(1e-3));
         let margin = 0.85;
         self.ppm = (rect.width() as f64 / size.x).min(rect.height() as f64 / size.y) * margin;
         self.ppm = self.ppm.clamp(1e-3, 1e6);
-        self.center = (lo + hi) * 0.5;
+        self.center = DVec2::new(self.turn.x, -self.turn.y).rotate((lo + hi) * 0.5);
         self.fitted = true;
         self.auto_fit = Some((self.center, self.ppm, rect.size()));
     }
@@ -214,7 +224,7 @@ impl View2DState {
                 }
                 self.last_wheel = now;
                 let d = gesture.pan;
-                self.center += DVec2::new(-d.x as f64, d.y as f64) / self.ppm;
+                self.center += self.xf(rect).unturn(DVec2::new(-d.x as f64, d.y as f64)) / self.ppm;
             }
             let factor = gesture.zoom(0.0025);
             if (factor - 1.0).abs() > 1e-6
@@ -236,7 +246,7 @@ impl View2DState {
         }
         if resp.dragged_by(egui::PointerButton::Middle) {
             let d = resp.drag_delta();
-            self.center += DVec2::new(-d.x as f64, d.y as f64) / self.ppm;
+            self.center += self.xf(rect).unturn(DVec2::new(-d.x as f64, d.y as f64)) / self.ppm;
         }
     }
 
@@ -265,7 +275,7 @@ impl View2DState {
             self.region_start = None;
             if window.width() > 4.0 && window.height() > 4.0 {
                 let xf = self.xf(rect);
-                let (p, q) = (xf.to_world(window.min), xf.to_world(window.max));
+                let (p, q) = (self.framed(xf.to_world(window.min)), self.framed(xf.to_world(window.max)));
                 self.remember();
                 self.fit((p.min(q), p.max(q)), rect);
                 // The window fills the view (no fit margin).
@@ -300,6 +310,17 @@ pub fn zoom(state: &mut AppState, view: ViewId, cmd: ZoomCommand, mm_scale: f64)
     }
 }
 
+/// What a view fits to as it shows on screen: the drawing's bounds, or in
+/// a turned view the crop upright (with its annotation crop), as the turned
+/// view has them.
+fn turned_bounds(view: &cc_core::View, bounds: Option<(DVec2, DVec2)>) -> Option<(DVec2, DVec2)> {
+    let rect = view.crop.filter(|_| cc_views::view_turn(view) != DVec2::X);
+    let Some(rect) = rect else { return bounds };
+    let s = &view.crop_settings;
+    let b = s.annotation_rect(rect, view.scale).unwrap_or_else(|| s.frame_bounds(rect));
+    Some((b.min, b.max))
+}
+
 /// Show a graphical 2D view and run the active tool on it.
 pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId) {
     let Some(view) = state.project().view(view_id).cloned() else { return };
@@ -309,8 +330,10 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId) {
     painter.rect_filled(rect, 0.0, PALETTE.paper);
 
     let st = state.view2d.entry(view_id).or_default();
+    // A turned view turns on screen (about the canvas center, which stays).
+    st.turn = cc_views::view_turn(&view);
     if st.needs_fit(rect) {
-        match drawing.fit_bounds() {
+        match turned_bounds(&view, drawing.fit_bounds()) {
             Some(b) if b.1.distance(b.0) > 0.5 => st.fit(b, rect),
             _ => st.start_empty(view.scale, view.is_drafting()),
         }
@@ -405,6 +428,8 @@ pub struct ViewBar {
     pub scale: Option<u32>,
     pub detail: Option<cc_core::DetailLevel>,
     pub style: Option<cc_core::VisualStyle>,
+    /// Crop View and Crop Region Visible, for views that can be cropped.
+    pub crop: Option<(bool, bool)>,
 }
 
 impl ViewBar {
@@ -419,6 +444,7 @@ impl ViewBar {
             scale: (graphical && !three_d).then_some(view.scale),
             detail: (model || view.is_drafting()).then_some(view.detail),
             style: model.then(|| view.style()),
+            crop: crate::crop_ui::bar_state(view),
         }
     }
 }
@@ -448,7 +474,9 @@ pub fn view_toolbar(
         .map(|t| painter.layout_no_wrap(t.clone(), font.clone(), PALETTE.text_muted).size().x)
         .unwrap_or(0.0);
     let scale_w = if text.is_some() { (text_width + 20.0).max(54.0) } else { 0.0 };
-    let icon_count = [bar_of.detail.is_some(), bar_of.style.is_some()].into_iter().filter(|b| *b).count() as f32;
+    let crop_icons = if bar_of.crop.is_some() { 2.0 } else { 0.0 };
+    let icon_count =
+        [bar_of.detail.is_some(), bar_of.style.is_some()].into_iter().filter(|b| *b).count() as f32 + crop_icons;
     let size = egui::vec2(scale_w + icon_count * ICON_W + 52.0, 28.0);
     let bar = Rect::from_min_size(rect.right_bottom() - size - egui::vec2(12.0, 12.0), size);
     painter.rect_filled(bar.translate(egui::vec2(0.0, 1.0)), 7.0, egui::Color32::from_black_alpha(18));
@@ -554,6 +582,32 @@ pub fn view_toolbar(
         });
         if picked != style {
             crate::engine_edit::view(state, view_id, None, |v| v.visual_style = Some(picked));
+        }
+    }
+
+    // Crop View and Crop Region Visible: toggles, lit while on (the same
+    // switches as the view's Graphics properties).
+    if let Some((crop_on, region_on)) = bar_of.crop {
+        for (what, icon, on, name) in [
+            ("crop_view", Icon::CropView, crop_on, crate::t!("prop-crop-view")),
+            ("crop_region", Icon::CropRegion, region_on, crate::t!("prop-crop-region-visible")),
+        ] {
+            let area = Rect::from_center_size(egui::pos2(x + ICON_W / 2.0, bar.center().y), egui::vec2(24.0, 22.0));
+            x += ICON_W;
+            let r = ui.interact(area, egui::Id::new(("view-bar", what, view_id.0)), Sense::click());
+            if on {
+                painter.rect_filled(area, theme::RADIUS as f32, PALETTE.accent.gamma_multiply(0.18));
+            }
+            hover(area, &r);
+            r.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, on, &name));
+            let color = if on { PALETTE.accent } else { PALETTE.text_muted };
+            icons::paint(&painter, area.shrink(4.0), icon, color);
+            if r.on_hover_text(&name).clicked() {
+                crate::crop_ui::set(state, view_id, None, |s| match what {
+                    "crop_view" => s.active = !on,
+                    _ => s.visible = !on,
+                });
+            }
         }
     }
 

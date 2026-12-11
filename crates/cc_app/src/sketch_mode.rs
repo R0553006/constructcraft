@@ -2019,7 +2019,7 @@ mod tests {
     fn the_spline_tool_draws_through_its_points() {
         let ctx = egui::Context::default();
         let painter = egui::Painter::new(ctx, egui::LayerId::background(), egui::Rect::EVERYTHING);
-        let xf = Xf { screen: egui::Pos2::new(0.0, 800.0), origin: DVec2::ZERO, scale: 100.0 };
+        let xf = Xf { screen: egui::Pos2::new(0.0, 800.0), origin: DVec2::ZERO, scale: 100.0, turn: glam::DVec2::X };
         let p = |x: f64, y: f64| DVec2::new(x, y);
         let mut s = session(Draw::Spline);
         for q in [p(0.0, 0.0), p(1.0, 1.0), p(2.0, 0.0)] {
