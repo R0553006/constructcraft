@@ -529,6 +529,7 @@ registry![
         sun::SunPresetDelete,
         views::SheetPlaceView,
         views::SheetRemoveViewport,
+        views::SheetViewportSet,
         sheets::SheetSet,
         sheets::SheetFields,
         sheets::TitleBlockCreate,

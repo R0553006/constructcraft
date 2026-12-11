@@ -502,6 +502,12 @@ impl Command for ViewSet {
         {
             return Err(EngineError::invalid(message));
         }
+        // A sheet's viewports split within their limits.
+        if let Some(ViewKind::Sheet { viewports, .. }) = &kind
+            && let Some(message) = viewports.iter().find_map(Viewport::check)
+        {
+            return Err(EngineError::invalid(message));
+        }
         let scale = self.scale.as_ref().map(ScaleArg::ratio).transpose()?;
         let phase = self.phase.as_ref().map(|r| refs::phase(p, r)).transpose()?;
         let detail = self.detail.as_deref().map(refs::detail_level).transpose()?;
@@ -788,7 +794,78 @@ impl Command for SheetPlaceView {
             }
             if let Some(ViewKind::Sheet { viewports, .. }) = e.view_mut(sheet_id).map(|v| &mut v.kind) {
                 let center = center.unwrap_or(paper * glam::DVec2::new(0.4, 0.55));
-                viewports.push(Viewport { view, center });
+                viewports.push(Viewport::new(view, center));
+            }
+            Ok(())
+        })?;
+        Ok(view_out(s, sheet_id))
+    }
+}
+
+/// Change a view's viewport on a sheet: move it (`center`), and split a
+/// schedule into columns side by side (`max_height`, `columns`): the rows
+/// that do not fit a column continue at the top of the next one to the
+/// right, each column with the schedule's title and headers, the totals
+/// and a bending schedule's summary only at the end of the last; a group
+/// heading stays with the row after it, and each column holds at least one
+/// row. The viewport's extent on the sheet is all its columns. One undo
+/// step; returns the sheet.
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SheetViewportSet {
+    /// The sheet: id or name.
+    pub sheet: Ref,
+    /// The view placed on it: id or name.
+    pub view: Ref,
+    /// Center of the viewport on the sheet, paper millimeters.
+    #[serde(default)]
+    pub center: Option<Point>,
+    /// Schedules: the tallest column, paper millimeters with the title and
+    /// headers (10 to 5000), or `null` for no limit.
+    #[serde(default, deserialize_with = "refs::nullable", skip_serializing_if = "Option::is_none")]
+    pub max_height: Option<Option<f64>>,
+    /// Schedules: the rows balanced over this many columns (1 to 50; more
+    /// when a column would be taller than `max_height`), or `null` for one.
+    #[serde(default, deserialize_with = "refs::nullable", skip_serializing_if = "Option::is_none")]
+    pub columns: Option<Option<u32>>,
+}
+
+impl Command for SheetViewportSet {
+    const NAME: &'static str = "sheet_viewport_set";
+    const KIND: CommandKind = CommandKind::Edit;
+    fn run(self, s: &mut Session) -> Result<Value> {
+        let p = s.project();
+        let sheet_id = sheet(p, &self.sheet)?;
+        let view = refs::view(p, &self.view)?;
+        let Some(ViewKind::Sheet { viewports, .. }) = p.view(sheet_id).map(|v| &v.kind) else {
+            return Err(EngineError::invalid("not a sheet"));
+        };
+        let index = viewports
+            .iter()
+            .position(|vp| vp.view == view)
+            .ok_or_else(|| EngineError::not_found("the view is not on this sheet"))?;
+        let mut vp = viewports.get(index).cloned().ok_or_else(|| EngineError::not_found("viewport"))?;
+        let splits = self.max_height.is_some() || self.columns.is_some();
+        if splits && !matches!(p.view(view).map(|v| &v.kind), Some(ViewKind::Schedule { .. })) {
+            return Err(EngineError::invalid("only schedules split into columns"));
+        }
+        if let Some(c) = self.center {
+            vp.center = point(c)?;
+        }
+        if let Some(h) = self.max_height {
+            vp.max_height = h;
+        }
+        if let Some(c) = self.columns {
+            vp.columns = c;
+        }
+        if let Some(message) = vp.check() {
+            return Err(EngineError::invalid(message));
+        }
+        edit(s, t!("tx-modify-view"), |e| {
+            if let Some(ViewKind::Sheet { viewports, .. }) = e.view_mut(sheet_id).map(|v| &mut v.kind)
+                && let Some(slot) = viewports.get_mut(index)
+            {
+                *slot = vp;
             }
             Ok(())
         })?;

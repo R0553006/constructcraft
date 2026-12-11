@@ -250,6 +250,11 @@ pub struct Drawing2D {
     /// The levels of an elevation or a section: picked, and their heads
     /// moved, in the view.
     pub levels: Vec<LevelHandle>,
+    /// Areas with nothing drawn in them that pick an element: the holes of
+    /// wall openings, which have no lines of their own where a plan cuts
+    /// through them or in elevations (issue #627). Picked after the lines,
+    /// before the fills.
+    pub pick_areas: Vec<(Vec<DVec2>, ElementId)>,
     /// Lookups over `prims`, built the first time they are needed (see
     /// [`DrawingIndex`]); a copy of the drawing starts without them.
     pub index: DrawingIndex,
@@ -829,6 +834,14 @@ impl Drawing2D {
                 return;
             }
         }
+        // The holes of wall openings, over what is seen through them.
+        if !background {
+            for (pts, id) in &self.pick_areas {
+                if cc_geom::polygon::contains(pts, p) && add(*id, out) {
+                    return;
+                }
+            }
+        }
         for prim in prims.rev() {
             let hit = match prim {
                 // Fully transparent fills only show selection (room areas); they are not picked.
@@ -890,6 +903,14 @@ impl Drawing2D {
             let s = state.entry(id).or_insert((false, true));
             s.0 |= reaches;
             s.1 &= within;
+        }
+        for (pts, id) in &self.pick_areas {
+            let edges = pts.iter().zip(pts.iter().cycle().skip(1));
+            let crosses = edges.take(pts.len()).any(|(a, b)| segment_meets_rect(*a, *b, lo, hi));
+            let reaches = crosses || (pts.len() >= 3 && contains(pts, center)) || pts.iter().any(inside);
+            let s = state.entry(*id).or_insert((false, true));
+            s.0 |= reaches;
+            s.1 &= !pts.is_empty() && pts.iter().all(inside);
         }
         state
             .into_iter()
