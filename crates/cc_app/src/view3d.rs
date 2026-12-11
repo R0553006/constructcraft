@@ -483,6 +483,13 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId, render_state: Op
 
     // The geometry of the view's phase.
     state.session.view_geometry(view_id);
+    // A handle of the wall opening selected alone (or its hole) takes a drag before the view's navigation.
+    let held = match state.view3d.get(&view_id) {
+        Some(v) => {
+            crate::opening_handles::grab_3d(ui, &resp, state, view_id, crate::modify3d::Frame::new(rect, v.camera))
+        }
+        None => false,
+    };
     let geom = state.session.geom_for(view_id);
     let v3 = state.view3d.entry(view_id).or_insert_with(|| {
         let mut v = View3DState::new(camera);
@@ -525,6 +532,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId, render_state: Op
     let shift = ui.input(|i| i.modifiers.shift);
     if resp.drag_started_by(PointerButton::Primary)
         && !zooming
+        && !held
         && state.tool == crate::tools::Tool::Select
         && state.prefs.select_drag_3d != shift
     {
@@ -553,8 +561,8 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId, render_state: Op
     }
     let cam = &mut v3.camera;
     let d = resp.drag_delta();
-    if zooming || v3.select_start.is_some() {
-        // The zoom window and the selection box are not an orbit.
+    if zooming || held || v3.select_start.is_some() {
+        // The zoom window, the selection box and a handle's drag are not an orbit.
     } else if resp.dragged_by(PointerButton::Primary) || (shift && resp.dragged_by(PointerButton::Middle)) {
         orbit(cam, v3.orbit_pivot, d.x as f64 * 0.4, d.y as f64 * 0.4);
         v3.camera_dirty = true;
@@ -594,6 +602,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId, render_state: Op
     if (resp.clicked() || menu_click)
         && !zooming
         && !modifying
+        && !held
         && let Some(pos) = resp.interact_pointer_pos()
     {
         let nx = (pos.x - rect.left()) / rect.width() * 2.0 - 1.0;
@@ -759,6 +768,10 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId, render_state: Op
         let frame = crate::modify3d::Frame::new(rect, camera_now);
         crate::modify3d::handle(ui, &resp, &painter, state, view_id, frame);
         crate::place3d::handle(ui, &resp, &painter, state, view_id, frame);
+    }
+    if !zooming {
+        let frame = crate::modify3d::Frame::new(rect, camera_now);
+        crate::opening_handles::paint_3d(ui, &resp, &painter, state, view_id, frame);
     }
     if let Some(picked) = attach_pick {
         crate::modify::attach_pick(state, picked);

@@ -649,12 +649,13 @@ No parameters.
 
 ### `wall_opening_set`
 
-*edit* — Change the size or the sill of wall openings. A new `width` or `height` gives each opening the wall opening type of its new size (its type when that is the size already, else the first of that size, else a new one made in the same undo step), so the other openings of its old type keep theirs. `sill` moves the openings up or down in their walls.
+*edit* — Change the size or the sill of wall openings. A new `width` or `height` gives each opening the wall opening type of its new size (its type when that is the size already, else the first of that size, else a new one made in the same undo step), so the other openings of its old type keep theirs. `sill` moves the openings up or down in their walls, `offset` along them: with a new `width` it says where the resized opening's center goes, so one jamb can move while the other stays (one undo step for a jamb dragged in a view). An opening is never put past an end of its wall.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
 | `ids` | [id, …] | required | Ids of the wall openings. |
 | `height` | number | optional | New height, meters. |
+| `offset` | number | optional | New distance from the wall's start to the opening's center, along the wall, meters; the opening must lie wholly inside its wall. |
 | `sill` | number | optional | New height of the bottom above the wall's base, meters. |
 | `width` | number | optional | New width along the wall, meters. |
 
@@ -2848,11 +2849,12 @@ No parameters.
 
 ### `type_set`
 
-*edit* — Change a type: its name, its parameters (`params`, merged into what `type_get` shows: layers, sizes, materials, a component's `def`…) and its identity data (`info`: type mark, description, manufacturer, cost…). A column or beam type takes `profile` (a structural profile's name or id; null is refused: these types always point to a profile), `profile_rotation_deg` and `profile_mirror`. `width`/`height` are the box of the turned profile; changing them alone re-points the type to a profile of that section, unturned and unmirrored. A pipe type takes `series` (a pipe series' code, name or id; null makes it a free type) and `size` (a row of the series), its diameter then following the row; a size the series lacks is refused (`unknown_size`). A wall type's `layers` (the whole list, exterior first) each take `material`, `thickness`, `function` and their own vertical extent: `base_offset` (meters from the wall's bottom: positive starts higher, negative runs below; within ±100 m; 0 when left out) and `height` (meters from the layer's own bottom, 0.001 to 1000, never past the wall's top; null or left out: up to the wall's top). Floors and roofs take neither. A text type takes `size` (paper mm), `symbol` (of new leaders) and `color` (`[r, g, b]`, 0–255; null: the annotation ink), and its notes follow. A dimension type's `style` takes `color` (its lines and marks) and `text_color` (its text), each `[r, g, b]` or null for the annotation ink. Changing a component's definition updates every type of that component, each keeping its own parameter values.
+*edit* — Change a type: its name, its parameters (`params`, merged into what `type_get` shows: layers, sizes, materials, a component's `def`…) and its identity data (`info`: type mark, description, manufacturer, cost…). A column or beam type takes `profile` (a structural profile's name or id; null is refused: these types always point to a profile), `profile_rotation_deg` and `profile_mirror`. `width`/`height` are the box of the turned profile; changing them alone re-points the type to a profile of that section, unturned and unmirrored. A pipe type takes `series` (a pipe series' code, name or id; null makes it a free type) and `size` (a row of the series), its diameter then following the row; a size the series lacks is refused (`unknown_size`). A wall type's `layers` (the whole list, exterior first) each take `material`, `thickness`, `function` and their own vertical extent: `base_offset` (meters from the wall's bottom: positive starts higher, negative runs below; within ±100 m; 0 when left out) and `height` (meters from the layer's own bottom, 0.001 to 1000, never past the wall's top; null or left out: up to the wall's top). Floors and roofs take neither. A text type takes `size` (paper mm), `symbol` (of new leaders) and `color` (`[r, g, b]`, 0–255; null: the annotation ink), and its notes follow. A dimension type's `style` takes `color` (its lines and marks) and `text_color` (its text), each `[r, g, b]` or null for the annotation ink. Changing a component's definition updates every type of that component, each keeping its own parameter values. A wall (not curtain), floor, ceiling or roof type takes `coarse_fill`: how its cut is filled at the coarse detail level, where its layers are not drawn (plans and sections); `{"pattern": "none"}` brings back the neutral poche.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
 | `type` | id or name | required | A level, type, view or material: its numeric id or its name. |
+| `coarse_fill` | object | optional | The fill of the cut at the coarse detail level (layered types only): `pattern` (a built-in code or a project fill pattern's name; `none` clears it), `color` and `background` (`[r, g, b]`, 0–255). |
 | `info` | JSON | optional | Fields of the identity data to change, shaped like `info` in `type_get`. |
 | `name` | string | optional | New name (unique in its category). |
 | `params` | JSON | optional | Fields of the type's parameters to change, shaped like `params` in `type_get`. |

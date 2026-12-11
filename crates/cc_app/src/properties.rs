@@ -86,8 +86,12 @@ fn wall_opening_size_row(ui: &mut Ui, state: &mut AppState, id: ElementId, field
         let pending = ui.data_mut(|m| m.remove_temp::<f64>(key));
         if let Some(v) = pending.filter(|v| v.is_finite() && (v - value).abs() > 1e-9) {
             let (width, height) = if field == "width" { (Some(v), None) } else { (None, Some(v)) };
-            let command =
-                cc_engine::commands::wall_opening::WallOpeningSet { ids: vec![id.0], width, height, sill: None };
+            let command = cc_engine::commands::wall_opening::WallOpeningSet {
+                ids: vec![id.0],
+                width,
+                height,
+                ..Default::default()
+            };
             actions::run_command(state, command);
         }
     }

@@ -262,10 +262,65 @@ pub fn generate_temporary(
         d.line(a, b, LineStyle::Cut, None);
         d.line(e, c, LineStyle::Cut, None);
     }
+    hole_picks(&mut d, project, geom, view, &mut resolver);
     // The sun path last, over everything: neither cropped nor overridden.
     sun_path::draw(&mut d, project, geom, view, label);
     pick_ranks(&mut d, project);
     Some(d)
+}
+
+/// The holes of the wall openings the view shows, as areas that pick them
+/// ([`Drawing2D::pick_areas`]): in a floor plan those its cut passes
+/// through (the gap between the cut wall's ends), in elevations and
+/// sections both faces of each; only in walls the drawing shows, and not
+/// where the view's graphics hide wall openings.
+fn hole_picks(
+    d: &mut Drawing2D,
+    project: &Project,
+    geom: &ModelGeometry,
+    view: &View,
+    resolver: &mut graphics::Resolver,
+) {
+    let plan_cut = match view.kind {
+        ViewKind::FloorPlan { level, cut_height, .. } => Some(project.level_elevation(level) + cut_height),
+        ViewKind::Elevation { .. } | ViewKind::Section { .. } | ViewKind::InteriorElevation { .. } => None,
+        _ => return,
+    };
+    let projection = view.projection();
+    if plan_cut.is_none() && projection.is_none() {
+        return;
+    }
+    let holes: Vec<(&cc_geom::WallGeom, &cc_geom::Opening)> =
+        geom.walls.values().flat_map(|g| g.openings.iter().filter(|o| o.plain).map(move |o| (g, o))).collect();
+    if holes.is_empty() {
+        return;
+    }
+    let walls: std::collections::BTreeSet<_> = holes.iter().map(|(g, _)| g.element).collect();
+    let drawn: std::collections::BTreeSet<_> =
+        d.prims_of(&walls).into_iter().filter_map(|i| d.prims.get(i).and_then(Prim::element)).collect();
+    for (g, o) in holes {
+        if !drawn.contains(&g.element) || resolver.style(o.element).is_none() {
+            continue;
+        }
+        match (plan_cut, projection) {
+            (Some(cut_z), _) => {
+                if !(o.z0..o.z1).contains(&cut_z) {
+                    continue;
+                }
+                let lean = g.lean_at(cut_z);
+                let mut area: Vec<_> = g.path(o.u0, o.u1, g.half).into_iter().map(|p| p + lean).collect();
+                area.extend(g.path(o.u0, o.u1, -g.half).into_iter().rev().map(|p| p + lean));
+                d.pick_areas.push((area, o.element));
+            }
+            (None, Some(projection)) => {
+                for v in [g.half, -g.half] {
+                    let face = g.hole_face(o, v).map(|p| projection.project(p.truncate(), p.z));
+                    d.pick_areas.push((face.to_vec(), o.element));
+                }
+            }
+            (None, None) => {}
+        }
+    }
 }
 
 /// Mark the drawing's datum elements and the ones whose outline yields to
