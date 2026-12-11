@@ -347,8 +347,8 @@ mod tests {
     fn project() -> Project {
         let mut p = Project::empty();
         p.levels = vec![
-            Level { id: LevelId(1), name: "Ground".into(), elevation: 0.0 },
-            Level { id: LevelId(2), name: "Upper".into(), elevation: 3.0 },
+            Level { id: LevelId(1), name: "Ground".into(), elevation: 0.0, head_type: None },
+            Level { id: LevelId(2), name: "Upper".into(), elevation: 3.0, head_type: None },
         ];
         let mut add = |id: u64, name: &str, kind: ViewKind| {
             p.views.insert(ViewId(id), View::new(ViewId(id), name, 50, kind));
