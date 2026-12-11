@@ -939,6 +939,7 @@ impl Project {
                     let before = viewports.len();
                     viewports.retain(|vp| view_ids.contains(&vp.view) && vp.center.is_finite());
                     repairs += before - viewports.len();
+                    repairs += viewports.iter_mut().map(crate::Viewport::repair).sum::<usize>();
                     if !size.is_valid() {
                         *size = crate::SheetSize::A3;
                         repairs += 1;

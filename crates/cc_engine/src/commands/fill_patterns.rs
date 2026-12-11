@@ -374,7 +374,7 @@ fn replace_uses(e: &mut cc_core::EditCtx, usage: &PatternUsage, id: FillPatternI
     }
     for t in &usage.types {
         if let Some(ty) = e.type_mut(*t) {
-            fill_pattern::visit_type(&mut ty.data, &mut swap);
+            fill_pattern::visit_element_type(ty, &mut swap);
         }
     }
     for v in &usage.views {

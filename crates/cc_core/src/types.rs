@@ -391,7 +391,7 @@ impl WallFunction {
     }
 }
 
-/// Descriptive data shared by all instances of a type.
+/// Descriptive data, and graphics, shared by all instances of a type.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TypeInfo {
@@ -408,6 +408,12 @@ pub struct TypeInfo {
     pub comments: String,
     /// Unit cost in the project currency.
     pub cost: Option<f64>,
+    /// How the cut of a layered type (walls, floors, ceilings, roofs) is
+    /// filled at the coarse detail level, where its layers are not drawn: a
+    /// pattern and its color. Empty: the neutral poche. See
+    /// [`ElementType::coarse_fill`].
+    #[serde(skip_serializing_if = "crate::PatternFill::is_empty")]
+    pub coarse_fill: crate::PatternFill,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1139,6 +1145,24 @@ impl ElementType {
             TypeData::Topography { .. } => Category::Topography,
             TypeData::Pad { .. } => Category::Pad,
         }
+    }
+
+    /// Whether the type's cut takes a coarse fill ([`TypeInfo::coarse_fill`]):
+    /// walls (not curtain walls), floors, ceilings and roofs.
+    pub fn takes_coarse_fill(&self) -> bool {
+        matches!(
+            self.data,
+            TypeData::Wall { curtain: None, .. }
+                | TypeData::Floor { .. }
+                | TypeData::Ceiling { .. }
+                | TypeData::Roof { .. }
+        )
+    }
+
+    /// The fill of the type's cut at the coarse detail level, when it has
+    /// one (and takes one): `None` draws the neutral poche.
+    pub fn coarse_fill(&self) -> Option<crate::PatternFill> {
+        Some(self.info.coarse_fill).filter(|f| self.takes_coarse_fill() && !f.is_empty())
     }
 
     /// The layers of a layered type (none for curtain walls).

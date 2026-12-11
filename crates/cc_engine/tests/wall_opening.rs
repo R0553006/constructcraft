@@ -207,3 +207,110 @@ fn plans_schedules_and_ifc_show_the_wall_opening() {
     let geom = cc_geom::ModelGeometry::build(&back);
     assert_eq!(geom.walls[&ElementId(w)].openings.len(), 1);
 }
+
+/// A jamb dragged in a view (issue #627): `offset` with `width` moves one
+/// jamb and keeps the other, in one undo step; an opening is never put past
+/// an end of its wall.
+#[test]
+fn wall_opening_set_moves_one_jamb_with_the_offset() {
+    let mut s = Session::default();
+    let w = wall(&mut s);
+    let a = id(&run(&mut s, "wall_opening_create", json!({"wall": w, "offset": 1.0})));
+    let hole = |s: &mut Session| {
+        let g = s.geometry().walls[&ElementId(w)].clone();
+        let o = g.openings.iter().find(|o| o.element == ElementId(a)).unwrap().clone();
+        (o.u0, o.u1)
+    };
+    assert!(close(hole(&mut s).0, 0.55) && close(hole(&mut s).1, 1.45));
+    let steps = s.doc.undo_depth();
+    // The end jamb out to 2.0 m: 1.45 wide, centered at 1.275; the start jamb stays.
+    run(&mut s, "wall_opening_set", json!({"ids": [a], "width": 1.45, "offset": 1.275}));
+    assert_eq!(s.doc.undo_depth(), steps + 1, "one undo step");
+    let (u0, u1) = hole(&mut s);
+    assert!(close(u0, 0.55) && close(u1, 2.0), "{u0} {u1}");
+    // Only moved: the size and the type stay.
+    let ty = s.project().element(ElementId(a)).unwrap().type_id;
+    run(&mut s, "wall_opening_set", json!({"ids": [a], "offset": 3.0}));
+    assert_eq!(s.project().element(ElementId(a)).unwrap().type_id, ty);
+    let (u0, u1) = hole(&mut s);
+    assert!(close(u0, 2.275) && close(u1, 3.725), "{u0} {u1}");
+
+    // Past either end of the 4 m wall: refused, and nothing changes.
+    for args in [json!({"ids": [a], "offset": 3.5}), json!({"ids": [a], "width": 2.0, "offset": 0.5})] {
+        assert_eq!(fails(&mut s, "wall_opening_set", args), ErrorCode::Rejected);
+    }
+    let (u0, u1) = hole(&mut s);
+    assert!(close(u0, 2.275) && close(u1, 3.725), "{u0} {u1}");
+    // Right up to the end is inside.
+    run(&mut s, "wall_opening_set", json!({"ids": [a], "offset": 3.275}));
+    let offset = s.project().element(ElementId(a)).and_then(|e| e.as_hosted()).unwrap().offset;
+    assert!(close(offset, 3.275), "{offset}");
+
+    // Undo puts the jamb back.
+    run(&mut s, "undo", json!({}));
+    run(&mut s, "undo", json!({}));
+    run(&mut s, "undo", json!({}));
+    let (u0, u1) = hole(&mut s);
+    assert!(close(u0, 0.55) && close(u1, 1.45), "{u0} {u1}");
+}
+
+/// A ray through a wall opening's hole picks the opening, which has no
+/// solid of its own (issue #627); beside it the wall is picked, and a
+/// hidden category is not.
+#[test]
+fn a_ray_through_the_hole_picks_the_wall_opening() {
+    use glam::DVec3;
+    let mut s = Session::default();
+    let w = wall(&mut s);
+    let hole = id(&run(&mut s, "wall_opening_create", json!({"wall": w, "offset": 1.0, "sill": 0.5})));
+    let geom = s.geometry();
+    let ray = |x: f64, z: f64, dir: f64| cc_geom::Ray { origin: DVec3::new(x, -5.0 * dir, z), dir: DVec3::Y * dir };
+    // Through the middle of the hole, from either face.
+    for dir in [1.0, -1.0] {
+        let (picked, t) = geom.pick(ray(1.0, 1.5, dir), &[]).unwrap();
+        assert_eq!(picked, ElementId(hole));
+        assert!(close(t, 5.0 - 0.125), "{t}");
+    }
+    // Beside it, below its sill and above its head: the wall.
+    for (x, z) in [(2.5, 1.5), (1.0, 0.25), (1.0, 2.8)] {
+        assert_eq!(geom.pick(ray(x, z, 1.0), &[]).map(|h| h.0), Some(ElementId(w)), "{x} {z}");
+    }
+    // Hidden wall openings let the ray through.
+    assert_eq!(geom.pick(ray(1.0, 1.5, 1.0), &[Category::WallOpening]), None);
+    let (g, o) = geom.hole_of(ElementId(hole)).unwrap();
+    assert_eq!(g.element, ElementId(w));
+    assert!(close(o.z0, 0.5) && close(o.z1, 2.6), "{o:?}");
+}
+
+/// Clicked inside its hole, a wall opening is picked in a plan whose cut
+/// passes through it and in elevations, where nothing of it is drawn
+/// (issue #627); the wall beside it is still the wall.
+#[test]
+fn plans_and_elevations_pick_the_wall_opening_inside_its_hole() {
+    use glam::DVec2;
+    let mut s = Session::default();
+    let w = wall(&mut s);
+    let hole = id(&run(&mut s, "wall_opening_create", json!({"wall": w, "offset": 1.0, "height": 3.0})));
+    let view = plan(&mut s);
+    let d = s.drawing(ViewId(view)).unwrap();
+    assert_eq!(d.hit_test(DVec2::new(1.0, 0.05), 0.01), Some(ElementId(hole)));
+    assert_eq!(d.hit_test(DVec2::new(2.5, 0.05), 0.01), Some(ElementId(w)));
+    // A box around the gap takes it.
+    assert!(d.elements_in(DVec2::new(0.5, -0.2), DVec2::new(1.5, 0.2), true).contains(&ElementId(hole)));
+
+    // Every elevation facing the wall picks it in the middle of the hole.
+    let elevations = run(&mut s, "views_list", json!({"category": "elevation"}));
+    let mut seen = 0;
+    for v in elevations.as_array().unwrap() {
+        let view = ViewId(v["id"].as_u64().unwrap());
+        let Some(projection) = s.project().view(view).unwrap().projection() else { continue };
+        if projection.right.x.abs() < 0.5 {
+            continue;
+        }
+        let at = projection.project(DVec2::new(1.0, 0.0), 1.5);
+        let d = s.drawing(view).unwrap();
+        assert_eq!(d.hit_test(at, 0.01), Some(ElementId(hole)), "{}", v["name"]);
+        seen += 1;
+    }
+    assert!(seen >= 2, "{elevations}");
+}

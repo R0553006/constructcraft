@@ -8,7 +8,8 @@ use crate::t;
 use crate::table::{readonly_row, row, section};
 use crate::theme::{self, PALETTE};
 use cc_core::{
-    ElementType, ElementTypeId, Layer, LayerFunction, ProfileId, ProfileMaterial, TypeData, TypeInfo, WallFunction,
+    ElementType, ElementTypeId, Layer, LayerFunction, Pattern, PatternFill, ProfileId, ProfileMaterial, TypeData,
+    TypeInfo, WallFunction,
 };
 use cc_views::format;
 use egui::{Context, DragValue, RichText, Ui};
@@ -576,6 +577,10 @@ fn parameters(ui: &mut Ui, state: &mut AppState, ty: &ElementType) {
 
     crate::region_ui::type_section(ui, state, ty);
 
+    if ty.takes_coarse_fill() {
+        section(ui, "type-graphics", t!("section-graphics"), |ui| coarse_fill(ui, state, tid, ty.info.coarse_fill));
+    }
+
     if let TypeData::Roof { covering, framing, .. } = &ty.data {
         section(ui, "type-roofing", t!("section-roofing"), |ui| roofing(ui, state, tid, *covering, framing));
     }
@@ -697,6 +702,70 @@ fn roofing(
         });
     }
 }
+
+/// The fill of a layered type's cut at the coarse detail level: a pattern
+/// (none: the neutral poche), its color, and a solid color under its lines.
+fn coarse_fill(ui: &mut Ui, state: &mut AppState, tid: ElementTypeId, fill: PatternFill) {
+    let hint = t!("prop-coarse-fill-hint");
+    let mut pattern = fill.foreground;
+    let picked = crate::table::row_tip(ui, &t!("prop-coarse-pattern"), Some(hint.as_str()), |ui| {
+        crate::fill_patterns_dialog::picker(ui, ("coarse-fill", tid), state.project(), &mut pattern, 150.0)
+    });
+    if picked && pattern != fill.foreground {
+        update(state, tid, "coarse-pattern", |t| {
+            let f = &mut t.info.coarse_fill;
+            if pattern == Pattern::None {
+                *f = PatternFill::default();
+                return;
+            }
+            // A new solid fill starts from the poche it replaces.
+            if fill.is_empty() && pattern == Pattern::Solid {
+                f.foreground_color = COARSE_START;
+            }
+            f.foreground = pattern;
+        });
+        state.session.doc.break_merge();
+    }
+    if fill.foreground == Pattern::None {
+        return;
+    }
+    let mut color = fill.foreground_color;
+    let r = row(ui, &t!("prop-coarse-color"), |ui| ui.color_edit_button_srgb(&mut color));
+    if r.changed() {
+        update(state, tid, "coarse-color", |t| t.info.coarse_fill.foreground_color = color);
+    }
+    finish(state, &r);
+    if fill.foreground == Pattern::Solid {
+        return;
+    }
+    // Pattern lines over white, or over a solid color.
+    let mut on = fill.background == Pattern::Solid;
+    let mut back = fill.background_color;
+    let (toggled, picked) = row(ui, &t!("prop-coarse-background"), |ui| {
+        ui.horizontal(|ui| {
+            let toggled = crate::table::checkbox(ui, &mut on).changed();
+            let picked = on.then(|| ui.color_edit_button_srgb(&mut back));
+            (toggled, picked)
+        })
+        .inner
+    });
+    if toggled {
+        update(state, tid, "coarse-background-on", |t| {
+            let f = &mut t.info.coarse_fill;
+            f.background = if on { Pattern::Solid } else { Pattern::None };
+        });
+        state.session.doc.break_merge();
+    }
+    if let Some(r) = picked {
+        if r.changed() {
+            update(state, tid, "coarse-background", |t| t.info.coarse_fill.background_color = back);
+        }
+        finish(state, &r);
+    }
+}
+
+/// The color a new solid coarse fill starts with: the neutral poche's.
+const COARSE_START: [u8; 3] = [196, 196, 192];
 
 /// Text fields of the type information.
 fn identity(ui: &mut Ui, state: &mut AppState, tid: ElementTypeId, info: &TypeInfo) {

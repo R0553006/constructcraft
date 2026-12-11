@@ -580,8 +580,46 @@ fn appearance_page(ui: &mut Ui, state: &mut AppState, view: ViewId, def: &Schedu
     if done {
         state.session.doc.break_merge();
     }
+    if let Some(bending) = &def.bending {
+        sketch_row(ui, state, view, bending.row_height);
+    }
     ui.add_space(8.0);
     ui.label(theme::muted(t!("schedule-appearance-hint")));
+}
+
+/// A bending schedule's height of the rows with a sketch: automatic (each
+/// as its sketch needs) or one height for all, millimeters.
+fn sketch_row(ui: &mut Ui, state: &mut AppState, view: ViewId, current: Option<f64>) {
+    use cc_core::schedule::{MAX_BENDING_ROW, MIN_BENDING_ROW};
+    ui.add_space(8.0);
+    let mut auto = current.is_none();
+    let mut height = current.unwrap_or(cc_views::bending::SKETCH_ROW);
+    let mut done = false;
+    let mut changed = false;
+    egui::Grid::new("schedule-sketch-row").num_columns(2).spacing([14.0, 8.0]).show(ui, |ui| {
+        ui.label(theme::muted(t!("schedule-sketch-row")));
+        ui.horizontal(|ui| {
+            changed |= ui.checkbox(&mut auto, t!("schedule-sketch-row-auto")).changed();
+            let r = ui.add_enabled(
+                !auto,
+                crate::properties::paper_drag(&mut height).speed(0.1).range(MIN_BENDING_ROW..=MAX_BENDING_ROW),
+            );
+            changed |= r.changed();
+            done |= r.drag_stopped() || r.lost_focus();
+        });
+        ui.end_row();
+    });
+    let new = (!auto).then_some(height);
+    if changed && new != current {
+        update_merged(state, view, 0xb3d0, |d| {
+            if let Some(b) = &mut d.bending {
+                b.row_height = new;
+            }
+        });
+    }
+    if done || (changed && auto != current.is_none()) {
+        state.session.doc.break_merge();
+    }
 }
 
 fn body(ui: &mut Ui, state: &mut AppState, view: ViewId, category: Category, def: &ScheduleDef) {

@@ -10213,4 +10213,68 @@ fn an_open_property_line_is_sketched() {
     assert!((l.perimeter() - 50.0).abs() < 1e-9);
     // Edit Boundary reopens its segments.
     assert_eq!(crate::sketch_mode::boundary_target(&state), Some(id));
+/// A wall opening is picked by a click inside its hole in a plan; dragging
+/// its end jamb widens it with the start jamb kept, and dragging inside it
+/// moves it along the wall, each in one undo step (issue #627).
+#[test]
+fn wall_opening_jambs_are_dragged_in_a_plan() {
+    let mut state = sample_state();
+    let run = |state: &mut AppState, name: &str, args: serde_json::Value| state.session.execute(name, args).unwrap();
+    let wall =
+        run(&mut state, "wall_create", serde_json::json!({"start": [60.0, 0.0], "end": [64.0, 0.0], "height": 3.0}));
+    let wall = cc_core::ElementId(wall["id"].as_u64().unwrap());
+    let hole = run(&mut state, "wall_opening_create", serde_json::json!({"wall": wall.0, "offset": 1.0}));
+    let hole = cc_core::ElementId(hole["id"].as_u64().unwrap());
+    let level = state.project().element(wall).unwrap().level;
+    let architectural = |v: &&cc_core::View| matches!(v.kind, cc_core::ViewKind::FloorPlan { level: l, structural: false, mep: None, .. } if l == level);
+    let plan = state.project().views.values().find(architectural).map(|v| v.id).unwrap();
+    state.active_view = Some(plan);
+    state.tool = crate::tools::Tool::Select;
+    let origin = glam::DVec2::new(62.0, 0.0);
+    let mut harness = pick_harness_at(state, origin);
+    harness.run();
+    let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, PICK_SIZE);
+    let xf = crate::paint::Xf { screen: rect.center(), origin, scale: PICK_SCALE };
+    let at = |u: f64| xf.to_screen(glam::DVec2::new(60.0 + u, 0.0));
+    let button = |h: &mut Harness<'static, AppState>, pos: egui::Pos2, pressed: bool| {
+        let (button, modifiers) = (egui::PointerButton::Primary, egui::Modifiers::NONE);
+        h.input_mut().events.push(egui::Event::PointerButton { pos, button, pressed, modifiers });
+        h.run();
+    };
+    let drag = |h: &mut Harness<'static, AppState>, from: egui::Pos2, to: egui::Pos2| {
+        h.input_mut().events.push(egui::Event::PointerMoved(from));
+        h.run();
+        button(h, from, true);
+        for k in 1..=4 {
+            h.input_mut().events.push(egui::Event::PointerMoved(from + (to - from) * (k as f32 / 4.0)));
+            h.run();
+        }
+        button(h, to, false);
+    };
+    let placed = |h: &Harness<'static, AppState>| {
+        let e = h.state().project().element(hole).unwrap();
+        let width = h.state().project().element_type(e.type_id).and_then(|t| t.opening_size()).unwrap().0;
+        (e.as_hosted().unwrap().offset, width)
+    };
+
+    // A click in the gap selects the opening.
+    harness.input_mut().events.push(egui::Event::PointerMoved(at(1.0)));
+    harness.run();
+    button(&mut harness, at(1.0), true);
+    button(&mut harness, at(1.0), false);
+    assert_eq!(harness.state().selection.iter().copied().collect::<Vec<_>>(), vec![hole]);
+
+    // The end jamb from 1.45 to 2.0 m: 1.45 wide, the start jamb at 0.55 kept.
+    let steps = harness.state().session.doc.undo_depth();
+    drag(&mut harness, at(1.45), at(2.0));
+    assert_eq!(harness.state().session.doc.undo_depth(), steps + 1, "one undo step");
+    let (offset, width) = placed(&harness);
+    assert!((width - 1.45).abs() < 1e-9 && (offset - 1.275).abs() < 1e-9, "{offset} {width}");
+
+    // Dragged inside the hole 1 m along the wall: moved, same size.
+    drag(&mut harness, at(1.0), at(2.0));
+    assert_eq!(harness.state().session.doc.undo_depth(), steps + 2, "one undo step");
+    let (offset, width) = placed(&harness);
+    assert!((width - 1.45).abs() < 1e-9 && (offset - 2.275).abs() < 1e-9, "{offset} {width}");
+    assert_eq!(harness.state().selection.iter().copied().collect::<Vec<_>>(), vec![hole], "still selected");
 }
