@@ -126,6 +126,15 @@ fn check_layer_extents(data: &TypeData) -> Result<()> {
     }
 }
 
+/// A mark type's `params` with its style's `line_style` given by code
+/// resolved (see `view_mark_type_create`).
+fn mark_patch(p: &cc_core::Project, mut patch: Value) -> Result<Value> {
+    if let Some(style) = patch.get("style") {
+        patch["style"] = super::view_marks::resolve_line_style(p, style)?;
+    }
+    Ok(patch)
+}
+
 pub(crate) fn type_out(s: &Session, id: ElementTypeId) -> Value {
     super::query::type_json(s, id).unwrap_or_else(|| json!({ "id": id.0 }))
 }
@@ -151,6 +160,8 @@ pub(crate) fn type_out(s: &Session, id: ElementTypeId) -> Value {
 /// (`[r, g, b]`, 0–255; null: the annotation ink), and its notes follow.
 /// A dimension type's `style` takes `color` (its lines and marks) and
 /// `text_color` (its text), each `[r, g, b]` or null for the annotation ink.
+/// A view mark type's `style` takes what `view_mark_type_create` does, its
+/// `line_style` by code or name.
 /// Changing a component's definition updates every type of that component,
 /// each keeping its own parameter values.
 /// A wall (not curtain), floor, ceiling or roof type takes `coarse_fill`:
@@ -234,6 +245,10 @@ impl Command for TypeSet {
             return Err(EngineError::invalid(format!("the name '{name}' is empty or already used")));
         }
         let params = self.params.as_ref().map(|patch| profile_patch(p, &ty.data, patch)).transpose()?;
+        let params = match (params, &ty.data) {
+            (Some(patch), TypeData::ViewMark { .. }) => Some(mark_patch(p, patch)?),
+            (params, _) => params,
+        };
         let params = params.map(|patch| super::pipes::pipe_patch(p, &ty.data, patch)).transpose()?;
         let mut data = params.as_ref().map(|patch| patch_variant(&ty.data, patch)).transpose()?;
         // A pipe type's size must be a row of its series (checked before the
@@ -241,6 +256,9 @@ impl Command for TypeSet {
         if let Some(d) = &data {
             super::pipes::check_size(p, d)?;
             check_layer_extents(d)?;
+            if let TypeData::ViewMark { style, .. } = d {
+                super::view_marks::check_style(p, style)?;
+            }
         }
         // A new roof covering brings the framing it usually lies on, if none was chosen.
         if let (

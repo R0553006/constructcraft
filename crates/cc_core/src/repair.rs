@@ -937,6 +937,7 @@ impl Project {
                     let before = viewports.len();
                     viewports.retain(|vp| view_ids.contains(&vp.view) && vp.center.is_finite());
                     repairs += before - viewports.len();
+                    repairs += viewports.iter_mut().map(crate::Viewport::repair).sum::<usize>();
                     if !size.is_valid() {
                         *size = crate::SheetSize::A3;
                         repairs += 1;
@@ -1132,6 +1133,15 @@ impl Project {
             };
             if !style.exists(styles) {
                 *style = crate::LineStyleRef::default();
+                repairs += 1;
+            }
+        }
+        // Section marks drawn with a style that is gone go back to their own pen.
+        for ty in self.types.values_mut() {
+            if let TypeData::ViewMark { style, .. } = &mut ty.data
+                && style.line_style.is_some_and(|r| !r.exists(styles))
+            {
+                style.line_style = None;
                 repairs += 1;
             }
         }

@@ -11,7 +11,7 @@ use crate::registry::{Command, CommandKind};
 use crate::session::Session;
 use crate::t;
 use cc_core::detail::{DetailStyle, LineStyleDef, LineStyleRef, MAX_LINE_STYLES, MAX_WEIGHT_MM, MIN_WEIGHT_MM};
-use cc_core::{ElementKind, LinePattern, LineStyleId, Project};
+use cc_core::{ElementKind, LinePattern, LineStyleId, Project, TypeData};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -30,7 +30,7 @@ pub fn pattern_code(p: LinePattern) -> &'static str {
     }
 }
 
-fn pattern_arg(code: &str) -> Result<LinePattern> {
+pub(crate) fn pattern_arg(code: &str) -> Result<LinePattern> {
     LinePattern::ALL.into_iter().find(|p| pattern_code(*p).eq_ignore_ascii_case(code.trim())).ok_or_else(|| {
         let codes: Vec<&str> = LinePattern::ALL.iter().map(|p| pattern_code(*p)).collect();
         EngineError::invalid(format!("unknown line pattern '{code}' ({})", codes.join(", ")))
@@ -68,13 +68,14 @@ fn style_json(p: &Project, s: &LineStyleDef) -> Value {
         "color": s.color,
         "pattern": pattern_code(s.pattern),
         "built_in": false,
-        "used_by": p.line_style_users(s.id).len(),
+        "used_by": p.line_style_use_count(s.id),
     })
 }
 
 /// The line styles detail lines and region boundaries can use: the
 /// built-in ones (by code) and the project's (by name), each with its
-/// weight on paper (mm), color, dash pattern and how many elements use it.
+/// weight on paper (mm), color, dash pattern and how many elements and
+/// section mark types use it.
 #[derive(Debug, Deserialize, Serialize, JsonSchema, Default)]
 #[serde(deny_unknown_fields)]
 pub struct LineStylesList {}
@@ -93,6 +94,10 @@ impl Command for LineStylesList {
                     _ => false,
                 })
                 .count()
+                + p.types
+                    .values()
+                    .filter(|t| matches!(&t.data, TypeData::ViewMark { style, .. } if style.line_style == Some(r)))
+                    .count()
         };
         let built_in = DetailStyle::ALL.iter().map(|b| {
             json!({
@@ -201,7 +206,9 @@ impl Command for LineStyleSet {
 
 /// Delete a project line style. The detail lines and region boundaries
 /// drawn with it move to `replace_with` (a built-in code or another
-/// project style's name; default `thin`) in the same undo step.
+/// project style's name; default `thin`) in the same undo step; section
+/// mark types drawn with it move to `replace_with` too, or, without one,
+/// go back to their own section line pen.
 #[derive(Debug, Deserialize, Serialize, JsonSchema, Default)]
 #[serde(deny_unknown_fields)]
 pub struct LineStyleDelete {
@@ -227,6 +234,10 @@ impl Command for LineStyleDelete {
         }
         let users = p.line_style_users(id);
         let old = Some(LineStyleRef::Project(id));
+        // Section marks drawn with it take the replacement too, or without one
+        // their own pen (as repair leaves a mark type whose style is gone).
+        let marks = p.line_style_mark_types(id);
+        let mark_style = self.replace_with.is_some().then_some(with);
         edit(s, t!("tx-line-style-delete"), |e| {
             for u in &users {
                 match e.element_mut(*u).map(|x| &mut x.kind) {
@@ -237,9 +248,14 @@ impl Command for LineStyleDelete {
                     _ => {}
                 }
             }
+            for &t in &marks {
+                if let Some(TypeData::ViewMark { style, .. }) = e.type_mut(t).map(|t| &mut t.data) {
+                    style.line_style = mark_style;
+                }
+            }
             e.line_styles_mut().remove(&id);
             Ok(())
         })?;
-        Ok(json!({ "deleted": id.0, "moved": users.len() }))
+        Ok(json!({ "deleted": id.0, "moved": users.len() + marks.len() }))
     }
 }
