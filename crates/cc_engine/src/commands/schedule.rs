@@ -120,8 +120,12 @@ impl Command for ScheduleGet {
 /// footers and totals), `totals` shows or hides the totals row, and
 /// `appearance` is how the table is drawn on sheets and exports
 /// (`grid_lines`, `outline`, `show_title`, `show_headers`, and the
-/// `title_size`, `header_size` and `text_size` in millimeters). One undo
-/// step; returns the definition as `schedule_get` does.
+/// `title_size`, `header_size` and `text_size` in millimeters). A bending
+/// schedule's `bending` options change by a patch too (`partitions`,
+/// `group_by_partition`, `waste_percent`, `row_height`: the height of every
+/// row with a sketch in millimeters, 4 to 50, `null` for each row as its
+/// sketch needs). One undo step; returns the definition as `schedule_get`
+/// does.
 #[derive(Debug, Deserialize, Serialize, JsonSchema, Default)]
 #[serde(deny_unknown_fields)]
 pub struct ScheduleSet {
@@ -150,6 +154,10 @@ pub struct ScheduleSet {
     /// How the table looks on paper: a patch over `{grid_lines, outline, show_title, show_headers, title_size, header_size, text_size}`.
     #[serde(default)]
     pub appearance: Option<Value>,
+    /// A bending schedule's options: a patch over `{partitions, group_by_partition, waste_percent, row_height}`
+    /// (`row_height`: millimeters, 4 to 50, or `null` for each row as its sketch needs).
+    #[serde(default)]
+    pub bending: Option<Value>,
 }
 
 impl Command for ScheduleSet {
@@ -216,6 +224,22 @@ impl Command for ScheduleSet {
             super::merge(&mut value, patch);
             let appearance: ScheduleAppearance = part(&value, "appearance")?;
             def.appearance = appearance;
+        }
+        if let Some(patch) = &self.bending {
+            let Some(current) = &def.bending else {
+                return Err(EngineError::invalid("not a bending schedule (see `bending_schedule_create`)"));
+            };
+            const KEYS: [&str; 4] = ["partitions", "group_by_partition", "waste_percent", "row_height"];
+            let Some(keys) = patch.as_object() else {
+                return Err(EngineError::invalid("bending: expected an object"));
+            };
+            if let Some(k) = keys.keys().find(|k| !KEYS.contains(&k.as_str())) {
+                return Err(EngineError::invalid(format!("bending: unknown field '{k}'")));
+            }
+            let mut value = serde_json::to_value(current).unwrap_or(Value::Null);
+            super::merge(&mut value, patch);
+            let options: cc_core::BendingOptions = part(&value, "bending")?;
+            def.bending = Some(options);
         }
         if let Some(message) = def.check() {
             return Err(EngineError::invalid(message));

@@ -406,6 +406,21 @@ impl Session {
         self.schedules.clear();
     }
 
+    /// The drawing of a view as `vp` shows it on a sheet: printed, a
+    /// schedule split into columns when the viewport says so.
+    fn viewport_drawing(&mut self, vp: &cc_core::Viewport) -> Option<Rc<Drawing2D>> {
+        let split = cc_views::ScheduleSplit { max_height: vp.max_height, columns: vp.columns };
+        let schedule = matches!(self.doc.project.view(vp.view).map(|v| &v.kind), Some(ViewKind::Schedule { .. }));
+        if !schedule || split.is_none() {
+            return self.printed_drawing(vp.view);
+        }
+        self.sync_units();
+        let key = self.sync_view(vp.view);
+        let v = self.doc.project.view(vp.view)?;
+        let geom = self.geom_of(key);
+        Some(Rc::new(cc_views::schedule_on_sheet(&self.doc.project, geom, v, split, &crate::i18n::tr)?))
+    }
+
     /// Composition of a sheet in paper millimeters (cached per revision).
     pub fn sheet(&mut self, view: ViewId) -> Option<Rc<cc_views::Sheet>> {
         let rev = self.doc.revision();
@@ -422,8 +437,10 @@ impl Session {
         };
         let ViewKind::Sheet { viewports, .. } = &sheet_view.kind else { return None };
         let drawings: HashMap<ViewId, Rc<Drawing2D>> =
-            viewports.iter().filter_map(|vp| Some((vp.view, self.printed_drawing(vp.view)?))).collect();
-        let s = Rc::new(cc_views::compose_sheet(&self.doc.project, &sheet_view, &env, |v| drawings.get(&v).cloned())?);
+            viewports.iter().filter_map(|vp| Some((vp.view, self.viewport_drawing(vp)?))).collect();
+        let s = Rc::new(cc_views::compose_sheet(&self.doc.project, &sheet_view, &env, |vp| {
+            drawings.get(&vp.view).cloned()
+        })?);
         self.sheets.insert(view, (rev, s.clone()));
         Some(s)
     }

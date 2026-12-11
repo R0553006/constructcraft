@@ -8,7 +8,7 @@
 use crate::drawing::{Anchor, Pen};
 use crate::{Drawing2D, LineStyle, Prim};
 use cc_core::title_block::{SheetPieces, TextAnchor};
-use cc_core::{Project, TypeData, View, ViewId, ViewKind};
+use cc_core::{Project, TypeData, View, ViewId, ViewKind, Viewport};
 use glam::DVec2;
 use std::rc::Rc;
 
@@ -44,12 +44,15 @@ pub struct Sheet {
     pub viewports: Vec<PlacedViewport>,
 }
 
-/// Compose `sheet`; `drawing_of` returns the drawing of a placed view.
+/// Compose `sheet`; `drawing_of` returns the drawing of a placed view as
+/// its viewport shows it (a schedule split into columns, see
+/// [`crate::schedule_on_sheet`]). A viewport's extent is its whole drawing,
+/// every column of a split schedule.
 pub fn compose(
     project: &Project,
     sheet: &View,
     env: &SheetEnv,
-    mut drawing_of: impl FnMut(ViewId) -> Option<Rc<Drawing2D>>,
+    mut drawing_of: impl FnMut(&Viewport) -> Option<Rc<Drawing2D>>,
 ) -> Option<Sheet> {
     let ViewKind::Sheet { viewports, title_block, .. } = &sheet.kind else { return None };
     let paper = sheet.paper_mm()?;
@@ -74,7 +77,7 @@ pub fn compose(
     let mut placed = Vec::new();
     for (index, vp) in viewports.iter().enumerate() {
         let Some(view) = project.view(vp.view) else { continue };
-        let Some(drawing) = drawing_of(vp.view) else { continue };
+        let Some(drawing) = drawing_of(vp) else { continue };
         let (lo, hi) = drawing.bounds().unwrap_or((DVec2::ZERO, DVec2::ONE));
         let k = 1000.0 / view.scale.max(1) as f64;
         let anchor = (lo + hi) * 0.5;
@@ -237,7 +240,7 @@ mod tests {
 
     #[test]
     fn viewport_titles_write_the_scale_as_the_project_does() {
-        use cc_core::{MeasurementSystem, Viewport};
+        use cc_core::MeasurementSystem;
         for (system, expected) in [(MeasurementSystem::Metric, "1:50"), (MeasurementSystem::Imperial, "1/4\" = 1'-0\"")]
         {
             let p = Project::from_template_system(system, &|_| None);
@@ -245,7 +248,7 @@ mod tests {
             let mut sheet = p.views.values().find(|v| matches!(v.kind, ViewKind::Sheet { .. })).unwrap().clone();
             if let ViewKind::Sheet { viewports, title_block, .. } = &mut sheet.kind {
                 *title_block = None;
-                *viewports = vec![Viewport { view: plan.id, center: DVec2::new(200.0, 150.0) }];
+                *viewports = vec![Viewport::new(plan.id, DVec2::new(200.0, 150.0))];
             }
             let s = compose(&p, &sheet, &env(), |_| Some(Rc::new(Drawing2D::default()))).unwrap();
             let texts: Vec<&str> = s

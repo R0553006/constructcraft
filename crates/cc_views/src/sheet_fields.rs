@@ -241,7 +241,7 @@ mod tests {
         }
         let place = |p: &mut Project, ids: &[ViewId]| {
             if let Some(ViewKind::Sheet { viewports, .. }) = p.views.get_mut(&ViewId(9001)).map(|v| &mut v.kind) {
-                *viewports = ids.iter().map(|&view| cc_core::Viewport { view, center: glam::DVec2::ZERO }).collect();
+                *viewports = ids.iter().map(|&view| cc_core::Viewport::new(view, glam::DVec2::ZERO)).collect();
             }
         };
         place(&mut p, &plans[..1]);
