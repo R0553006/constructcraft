@@ -1136,6 +1136,15 @@ impl Project {
                 repairs += 1;
             }
         }
+        // Section marks drawn with a style that is gone go back to their own pen.
+        for ty in self.types.values_mut() {
+            if let TypeData::ViewMark { style, .. } = &mut ty.data
+                && style.line_style.is_some_and(|r| !r.exists(styles))
+            {
+                style.line_style = None;
+                repairs += 1;
+            }
+        }
         repairs
     }
 }
