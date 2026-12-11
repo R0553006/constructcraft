@@ -389,6 +389,7 @@ msg-wall-spline-two-points = Ściana splajnowa wymaga co najmniej dwóch punktó
 msg-spline-wall-hosts = Drzwi, okien i nisz nie można jeszcze umieszczać w ścianach splajnowych
 hint-hosted = Najedź na ścianę i kliknij · Spacja odwraca otwór
 hint-hosted-distance = Wpisz odległość od środka do początku ściany · Tab: do końca · Enter wstawia
+hint-opening-handles = Przeciągnij ościeże, parapet lub nadproże, aby zmienić rozmiar otworu · przeciągnij wewnątrz, aby go przesunąć
 hint-sketch = Kliknij wierzchołki · kliknij pierwszy punkt lub naciśnij Enter, aby zakończyć · Backspace usuwa ostatni
 hint-roof-opening = Kliknij wierzchołki otworu (dziedzińca) wewnątrz dachu · kliknij pierwszy punkt lub naciśnij Enter, aby zakończyć
 hint-floor-opening = Kliknij wierzchołki otworu (szacht, klatka schodowa) w stropie · kliknij pierwszy punkt lub naciśnij Enter, aby zakończyć

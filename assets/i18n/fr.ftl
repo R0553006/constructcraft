@@ -389,6 +389,7 @@ msg-wall-spline-two-points = Un mur en spline demande au moins deux points
 msg-spline-wall-hosts = Les portes, fenêtres et niches ne sont pas encore placées dans les murs en spline
 hint-hosted = Survolez un mur et cliquez · Espace retourne l'ouverture
 hint-hosted-distance = Tapez la distance du centre au début du mur · Tab : à sa fin · Entrée place
+hint-opening-handles = Faites glisser un tableau, l'appui ou le linteau pour redimensionner l'ouverture · faites glisser à l'intérieur pour la déplacer
 hint-sketch = Cliquez les sommets · cliquez le premier point ou appuyez sur Entrée pour terminer · Retour arrière supprime le dernier
 hint-roof-opening = Cliquez les sommets de l'ouverture (patio) dans le toit · cliquez le premier point ou appuyez sur Entrée pour terminer
 hint-floor-opening = Cliquez sur les sommets de la trémie (gaine, escalier) dans le plancher · cliquez sur le premier point ou appuyez sur Entrée pour terminer

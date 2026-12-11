@@ -1151,7 +1151,7 @@ impl ModelGeometry {
                     .find_map(|j| Some((j, embedded_in(&lines[i], &lines[j])?)));
                 let Some((j, (u0, u1))) = host else { continue };
                 let (z0, z1) = (project.wall_base_z(e, w), project.wall_top_z(e, w));
-                embedded.push((j, Opening { element: e.id, u0, u1, z0, z1 }));
+                embedded.push((j, Opening { element: e.id, u0, u1, z0, z1, plain: false }));
                 lines[i].join_start = false;
                 lines[i].join_end = false;
             }
@@ -1323,7 +1323,10 @@ impl ModelGeometry {
                         }
                         // A niche with no depth cuts nothing.
                         (ElementKind::Niche(_), None) => {}
-                        _ => openings.push(Opening { element: h.id, u0, u1, z0, z1 }),
+                        _ => {
+                            let plain = matches!(h.kind, ElementKind::WallOpening(_));
+                            openings.push(Opening { element: h.id, u0, u1, z0, z1, plain })
+                        }
                     }
                 }
                 openings.extend(embedded.iter().filter(|(j, _)| *j == i).map(|(_, o)| o.clone()));
@@ -1649,7 +1652,30 @@ impl ModelGeometry {
                 best = Some((t, i));
             }
         }
-        best.and_then(|(t, i)| Some((self.solids.get(i)?.element, t)))
+        let solid = best.and_then(|(t, i)| Some((self.solids.get(i)?.element, t)));
+        // A ray through a wall opening's hole meets no solid of it: the box it empties stands for it.
+        let mut nearest = solid;
+        for hole in self.holes() {
+            let limit = nearest.map_or(f64::INFINITY, |(_, t)| t);
+            if let Some(t) = hole.raycast_within(ray, limit)
+                && t < limit
+                && accept(&hole)
+            {
+                nearest = Some((hole.element, t));
+            }
+        }
+        nearest
+    }
+
+    /// The boxes the plain wall openings empty through their walls (see
+    /// [`WallGeom::hole_solid`]): drawn by nothing, picked in their place.
+    pub fn holes(&self) -> impl Iterator<Item = Solid> + '_ {
+        (self.walls.values()).flat_map(|g| g.openings.iter().filter(|o| o.plain).map(move |o| g.hole_solid(o)))
+    }
+
+    /// The hole of plain wall opening `id` and the wall it is in.
+    pub fn hole_of(&self, id: ElementId) -> Option<(&WallGeom, &crate::wall::Opening)> {
+        self.walls.values().find_map(|g| Some((g, g.openings.iter().find(|o| o.plain && o.element == id)?)))
     }
 }
 

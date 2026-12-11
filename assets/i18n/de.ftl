@@ -389,6 +389,7 @@ msg-wall-spline-two-points = Eine Spline-Wand braucht mindestens zwei Punkte
 msg-spline-wall-hosts = Türen, Fenster und Nischen werden noch nicht in Spline-Wände gesetzt
 hint-hosted = Über eine Wand fahren und klicken · Leertaste spiegelt die Öffnung
 hint-hosted-distance = Abstand von der Mitte zum Wandanfang eingeben · Tab: zum Ende · Eingabe setzt
+hint-opening-handles = Eine Laibung, die Brüstung oder den Sturz ziehen, um die Öffnung zu ändern · innen ziehen, um sie zu verschieben
 hint-sketch = Die Eckpunkte klicken · zum Abschließen den ersten Punkt klicken oder Enter drücken · Rücktaste entfernt den letzten
 hint-roof-opening = Die Eckpunkte der Öffnung (Innenhof) im Dach klicken · zum Abschließen den ersten Punkt klicken oder Enter drücken
 hint-floor-opening = Eckpunkte der Öffnung (Schacht, Treppenloch) in der Decke anklicken · ersten Punkt anklicken oder Eingabe drücken, um abzuschließen
