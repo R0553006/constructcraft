@@ -492,10 +492,13 @@ fn value_cached(project: &Project, geom: &ModelGeometry, e: &Element, field: Sch
             ElementKind::Shaft(s) => Value::Area(polygon::area(&s.outline)),
             ElementKind::Pad(p) => Value::Area(polygon::area(&p.outline)),
             ElementKind::Topography(_) => geom.topographies.get(&e.id).map_or(Value::Missing, |g| Value::Area(g.area)),
+            // Only a closed property line has an area.
+            ElementKind::PropertyLine(l) => l.area().map_or(Value::Missing, Value::Area),
             _ => e.sketch().map_or(Value::Missing, |s| Value::Area(polygon::area(s))),
         },
         F::Perimeter => match &e.kind {
             ElementKind::Room(_) => room_boundary.map_or(Value::Missing, |b| Value::Length(polygon::perimeter(b))),
+            ElementKind::PropertyLine(l) => Value::Length(l.perimeter()),
             _ => e.sketch().map_or(Value::Missing, |s| Value::Length(polygon::perimeter(s))),
         },
         F::Volume => match &e.kind {
@@ -697,6 +700,10 @@ fn value_cached(project: &Project, geom: &ModelGeometry, e: &Element, field: Sch
             let text = format!("Ø {}", format::size(g.bolt_diameter, format::MetricSize::Mm(0)));
             Value::Measured(text, g.bolt_diameter)
         }),
+        F::Misclosure => match &e.kind {
+            ElementKind::PropertyLine(l) => Value::Length(l.closure(0.0).distance),
+            _ => Value::Missing,
+        },
         F::Number => match &e.kind {
             ElementKind::Room(r) => text(&r.number),
             _ => Value::Missing,

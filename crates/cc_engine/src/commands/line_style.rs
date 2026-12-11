@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 /// Longest style name accepted.
 const MAX_NAME: usize = 100;
 
-/// A dash pattern's code: `solid`, `dash`, `short_dash`, `dot` or `dash_dot`.
+/// A dash pattern's code: `solid`, `dash`, `short_dash`, `dot`, `dash_dot` or `dash_dot_dot`.
 pub fn pattern_code(p: LinePattern) -> &'static str {
     match p {
         LinePattern::Solid => "solid",
@@ -27,6 +27,7 @@ pub fn pattern_code(p: LinePattern) -> &'static str {
         LinePattern::ShortDash => "short_dash",
         LinePattern::Dot => "dot",
         LinePattern::DashDot => "dash_dot",
+        LinePattern::DashDotDot => "dash_dot_dot",
     }
 }
 
@@ -123,7 +124,7 @@ pub struct LineStyleCreate {
     /// Color `[r, g, b]`, 0 to 255 (default black).
     #[serde(default)]
     pub color: Option<[u8; 3]>,
-    /// Dash pattern: solid (default), dash, short_dash, dot or dash_dot.
+    /// Dash pattern: solid (default), dash, short_dash, dot, dash_dot or dash_dot_dot.
     #[serde(default)]
     pub pattern: Option<String>,
 }
@@ -166,7 +167,7 @@ pub struct LineStyleSet {
     /// Color `[r, g, b]`.
     #[serde(default)]
     pub color: Option<[u8; 3]>,
-    /// Dash pattern: solid, dash, short_dash, dot or dash_dot.
+    /// Dash pattern: solid, dash, short_dash, dot, dash_dot or dash_dot_dot.
     #[serde(default)]
     pub pattern: Option<String>,
 }
