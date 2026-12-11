@@ -3755,6 +3755,8 @@ schedule-title-size = 標題文字
 schedule-header-size = 欄標題文字
 schedule-text-size = 列文字
 schedule-appearance-hint = 外觀適用於圖紙與匯出。
+schedule-sketch-row = 含草圖列的高度
+schedule-sketch-row-auto = 自動（依各鋼筋的草圖）
 
 sun-mode-still = 靜態
 sun-mode-single-day = 單日

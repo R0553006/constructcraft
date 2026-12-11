@@ -374,7 +374,9 @@ impl Command for BarLengthCheck {
 /// `waste_percent`, the weight with the waste added). Totals add the bars
 /// exactly. It is placed on sheets, exported (`view_export`) and written to
 /// CSV (`schedule_export_csv`, shapes as codes such as `L 30-470`) like any
-/// schedule; `view_set` changes its `def.bending` options later.
+/// schedule; on sheets each row with a sketch is as tall as its shape
+/// needs (a straight bar's row compact) unless `row_height` gives one
+/// height; `schedule_set` (`bending`) or `view_set` change its options later.
 #[derive(Debug, Deserialize, Serialize, JsonSchema, Default)]
 #[serde(deny_unknown_fields)]
 pub struct BendingScheduleCreate {
@@ -393,6 +395,10 @@ pub struct BendingScheduleCreate {
     /// Hide the totals row of the marks (default false).
     #[serde(default)]
     pub hide_totals: bool,
+    /// Height of every row with a sketch on sheets, millimeters (4 to 50;
+    /// default: each row as its sketch needs, a straight bar's compact).
+    #[serde(default)]
+    pub row_height: Option<f64>,
 }
 
 impl Command for BendingScheduleCreate {
@@ -403,6 +409,7 @@ impl Command for BendingScheduleCreate {
             partitions: self.partitions.iter().map(|p| p.trim().to_string()).collect(),
             group_by_partition: self.group_by_partition,
             waste_percent: self.waste_percent.map(|w| finite(w, "waste_percent")).transpose()?,
+            row_height: self.row_height.map(|h| finite(h, "row_height")).transpose()?,
         };
         if let Some(message) = options.check() {
             return Err(EngineError::invalid(message));

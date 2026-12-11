@@ -3755,6 +3755,8 @@ schedule-title-size = Testo del titolo
 schedule-header-size = Testo delle intestazioni
 schedule-text-size = Testo delle righe
 schedule-appearance-hint = L'aspetto vale per le tavole e le esportazioni.
+schedule-sketch-row = Altezza delle righe con schizzo
+schedule-sketch-row-auto = Automatica (dallo schizzo di ogni barra)
 
 sun-mode-still = Statico
 sun-mode-single-day = Un giorno

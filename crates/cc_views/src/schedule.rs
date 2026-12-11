@@ -42,6 +42,9 @@ pub struct Table {
     pub align: Vec<cc_core::ColumnAlign>,
     /// How the table looks on paper.
     pub appearance: cc_core::ScheduleAppearance,
+    /// Height of every row with a sketch on paper, millimeters (none: each
+    /// as its sketch needs, [`crate::bending::sketch_row_height`]).
+    pub sketch_row: Option<f64>,
 }
 
 impl Table {
@@ -1002,6 +1005,7 @@ pub fn schedule_where(
             .collect(),
         align: shown.iter().map(|&i| formats.get(i).map(|f| f.align).unwrap_or_default()).collect(),
         appearance: def.appearance,
+        sketch_row: None,
     }
 }
 
@@ -1143,6 +1147,28 @@ pub const MAX_DRAWN_ROWS: usize = 2000;
 /// Space between a table and the one under it, millimeters.
 const TABLE_GAP: f64 = 6.0;
 
+/// Space between the columns of a schedule split on a sheet, millimeters.
+pub const SPLIT_GAP: f64 = 6.0;
+
+/// How a schedule placed on a sheet splits into columns side by side
+/// (`cc_core::Viewport::max_height`, `columns`): none of either draws it
+/// whole.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Split {
+    /// Tallest column, paper millimeters (the title and headers included).
+    pub max_height: Option<f64>,
+    /// The rows balanced over this many columns (more when a column would
+    /// be taller than `max_height`).
+    pub columns: Option<u32>,
+}
+
+impl Split {
+    /// Whether it splits nothing.
+    pub fn is_none(&self) -> bool {
+        self.max_height.is_none_or(|h| !h.is_finite()) && self.columns.is_none_or(|c| c <= 1)
+    }
+}
+
 /// A schedule as a drawing, for sheets: a title row, the headers, one row
 /// per element and the totals, ruled like a table, then any table under it
 /// (a bending schedule's summary) with its caption. Sizes are paper
@@ -1150,13 +1176,40 @@ const TABLE_GAP: f64 = 6.0;
 /// places it at its printed size; numbers are right-aligned, and `label`
 /// translates the headers and the key cells. Group headings run across
 /// their row; rows with a bar's sketch are as tall as it needs.
-pub fn drawing(table: &Table, title: &str, scale: u32, label: &dyn Fn(&str) -> String) -> crate::Drawing2D {
+///
+/// Split into columns side by side as `split` says (whole by default): the rows
+/// that do not fit a column continue at the top of the next one to the
+/// right, [`SPLIT_GAP`] apart, each column with the title and the headers;
+/// the totals and the table under it (the bending summary) end the last
+/// column. A group heading stays with the row after it, and a column holds
+/// at least one row however low it may be.
+pub fn drawing_split(
+    table: &Table,
+    title: &str,
+    scale: u32,
+    label: &dyn Fn(&str) -> String,
+    split: Split,
+) -> crate::Drawing2D {
     let mut d = crate::Drawing2D::default();
     let k = scale.max(1) as f64 / 1000.0;
-    let bottom = draw_table(&mut d, table, title, 0.0, k, label);
-    if let Some(under) = &table.summary {
+    let main = Layout::of(table, title, label);
+    let under = table.summary.as_ref().map(|under| {
         let caption = under.caption.map(label).unwrap_or_default();
-        draw_table(&mut d, under, &caption, bottom - TABLE_GAP, k, label);
+        Layout::of(under, &caption, label)
+    });
+    // What ends the last column: the totals, then the table under it.
+    let tail = main.totals_height() + under.as_ref().map_or(0.0, |u| TABLE_GAP + u.height(0..u.rows.len(), true));
+    let chunks = main.chunks(split, tail);
+    let mut x = 0.0;
+    let last = chunks.len().saturating_sub(1);
+    for (i, range) in chunks.into_iter().enumerate() {
+        let bottom = main.draw(&mut d, table, range, i == last, glam::DVec2::new(x, 0.0), k);
+        if i == last
+            && let (Some(u), Some(under_table)) = (&under, &table.summary)
+        {
+            u.draw(&mut d, under_table, 0..u.rows.len(), true, glam::DVec2::new(x, bottom - TABLE_GAP), k);
+        }
+        x += main.width() + SPLIT_GAP;
     }
     d
 }
@@ -1164,166 +1217,294 @@ pub fn drawing(table: &Table, title: &str, scale: u32, label: &dyn Fn(&str) -> S
 /// A drawn row: its texts, whether it is a heading, its sketch.
 type DrawnRow<'a> = (Vec<String>, bool, Option<&'a (usize, crate::bending::BarSketch)>);
 
-/// Draw `table` with its title row from height `top` (paper millimeters)
-/// down, as its appearance says; returns where it ends.
-fn draw_table(
-    d: &mut crate::Drawing2D,
-    table: &Table,
-    title: &str,
-    top: f64,
-    k: f64,
-    label: &dyn Fn(&str) -> String,
-) -> f64 {
-    use crate::{Anchor, LineStyle};
-    use cc_core::ColumnAlign;
-    let look = {
-        let mut a = table.appearance;
-        a.repair();
-        a
-    };
-    let (text_size, header_size, title_size) = (look.text_size, look.header_size, look.title_size);
-    // Rows grow with their text.
-    let row_for = |size: f64| ROW.max(size * 2.0);
-    let at = |x: f64, y: f64| glam::DVec2::new(x, y) * k;
-    let headers: Vec<String> = table.header_texts(label);
-    let cell_text = |c: &Cell| match c {
-        Cell::Text(t) => t.clone(),
-        Cell::Key(key) => label(key),
-    };
-    let mut rows: Vec<DrawnRow> = table
-        .rows
-        .iter()
-        .take(MAX_DRAWN_ROWS)
-        .map(|r| (r.cells.iter().map(&cell_text).collect(), r.heading, r.sketch.as_ref()))
-        .collect();
-    if table.rows.len() > MAX_DRAWN_ROWS {
-        let more = (table.rows.len() - MAX_DRAWN_ROWS).to_string();
-        rows.push((vec![format!("… +{more}")], false, None));
-    }
-    let totals = (!table.totals.is_empty()).then(|| table.totals.clone());
-    let columns = headers.len().max(1);
-    let sketched: Vec<usize> = rows.iter().filter_map(|(_, _, s)| s.map(|s| s.0)).collect();
-    // Each column as wide as its longest text (an estimate from the
-    // character count; texts are proportional), within the limits; a
-    // column of sketches as wide as they need. Headings run across.
-    let widths: Vec<f64> = (0..columns)
-        .map(|c| {
-            let texts = rows.iter().filter(|(_, heading, sketch)| !heading && sketch.is_none_or(|s| s.0 != c));
-            let longest = texts
-                .map(|(r, ..)| r.get(c))
-                .chain(totals.iter().map(|t| t.get(c)))
-                .flatten()
-                .map(|t| t.chars().count())
-                .max()
-                .unwrap_or(0);
-            let header = if look.show_headers { headers.get(c).map_or(0, |h| h.chars().count()) } else { 0 };
-            let needed = (longest as f64 * text_size).max(header as f64 * header_size) * 0.6 + 2.0 * PAD;
-            let width = needed.clamp(MIN_COLUMN, MAX_COLUMN.max(MIN_COLUMN * text_size / TEXT));
-            if sketched.contains(&c) { width.max(crate::bending::SKETCH_WIDTH) } else { width }
-        })
-        .collect();
-    let width: f64 = widths.iter().sum();
-    // Row heights: the title, the headers, the rows, the totals.
-    let lead = usize::from(look.show_title) + usize::from(look.show_headers);
-    let mut heights = Vec::new();
-    if look.show_title {
-        heights.push(row_for(title_size));
-    }
-    if look.show_headers {
-        heights.push(row_for(header_size));
-    }
-    let body_row = row_for(text_size);
-    heights.extend(
-        rows.iter().map(|(_, _, s)| if s.is_some() { crate::bending::SKETCH_ROW.max(body_row) } else { body_row }),
-    );
-    if totals.is_some() {
-        heights.push(body_row);
-    }
-    let mut ys = vec![top];
-    for h in &heights {
-        ys.push(ys.last().copied().unwrap_or(top) - h);
-    }
-    let bottom = ys.last().copied().unwrap_or(top);
-    let lines = heights.len();
+/// A table laid out on paper: its texts, its columns' widths and its rows'
+/// heights (millimeters), ready to be drawn whole or in pieces.
+struct Layout<'a> {
+    look: cc_core::ScheduleAppearance,
+    title: String,
+    headers: Vec<String>,
+    rows: Vec<DrawnRow<'a>>,
+    totals: Option<Vec<String>>,
+    widths: Vec<f64>,
+    /// Height of the title row and of the headers' row (zero when not shown).
+    title_h: f64,
+    header_h: f64,
+    /// Height of each of `rows`, and of the totals row.
+    row_h: Vec<f64>,
+    body_row: f64,
+}
 
-    // The title, centered in its row.
-    if look.show_title
-        && let (Some(&y0), Some(&y1)) = (ys.first(), ys.get(1))
-    {
-        d.text_at(at(width / 2.0, (y0 + y1) / 2.0 - title_size / 2.0), title, title_size, Anchor::CenterBottom, 0.0);
-    }
-    // Rules: the frame, and the lines under the title, the headers and above
-    // the totals stronger than those between rows.
-    for (r, y) in ys.iter().enumerate() {
-        let edge = r == 0 || r == lines;
-        let strong = edge || r <= lead || (totals.is_some() && r == lines - 1);
-        let drawn = if edge { look.outline } else { look.grid_lines || strong };
-        if drawn {
-            let style = if strong { LineStyle::Projection } else { LineStyle::Thin };
-            d.line(at(0.0, *y), at(width, *y), style, None);
+impl<'a> Layout<'a> {
+    fn of(table: &'a Table, title: &str, label: &dyn Fn(&str) -> String) -> Self {
+        let look = {
+            let mut a = table.appearance;
+            a.repair();
+            a
+        };
+        let (text_size, header_size, title_size) = (look.text_size, look.header_size, look.title_size);
+        // Rows grow with their text.
+        let row_for = |size: f64| ROW.max(size * 2.0);
+        let headers: Vec<String> = table.header_texts(label);
+        let cell_text = |c: &Cell| match c {
+            Cell::Text(t) => t.clone(),
+            Cell::Key(key) => label(key),
+        };
+        let mut rows: Vec<DrawnRow> = table
+            .rows
+            .iter()
+            .take(MAX_DRAWN_ROWS)
+            .map(|r| (r.cells.iter().map(&cell_text).collect(), r.heading, r.sketch.as_ref()))
+            .collect();
+        if table.rows.len() > MAX_DRAWN_ROWS {
+            let more = (table.rows.len() - MAX_DRAWN_ROWS).to_string();
+            rows.push((vec![format!("… +{more}")], false, None));
+        }
+        let totals = (!table.totals.is_empty()).then(|| table.totals.clone());
+        let columns = headers.len().max(1);
+        let sketched: Vec<usize> = rows.iter().filter_map(|(_, _, s)| s.map(|s| s.0)).collect();
+        // Each column as wide as its longest text (an estimate from the
+        // character count; texts are proportional), within the limits; a
+        // column of sketches as wide as they need. Headings run across.
+        let widths: Vec<f64> = (0..columns)
+            .map(|c| {
+                let texts = rows.iter().filter(|(_, heading, sketch)| !heading && sketch.is_none_or(|s| s.0 != c));
+                let longest = texts
+                    .map(|(r, ..)| r.get(c))
+                    .chain(totals.iter().map(|t| t.get(c)))
+                    .flatten()
+                    .map(|t| t.chars().count())
+                    .max()
+                    .unwrap_or(0);
+                let header = if look.show_headers { headers.get(c).map_or(0, |h| h.chars().count()) } else { 0 };
+                let needed = (longest as f64 * text_size).max(header as f64 * header_size) * 0.6 + 2.0 * PAD;
+                let width = needed.clamp(MIN_COLUMN, MAX_COLUMN.max(MIN_COLUMN * text_size / TEXT));
+                if sketched.contains(&c) { width.max(crate::bending::SKETCH_WIDTH) } else { width }
+            })
+            .collect();
+        let body_row = row_for(text_size);
+        // A row with a sketch as tall as the table says, else as its sketch needs.
+        let fixed = table
+            .sketch_row
+            .filter(|h| h.is_finite())
+            .map(|h| h.clamp(cc_core::schedule::MIN_BENDING_ROW, cc_core::schedule::MAX_BENDING_ROW));
+        let row_h = rows
+            .iter()
+            .map(|(_, _, s)| match s {
+                Some((c, sketch)) => fixed.unwrap_or_else(|| {
+                    let width = widths.get(*c).copied().unwrap_or(crate::bending::SKETCH_WIDTH);
+                    crate::bending::sketch_row_height(sketch, body_row, text_size, width)
+                }),
+                None => body_row,
+            })
+            .collect();
+        Self {
+            look,
+            title: title.to_string(),
+            headers,
+            rows,
+            totals,
+            widths,
+            title_h: if look.show_title { row_for(title_size) } else { 0.0 },
+            header_h: if look.show_headers { row_for(header_size) } else { 0.0 },
+            row_h,
+            body_row,
         }
     }
-    if look.outline {
-        d.line(at(0.0, top), at(0.0, bottom), LineStyle::Projection, None);
-        d.line(at(width, top), at(width, bottom), LineStyle::Projection, None);
+
+    fn width(&self) -> f64 {
+        self.widths.iter().sum()
     }
-    // Column rules, row by row (the title and headings run across).
-    let heading_at = |r: usize| r >= lead && rows.get(r - lead).is_some_and(|(_, heading, _)| *heading);
-    if look.grid_lines {
-        for r in usize::from(look.show_title)..lines {
-            if heading_at(r) {
+
+    fn totals_height(&self) -> f64 {
+        if self.totals.is_some() { self.body_row } else { 0.0 }
+    }
+
+    /// Height of a piece with the title, the headers and `rows` (and the totals).
+    fn height(&self, rows: std::ops::Range<usize>, totals: bool) -> f64 {
+        let body: f64 = self.row_h.get(rows).map_or(0.0, |h| h.iter().sum());
+        self.title_h + self.header_h + body + if totals { self.totals_height() } else { 0.0 }
+    }
+
+    /// The rows of each column (ranges of `rows`, at least one, in order),
+    /// as `split` says, `tail` (millimeters) ending the last column.
+    fn chunks(&self, split: Split, tail: f64) -> Vec<std::ops::Range<usize>> {
+        let n = self.rows.len();
+        if split.is_none() || n == 0 {
+            return vec![0..n];
+        }
+        let lead = self.title_h + self.header_h;
+        let cap = split.max_height.filter(|h| h.is_finite()).map(|h| (h - lead).max(0.0));
+        // Each row's height as it counts when it opens a column: a heading
+        // with the row after it, the last row with the tail.
+        let need = |i: usize| {
+            let h = self.row_h.get(i).copied().unwrap_or(0.0);
+            let next = match self.rows.get(i) {
+                Some((_, true, _)) if i + 1 < n => self.row_h.get(i + 1).copied().unwrap_or(0.0),
+                _ => 0.0,
+            };
+            h + next + if i + 1 == n { tail } else { 0.0 }
+        };
+        // Rows into columns of at most `room` (a column takes at least one row).
+        let fill = |room: f64| {
+            let mut out = Vec::new();
+            let (mut from, mut used) = (0, 0.0);
+            for i in 0..n {
+                let h = self.row_h.get(i).copied().unwrap_or(0.0);
+                if i > from && used + need(i) > room + 1e-9 {
+                    out.push(from..i);
+                    (from, used) = (i, 0.0);
+                }
+                used += h;
+            }
+            out.push(from..n);
+            out
+        };
+        let room = match split.columns.filter(|c| *c > 1) {
+            // The least room that fits the rows in that many columns.
+            Some(columns) => {
+                let total: f64 = self.row_h.iter().sum::<f64>() + tail;
+                let (mut lo, mut hi) = (0.0_f64, total.max(0.0));
+                for _ in 0..48 {
+                    let mid = (lo + hi) / 2.0;
+                    if fill(mid).len() <= columns as usize { hi = mid } else { lo = mid }
+                }
+                cap.map_or(hi, |c| hi.min(c))
+            }
+            None => cap.unwrap_or(f64::INFINITY),
+        };
+        fill(room)
+    }
+
+    /// Draw the title, the headers, `rows` and, with `totals`, the totals
+    /// with the top left corner at `origin` (paper millimeters); returns
+    /// where the piece ends.
+    fn draw(
+        &self,
+        d: &mut crate::Drawing2D,
+        table: &Table,
+        rows: std::ops::Range<usize>,
+        totals: bool,
+        origin: glam::DVec2,
+        k: f64,
+    ) -> f64 {
+        use crate::{Anchor, LineStyle};
+        use cc_core::ColumnAlign;
+        let look = &self.look;
+        let (text_size, header_size, title_size) = (look.text_size, look.header_size, look.title_size);
+        let at = |x: f64, y: f64| (glam::DVec2::new(x, y) + origin) * k;
+        let top = 0.0;
+        let shown: &[DrawnRow] = self.rows.get(rows.clone()).unwrap_or(&[]);
+        let shown_h: &[f64] = self.row_h.get(rows).unwrap_or(&[]);
+        let totals = if totals { self.totals.as_ref() } else { None };
+        let widths = &self.widths;
+        let columns = widths.len().max(1);
+        let width = self.width();
+        // Row heights: the title, the headers, the rows, the totals.
+        let lead = usize::from(look.show_title) + usize::from(look.show_headers);
+        let mut heights = Vec::new();
+        if look.show_title {
+            heights.push(self.title_h);
+        }
+        if look.show_headers {
+            heights.push(self.header_h);
+        }
+        heights.extend_from_slice(shown_h);
+        if totals.is_some() {
+            heights.push(self.body_row);
+        }
+        let mut ys = vec![top];
+        for h in &heights {
+            ys.push(ys.last().copied().unwrap_or(top) - h);
+        }
+        let bottom = ys.last().copied().unwrap_or(top);
+        let lines = heights.len();
+
+        // The title, centered in its row.
+        if look.show_title
+            && let (Some(&y0), Some(&y1)) = (ys.first(), ys.get(1))
+        {
+            d.text_at(
+                at(width / 2.0, (y0 + y1) / 2.0 - title_size / 2.0),
+                &self.title,
+                title_size,
+                Anchor::CenterBottom,
+                0.0,
+            );
+        }
+        // Rules: the frame, and the lines under the title, the headers and above
+        // the totals stronger than those between rows.
+        for (r, y) in ys.iter().enumerate() {
+            let edge = r == 0 || r == lines;
+            let strong = edge || r <= lead || (totals.is_some() && r == lines - 1);
+            let drawn = if edge { look.outline } else { look.grid_lines || strong };
+            if drawn {
+                let style = if strong { LineStyle::Projection } else { LineStyle::Thin };
+                d.line(at(0.0, *y), at(width, *y), style, None);
+            }
+        }
+        if look.outline {
+            d.line(at(0.0, top), at(0.0, bottom), LineStyle::Projection, None);
+            d.line(at(width, top), at(width, bottom), LineStyle::Projection, None);
+        }
+        // Column rules, row by row (the title and headings run across).
+        let heading_at = |r: usize| r >= lead && shown.get(r - lead).is_some_and(|(_, heading, _)| *heading);
+        if look.grid_lines {
+            for r in usize::from(look.show_title)..lines {
+                if heading_at(r) {
+                    continue;
+                }
+                let (Some(&y0), Some(&y1)) = (ys.get(r), ys.get(r + 1)) else { continue };
+                let mut x = 0.0;
+                for w in widths.iter().take(columns - 1) {
+                    x += w;
+                    d.line(at(x, y0), at(x, y1), LineStyle::Thin, None);
+                }
+            }
+        }
+        // The texts, a row at a time from the headers down.
+        let head = look.show_headers.then_some((&self.headers, false, None, true));
+        let body = head
+            .into_iter()
+            .chain(shown.iter().map(|(r, heading, sketch)| (r, *heading, *sketch, false)))
+            .chain(totals.into_iter().map(|t| (t, false, None, false)));
+        let first = usize::from(look.show_title);
+        for (r, (row, heading, sketch, is_header)) in body.enumerate() {
+            let (Some(&y0), Some(&y1)) = (ys.get(r + first), ys.get(r + first + 1)) else { continue };
+            let size = if is_header { header_size } else { text_size };
+            let baseline = (y0 + y1) / 2.0 - size / 2.0;
+            if heading {
+                if let Some(text) = row.first().filter(|t| !t.is_empty()) {
+                    d.text_at(at(PAD, baseline), text.clone(), size, Anchor::LeftBottom, 0.0);
+                }
                 continue;
             }
-            let (Some(&y0), Some(&y1)) = (ys.get(r), ys.get(r + 1)) else { continue };
             let mut x = 0.0;
-            for w in widths.iter().take(columns - 1) {
+            for (c, text) in row.iter().enumerate() {
+                let w = widths.get(c).copied().unwrap_or(MIN_COLUMN);
+                if let Some((_, s)) = sketch.filter(|s| s.0 == c) {
+                    let (lo, hi) = (glam::DVec2::new(x, y1) + origin, glam::DVec2::new(x + w, y0) + origin);
+                    crate::bending::draw_sketch(d, s, (lo, hi), k);
+                } else if !text.is_empty() {
+                    // Numbers to the right and texts to the left, unless the column says otherwise.
+                    let numeric =
+                        !is_header && text.trim_start().starts_with(|ch: char| ch.is_ascii_digit() || ch == '-');
+                    let align = match table.align.get(c).copied().unwrap_or_default() {
+                        ColumnAlign::Auto if numeric => ColumnAlign::Right,
+                        ColumnAlign::Auto => ColumnAlign::Left,
+                        other => other,
+                    };
+                    let (px, anchor) = match align {
+                        ColumnAlign::Right => (x + w - PAD, Anchor::RightBottom),
+                        ColumnAlign::Center => (x + w / 2.0, Anchor::CenterBottom),
+                        _ => (x + PAD, Anchor::LeftBottom),
+                    };
+                    d.text_at(at(px, baseline), text.clone(), size, anchor, 0.0);
+                }
                 x += w;
-                d.line(at(x, y0), at(x, y1), LineStyle::Thin, None);
             }
         }
+        origin.y + bottom
     }
-    // The texts, a row at a time from the headers down.
-    let head = look.show_headers.then_some((&headers, false, None, true));
-    let body = head
-        .into_iter()
-        .chain(rows.iter().map(|(r, heading, sketch)| (r, *heading, *sketch, false)))
-        .chain(totals.iter().map(|t| (t, false, None, false)));
-    let first = usize::from(look.show_title);
-    for (r, (row, heading, sketch, is_header)) in body.enumerate() {
-        let (Some(&y0), Some(&y1)) = (ys.get(r + first), ys.get(r + first + 1)) else { continue };
-        let size = if is_header { header_size } else { text_size };
-        let baseline = (y0 + y1) / 2.0 - size / 2.0;
-        if heading {
-            if let Some(text) = row.first().filter(|t| !t.is_empty()) {
-                d.text_at(at(PAD, baseline), text.clone(), size, Anchor::LeftBottom, 0.0);
-            }
-            continue;
-        }
-        let mut x = 0.0;
-        for (c, text) in row.iter().enumerate() {
-            let w = widths.get(c).copied().unwrap_or(MIN_COLUMN);
-            if let Some((_, s)) = sketch.filter(|s| s.0 == c) {
-                let (lo, hi) = (glam::DVec2::new(x, y1), glam::DVec2::new(x + w, y0));
-                crate::bending::draw_sketch(d, s, (lo, hi), k);
-            } else if !text.is_empty() {
-                // Numbers to the right and texts to the left, unless the column says otherwise.
-                let numeric = !is_header && text.trim_start().starts_with(|ch: char| ch.is_ascii_digit() || ch == '-');
-                let align = match table.align.get(c).copied().unwrap_or_default() {
-                    ColumnAlign::Auto if numeric => ColumnAlign::Right,
-                    ColumnAlign::Auto => ColumnAlign::Left,
-                    other => other,
-                };
-                let (px, anchor) = match align {
-                    ColumnAlign::Right => (x + w - PAD, Anchor::RightBottom),
-                    ColumnAlign::Center => (x + w / 2.0, Anchor::CenterBottom),
-                    _ => (x + PAD, Anchor::LeftBottom),
-                };
-                d.text_at(at(px, baseline), text.clone(), size, anchor, 0.0);
-            }
-            x += w;
-        }
-    }
-    bottom
 }
 
 #[cfg(test)]
@@ -1539,5 +1720,141 @@ mod tests {
         let big = drawing(&t, "Windows", 50, &|key| key.to_string());
         let (blo, bhi) = big.bounds().unwrap();
         assert!(((bhi.y - blo.y) - (hi.y - lo.y) * 50.0).abs() < 1e-9);
+    }
+
+    fn drawing(table: &Table, title: &str, scale: u32, label: &dyn Fn(&str) -> String) -> crate::Drawing2D {
+        drawing_split(table, title, scale, label, Split::default())
+    }
+
+    fn plain_table(rows: usize) -> Table {
+        let mut rows: Vec<Row> =
+            (0..rows).map(|i| Row::new(cc_core::ElementId(i as u64), vec![Cell::Text(format!("r{i}"))])).collect();
+        if let Some(r) = rows.first_mut() {
+            r.heading = true;
+        }
+        Table { headers: vec!["col-mark"], rows, totals: vec!["TOTAL".into()], ..Default::default() }
+    }
+
+    fn texts(d: &crate::Drawing2D) -> Vec<(String, glam::DVec2)> {
+        d.prims
+            .iter()
+            .filter_map(|p| match p {
+                crate::Prim::Text { text, pos, .. } => Some((text.clone(), *pos)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A row with a straight bar is shorter than one with a stirrup, and a
+    /// height the schedule gives every sketched row is kept.
+    #[test]
+    fn sketched_rows_take_their_height() {
+        use crate::bending::BarSketch;
+        let straight = BarSketch { legs: vec![vec![glam::DVec2::ZERO, glam::DVec2::new(5.0, 0.0)]], labels: vec![] };
+        let stirrup = BarSketch {
+            legs: [(0.0, 0.0), (0.44, 0.0), (0.44, 0.14), (0.0, 0.14), (0.0, 0.0)]
+                .windows(2)
+                .map(|w| vec![glam::DVec2::from(w[0]), glam::DVec2::from(w[1])])
+                .collect(),
+            labels: vec![],
+        };
+        let row = |sketch: BarSketch| Row { sketch: Some((1, sketch)), ..Row::new(cc_core::ElementId(1), vec![]) };
+        let mut table = Table {
+            headers: vec!["col-mark", "col-shape"],
+            rows: vec![row(straight), row(stirrup)],
+            ..Default::default()
+        };
+        let label = |k: &str| k.to_string();
+        let layout = Layout::of(&table, "T", &label);
+        assert!(layout.row_h[0] < layout.row_h[1], "{:?}", layout.row_h);
+        assert!(layout.row_h[1] <= crate::bending::SKETCH_ROW);
+        table.sketch_row = Some(12.0);
+        assert_eq!(Layout::of(&table, "T", &label).row_h, [12.0, 12.0]);
+        // Out of range: within the limits.
+        table.sketch_row = Some(1e9);
+        assert_eq!(Layout::of(&table, "T", &label).row_h, [cc_core::schedule::MAX_BENDING_ROW; 2]);
+    }
+
+    /// Split at a height, the rows continue in columns to the right, each
+    /// with the title and headers, the totals and summary only in the last.
+    #[test]
+    fn a_schedule_splits_into_columns() {
+        let label = |k: &str| k.to_string();
+        let with_summary = |rows: usize| {
+            let mut table = plain_table(rows);
+            table.summary = Some(Box::new(Table {
+                headers: vec!["col-length"],
+                rows: vec![Row::new(cc_core::ElementId(0), vec![Cell::Text("SUM".into())])],
+                caption: Some("caption"),
+                ..Default::default()
+            }));
+            table
+        };
+        let probe = with_summary(1);
+        let layout = Layout::of(&probe, "Title", &label);
+        let lead = layout.title_h + layout.header_h;
+        let row = layout.body_row;
+        let under = Layout::of(probe.summary.as_deref().unwrap(), "caption", &label);
+        let tail = row + TABLE_GAP + under.height(0..1, true);
+        let split = Split { max_height: Some(lead + 10.0 * row + tail), columns: None };
+        // A column holds `per` rows; the last 9 and the totals and summary.
+        let per = ((10.0 * row + tail) / row + 1e-9).floor() as usize;
+        let table = with_summary(2 * per + 9);
+        let layout = Layout::of(&table, "Title", &label);
+        let chunks = layout.chunks(split, tail);
+        assert_eq!(chunks, [0..per, per..2 * per, 2 * per..2 * per + 9]);
+        let (r1, r2) = (format!("r{per}"), format!("r{}", 2 * per));
+        let d = drawing_split(&table, "Title", 1000, &label, split);
+        let all = texts(&d);
+        let count = |t: &str| all.iter().filter(|(x, _)| x == t).count();
+        assert_eq!((count("Title"), count("col-mark"), count("TOTAL"), count("SUM"), count("caption")), (3, 3, 1, 1, 1));
+        let x_of = |t: &str| all.iter().find(|(x, _)| x == t).map(|(_, p)| p.x).unwrap();
+        // Each column to the right of the one before; the totals in the last.
+        assert!(x_of("r0") < x_of(&r1) && x_of(&r1) < x_of(&r2));
+        assert!(x_of("TOTAL") > x_of(&r2) - 1e-9 && x_of("SUM") > x_of(&r1));
+        // No column taller than asked.
+        let (lo, hi) = d.bounds().unwrap();
+        assert!(hi.y - lo.y <= split.max_height.unwrap() + 1e-6, "{lo} {hi}");
+        // Unsplit: one column.
+        let whole = texts(&drawing(&table, "Title", 1000, &label));
+        assert_eq!(whole.iter().filter(|(x, _)| x == "Title").count(), 1);
+    }
+
+    /// A heading stays with its first row; a tiny height still gives each
+    /// column a row; a number of columns balances the rows.
+    #[test]
+    fn splits_keep_headings_and_never_leave_a_column_empty() {
+        let mut table = plain_table(12);
+        for i in [4, 8] {
+            table.rows[i].heading = true;
+        }
+        let label = |k: &str| k.to_string();
+        let layout = Layout::of(&table, "T", &label);
+        let row = layout.body_row;
+        let lead = layout.title_h + layout.header_h;
+        for rows in 1..12 {
+            let split = Split { max_height: Some(lead + rows as f64 * row), columns: None };
+            let chunks = layout.chunks(split, 0.0);
+            for c in &chunks {
+                assert!(!c.is_empty());
+                // A column ends on a heading only when that is all it holds.
+                assert!(c.len() == 1 || !table.rows[c.end - 1].heading, "{rows}: {chunks:?}");
+            }
+            assert_eq!(chunks.first().unwrap().start, 0);
+            assert_eq!(chunks.last().unwrap().end, 12);
+        }
+        for h in [0.0, -5.0, 1e-3, f64::NAN] {
+            let chunks = layout.chunks(Split { max_height: Some(h), columns: None }, 100.0);
+            assert_eq!(chunks.iter().map(|c| c.len()).sum::<usize>(), 12, "{h}");
+        }
+        let chunks = layout.chunks(Split { max_height: None, columns: Some(3) }, 0.0);
+        assert_eq!(chunks.len(), 3, "{chunks:?}");
+        assert!(chunks.iter().all(|c| c.len() >= 3), "{chunks:?}");
+        // More columns than rows: one row each at most.
+        let chunks = layout.chunks(Split { max_height: None, columns: Some(50) }, 0.0);
+        assert!(chunks.len() <= 12 && chunks.iter().all(|c| !c.is_empty()), "{chunks:?}");
+        // An empty schedule draws its header once.
+        let d = drawing_split(&plain_table(0), "T", 100, &label, Split { max_height: Some(1.0), columns: Some(4) });
+        assert_eq!(texts(&d).iter().filter(|(x, _)| x == "T").count(), 1);
     }
 }

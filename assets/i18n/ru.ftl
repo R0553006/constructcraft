@@ -3755,6 +3755,8 @@ schedule-title-size = Размер заголовка
 schedule-header-size = Размер заголовков столбцов
 schedule-text-size = Размер текста строк
 schedule-appearance-hint = Внешний вид применяется на листах и при экспорте.
+schedule-sketch-row = Высота строк с эскизом
+schedule-sketch-row-auto = Автоматическая (по эскизу каждого стержня)
 
 sun-mode-still = Неподвижное
 sun-mode-single-day = Один день

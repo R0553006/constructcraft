@@ -3755,6 +3755,8 @@ schedule-title-size = Titeltext
 schedule-header-size = Überschriftentext
 schedule-text-size = Zeilentext
 schedule-appearance-hint = Die Darstellung gilt für Pläne und Exporte.
+schedule-sketch-row = Höhe der Zeilen mit Skizze
+schedule-sketch-row-auto = Automatisch (nach der Skizze jedes Stabs)
 
 sun-mode-still = Statisch
 sun-mode-single-day = Ein Tag

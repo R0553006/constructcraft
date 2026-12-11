@@ -3755,6 +3755,8 @@ schedule-title-size = Title text
 schedule-header-size = Header text
 schedule-text-size = Row text
 schedule-appearance-hint = The appearance applies to sheets and exports.
+schedule-sketch-row = Height of rows with a sketch
+schedule-sketch-row-auto = Automatic (from each bar's sketch)
 
 sun-mode-still = Still
 sun-mode-single-day = Single day

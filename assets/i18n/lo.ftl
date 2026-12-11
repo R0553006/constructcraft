@@ -3757,6 +3757,8 @@ schedule-title-size = ຂໍ້ຄວາມຊື່ຕາຕະລາງ
 schedule-header-size = ຂໍ້ຄວາມຫົວຖັນ
 schedule-text-size = ຂໍ້ຄວາມແຖວ
 schedule-appearance-hint = ຮູບລັກສະນະໃຊ້ກັບແຜ່ນງານ ແລະ ການສົ່ງອອກ.
+schedule-sketch-row = ຄວາມສູງຂອງແຖວທີ່ມີຮູບແຕ້ມ
+schedule-sketch-row-auto = ອັດຕະໂນມັດ (ຕາມຮູບແຕ້ມຂອງແຕ່ລະເຫຼັກ)
 
 sun-mode-still = ຄົງທີ່
 sun-mode-single-day = ມື້ດຽວ

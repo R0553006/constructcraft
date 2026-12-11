@@ -3756,6 +3756,8 @@ schedule-title-size = Текст назви
 schedule-header-size = Текст заголовків
 schedule-text-size = Текст рядків
 schedule-appearance-hint = Вигляд стосується аркушів та експорту.
+schedule-sketch-row = Висота рядків з ескізом
+schedule-sketch-row-auto = Автоматична (за ескізом кожного стрижня)
 
 sun-mode-still = Статичне
 sun-mode-single-day = Один день
