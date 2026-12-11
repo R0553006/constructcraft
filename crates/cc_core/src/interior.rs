@@ -105,6 +105,94 @@ pub struct InteriorMarker {
     /// Four directions, or a view per wall.
     #[serde(default, skip_serializing_if = "FaceMode::is_directions")]
     pub mode: FaceMode,
+    /// How its views are labelled at the arrows, and numbered in the names
+    /// of new views: numbers or letters (the drawing number once on a sheet).
+    #[serde(default, skip_serializing_if = "Labels::is_numbers")]
+    pub labels: Labels,
+    /// Its arrows drawn filled, or outlined.
+    #[serde(default, skip_serializing_if = "Arrows::is_filled")]
+    pub arrows: Arrows,
+}
+
+/// How a marker labels its views.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Labels {
+    /// 1, 2, 3… (clockwise from north).
+    #[default]
+    #[serde(alias = "numbers")]
+    Numbers,
+    /// A, B, C… in the order of the numbers (after Z: AA, AB…).
+    #[serde(alias = "letters")]
+    Letters,
+}
+
+impl Labels {
+    pub fn is_numbers(&self) -> bool {
+        matches!(self, Labels::Numbers)
+    }
+
+    /// The name commands use: `numbers` or `letters`.
+    pub fn code(self) -> &'static str {
+        match self {
+            Labels::Numbers => "numbers",
+            Labels::Letters => "letters",
+        }
+    }
+
+    /// The labels named `code` (any case).
+    pub fn from_code(code: &str) -> Option<Labels> {
+        [Labels::Numbers, Labels::Letters].into_iter().find(|l| l.code().eq_ignore_ascii_case(code.trim()))
+    }
+
+    /// The label of view number `number`.
+    pub fn label(self, number: u32) -> String {
+        match self {
+            Labels::Numbers => number.to_string(),
+            Labels::Letters => letters(number),
+        }
+    }
+}
+
+/// `number` in letters, from 1: A… Z, AA, AB… (`0` reads as A).
+pub fn letters(number: u32) -> String {
+    let mut n = number.max(1);
+    let mut out = Vec::new();
+    while n > 0 {
+        n -= 1;
+        out.push(char::from(b'A' + (n % 26) as u8));
+        n /= 26;
+    }
+    out.iter().rev().collect()
+}
+
+/// How a marker's arrows are drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Arrows {
+    #[default]
+    #[serde(alias = "filled")]
+    Filled,
+    /// Their outline alone.
+    #[serde(alias = "outlined")]
+    Outlined,
+}
+
+impl Arrows {
+    pub fn is_filled(&self) -> bool {
+        matches!(self, Arrows::Filled)
+    }
+
+    /// The name commands use: `filled` or `outlined`.
+    pub fn code(self) -> &'static str {
+        match self {
+            Arrows::Filled => "filled",
+            Arrows::Outlined => "outlined",
+        }
+    }
+
+    /// The style named `code` (any case).
+    pub fn from_code(code: &str) -> Option<Arrows> {
+        [Arrows::Filled, Arrows::Outlined].into_iter().find(|a| a.code().eq_ignore_ascii_case(code.trim()))
+    }
 }
 
 fn is_zero(x: &f64) -> bool {
@@ -128,6 +216,11 @@ impl InteriorMarker {
     /// The unit direction a view of `side` looks along.
     pub fn look(&self, side: Side) -> DVec2 {
         side.look(self.rotation_deg)
+    }
+
+    /// The label of its view number `number` ([`Labels::label`]).
+    pub fn label(&self, number: u32) -> String {
+        self.labels.label(number)
     }
 }
 
@@ -359,6 +452,17 @@ pub fn next_number(taken: &[u32]) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn views_are_lettered_in_the_order_of_their_numbers() {
+        let got: Vec<String> = [0, 1, 2, 4, 26, 27, 28, 52, 53, 702, 703].map(letters).into();
+        assert_eq!(got, ["A", "A", "B", "D", "Z", "AA", "AB", "AZ", "BA", "ZZ", "AAA"]);
+        assert_eq!(Labels::Numbers.label(3), "3");
+        assert_eq!(Labels::Letters.label(3), "C");
+        assert_eq!(Labels::from_code(" Letters "), Some(Labels::Letters));
+        assert_eq!(Arrows::from_code("outlined"), Some(Arrows::Outlined));
+        assert!(!letters(u32::MAX).is_empty());
+    }
 
     #[test]
     fn sides_look_at_right_angles_and_turn_together() {

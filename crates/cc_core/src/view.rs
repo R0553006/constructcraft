@@ -536,6 +536,11 @@ pub enum ViewKind {
         /// crop drawn on it ([`View::crop`]).
         #[serde(default = "yes")]
         auto_extents: bool,
+        /// With `auto_extents`, the crop also takes in the walls, floor and
+        /// ceiling cut around the space (on for new views; files written
+        /// before it was added keep the crop at the space's inner faces).
+        #[serde(default)]
+        surroundings: bool,
     },
     /// Section line from `start` to `end`; looks to the right of the line.
     Section {
