@@ -1010,6 +1010,7 @@ fn layout_on_paper(
             bubbles: Vec::new(),
             interior_arrows: Vec::new(),
             levels: Vec::new(),
+            crop: None,
             pick_areas: Vec::new(),
             underlay: drawing.underlay,
             overlay: drawing.overlay,
