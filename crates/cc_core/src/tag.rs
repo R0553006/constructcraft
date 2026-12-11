@@ -494,6 +494,7 @@ pub fn symbol_of(data: &TypeData) -> Option<TagSymbol> {
         TypeData::Tag { style, .. } => Some(style.symbol),
         TypeData::Grid { style, .. } => Some(style.symbol),
         TypeData::ViewMark { style, .. } => Some(style.symbol),
+        TypeData::LevelHead { style } => Some(style.symbol),
         _ => None,
     }
 }
@@ -515,6 +516,7 @@ pub fn reset_symbol(data: &mut TypeData) {
         TypeData::Tag { style, .. } => style.symbol = TagSymbol::None,
         TypeData::Grid { style, .. } => style.symbol = TagSymbol::Circle,
         TypeData::ViewMark { style, .. } => style.symbol = TagSymbol::Circle,
+        TypeData::LevelHead { style } => style.symbol = TagSymbol::Triangle,
         _ => {}
     }
 }

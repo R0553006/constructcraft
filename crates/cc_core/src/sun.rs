@@ -1615,7 +1615,7 @@ mod tests {
         let view = doc.project.views.values().find(|v| v.kind.takes_sun()).unwrap().id;
         let level = doc.edit("level", |e| {
             let id = LevelId(e.alloc_id());
-            e.levels_mut().push(Level { id, name: "Sun".into(), elevation: 50.0 });
+            e.levels_mut().push(Level { id, name: "Sun".into(), elevation: 50.0, head_type: None });
             if let Some(v) = e.view_mut(view) {
                 v.sun = Some(SunSettings { ground: Some(id), ..SunSettings::default() });
             }

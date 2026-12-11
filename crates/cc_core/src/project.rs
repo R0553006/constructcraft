@@ -47,6 +47,11 @@ pub struct Level {
     pub name: String,
     /// Elevation in meters.
     pub elevation: f64,
+    /// The level head type its heads are drawn with in elevations and
+    /// sections (`None`: the project's first, see
+    /// [`crate::Project::level_head_type_for`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head_type: Option<crate::ElementTypeId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -241,8 +246,8 @@ impl Project {
         let ground = LevelId(p.alloc_id());
         let first = LevelId(p.alloc_id());
         p.levels = vec![
-            Level { id: ground, name: n("tpl-level-ground"), elevation: 0.0 },
-            Level { id: first, name: n("tpl-level-first"), elevation: s.first_level },
+            Level { id: ground, name: n("tpl-level-ground"), elevation: 0.0, head_type: None },
+            Level { id: first, name: n("tpl-level-first"), elevation: s.first_level, head_type: None },
         ];
         use crate::material::MaterialClass as C;
         p.materials = [
@@ -1715,6 +1720,7 @@ pub fn template_default(key: &str) -> &'static str {
         "tpl-tag-cable-tray" => "Etiqueta de eletrocalha",
         "tpl-mark-section" => "Marca de corte",
         "tpl-mark-elevation" => "Marca de elevação",
+        "tpl-level-head" => "Símbolo de nível",
         "tpl-type-column-rect" => "Pilar 20 x 20 cm",
         "tpl-type-column-round" => "Pilar circular 30 cm",
         "tpl-type-beam" => "Viga 15 x 40 cm",

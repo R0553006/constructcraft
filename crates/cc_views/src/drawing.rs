@@ -394,6 +394,8 @@ pub struct LevelHeadHandle {
     pub half: DVec2,
     /// How far the head is moved up from the line, meters in the view.
     pub elbow: f64,
+    /// Where its elbow's kink reaches the head's height, when it has one.
+    pub kink: Option<DVec2>,
 }
 
 impl LevelHeadHandle {
