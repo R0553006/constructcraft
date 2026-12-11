@@ -454,6 +454,54 @@ fn templates_and_filters_are_saved() {
 }
 
 #[test]
+fn reveal_hidden_draws_what_is_hidden_in_the_view() {
+    use cc_views::Prim;
+    let (mut s, plan, walls, door, _) = house();
+    run(&mut s, "element_hide_in_view", json!({"view": plan, "ids": [walls[0]]}));
+    assert!(!drawn(&mut s, plan).contains(&walls[0]));
+    let (revision, depth) = (s.doc.revision(), s.doc.undo_depth());
+    let out = run(&mut s, "view_temporary", json!({"view": plan, "action": "reveal_hidden"}));
+    assert_eq!(out["temporary"]["reveal_hidden"], json!(true));
+    assert_eq!((s.doc.revision(), s.doc.undo_depth()), (revision, depth), "display state, not an edit");
+    // The hidden wall is drawn in the reveal color, the others faint.
+    let d = s.drawing(ViewId(plan)).unwrap();
+    let pens = |id: u64| -> Vec<cc_views::Pen> {
+        d.prims
+            .iter()
+            .filter_map(|p| match p {
+                Prim::Line { element: Some(e), pen, .. } if e.0 == id => Some(pen.unwrap_or_default()),
+                _ => None,
+            })
+            .collect()
+    };
+    let hidden = pens(walls[0]);
+    assert!(!hidden.is_empty() && hidden.iter().all(|p| p.color == Some(cc_core::REVEALED) && !p.halftone));
+    let others = pens(walls[1]);
+    assert!(!others.is_empty() && others.iter().all(|p| p.halftone && p.color != Some(cc_core::REVEALED)));
+    // Sheets and exports draw the view as it is.
+    let printed: BTreeSet<u64> =
+        s.printed_drawing(ViewId(plan)).unwrap().prims.iter().filter_map(|p| p.element()).map(|e| e.0).collect();
+    assert!(!printed.contains(&walls[0]) && printed.contains(&walls[1]));
+
+    // Temporary hiding waits while revealing, and Reset keeps the reveal.
+    run(&mut s, "view_temporary", json!({"view": plan, "action": "hide", "ids": [door]}));
+    assert!(drawn(&mut s, plan).contains(&door));
+    run(&mut s, "view_temporary", json!({"view": plan, "action": "reset"}));
+    assert!(drawn(&mut s, plan).contains(&walls[0]));
+    assert_eq!(fails(&mut s, "view_temporary_apply", json!({"view": plan})), ErrorCode::Rejected);
+
+    // Unhiding the wall: it is drawn as the others, and stays when the reveal ends.
+    run(&mut s, "element_hide_in_view", json!({"view": plan, "ids": [walls[0]], "hidden": false}));
+    run(&mut s, "element_hide_in_view", json!({"view": plan, "ids": [walls[1]]}));
+    let out = run(&mut s, "view_temporary", json!({"view": plan, "action": "reveal_hidden_off"}));
+    assert_eq!(out["temporary"], Value::Null);
+    let shown = drawn(&mut s, plan);
+    assert!(shown.contains(&walls[0]) && !shown.contains(&walls[1]));
+    let d = s.drawing(ViewId(plan)).unwrap();
+    assert!(d.prims.iter().all(|p| !matches!(p, Prim::Line { pen: Some(pen), .. } if pen.halftone)));
+}
+
+#[test]
 fn temporary_hide_and_isolate() {
     let (mut s, plan, walls, door, _) = house();
     let revision = s.doc.revision();
