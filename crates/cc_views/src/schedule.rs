@@ -1330,7 +1330,7 @@ impl<'a> Layout<'a> {
     fn chunks(&self, split: Split, tail: f64) -> Vec<std::ops::Range<usize>> {
         let n = self.rows.len();
         if split.is_none() || n == 0 {
-            return vec![0..n];
+            return std::iter::once(0..n).collect();
         }
         let lead = self.title_h + self.header_h;
         let cap = split.max_height.filter(|h| h.is_finite()).map(|h| (h - lead).max(0.0));
@@ -1807,7 +1807,10 @@ mod tests {
         let d = drawing_split(&table, "Title", 1000, &label, split);
         let all = texts(&d);
         let count = |t: &str| all.iter().filter(|(x, _)| x == t).count();
-        assert_eq!((count("Title"), count("col-mark"), count("TOTAL"), count("SUM"), count("caption")), (3, 3, 1, 1, 1));
+        assert_eq!(
+            (count("Title"), count("col-mark"), count("TOTAL"), count("SUM"), count("caption")),
+            (3, 3, 1, 1, 1)
+        );
         let x_of = |t: &str| all.iter().find(|(x, _)| x == t).map(|(_, p)| p.x).unwrap();
         // Each column to the right of the one before; the totals in the last.
         assert!(x_of("r0") < x_of(&r1) && x_of(&r1) < x_of(&r2));

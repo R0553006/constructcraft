@@ -3759,6 +3759,9 @@ schedule-text-size = ຂໍ້ຄວາມແຖວ
 schedule-appearance-hint = ຮູບລັກສະນະໃຊ້ກັບແຜ່ນງານ ແລະ ການສົ່ງອອກ.
 schedule-sketch-row = ຄວາມສູງຂອງແຖວທີ່ມີຮູບແຕ້ມ
 schedule-sketch-row-auto = ອັດຕະໂນມັດ (ຕາມຮູບແຕ້ມຂອງແຕ່ລະເຫຼັກ)
+section-schedule-split = ແບ່ງເປັນຖັນ
+prop-split-max-height = ຄວາມສູງສູງສຸດ
+prop-split-columns = ຖັນ
 
 sun-mode-still = ຄົງທີ່
 sun-mode-single-day = ມື້ດຽວ

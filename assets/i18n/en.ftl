@@ -3757,6 +3757,9 @@ schedule-text-size = Row text
 schedule-appearance-hint = The appearance applies to sheets and exports.
 schedule-sketch-row = Height of rows with a sketch
 schedule-sketch-row-auto = Automatic (from each bar's sketch)
+section-schedule-split = Split into columns
+prop-split-max-height = Maximum height
+prop-split-columns = Columns
 
 sun-mode-still = Still
 sun-mode-single-day = Single day

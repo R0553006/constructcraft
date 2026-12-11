@@ -3757,6 +3757,9 @@ schedule-text-size = Zeilentext
 schedule-appearance-hint = Die Darstellung gilt für Pläne und Exporte.
 schedule-sketch-row = Höhe der Zeilen mit Skizze
 schedule-sketch-row-auto = Automatisch (nach der Skizze jedes Stabs)
+section-schedule-split = In Spalten teilen
+prop-split-max-height = Maximale Höhe
+prop-split-columns = Spalten
 
 sun-mode-still = Statisch
 sun-mode-single-day = Ein Tag

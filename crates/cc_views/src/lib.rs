@@ -58,7 +58,8 @@ pub use legend::legend;
 pub use plan::{is_structural, plan, plan_of, section_pieces};
 pub use projected::{Frame, Look, axonometric, elevation, section, view_frame};
 pub use schedule::{
-    Cell, Row, SPLIT_GAP, Split as ScheduleSplit, Table, field_value, schedule, schedule_where, to_csv, totaled_by_default,
+    Cell, Row, SPLIT_GAP, Split as ScheduleSplit, Table, field_value, schedule, schedule_where, to_csv,
+    totaled_by_default,
 };
 pub use shadow::{Catch as ShadowCatch, Indoors, Shadows, Skip as ShadowSkip, Storey};
 /// A schedule view's table drawn for a sheet (the elements its phase and
@@ -733,8 +734,8 @@ mod tests {
             format_date: |y, m, d| format!("{y}-{m}-{d}"),
             as_indicated: String::new(),
         };
-        let composed = compose_sheet(&project, &sheet, &env, |id| {
-            project.view(id).and_then(|v| generate(&project, &geom, v)).map(std::rc::Rc::new)
+        let composed = compose_sheet(&project, &sheet, &env, |vp| {
+            project.view(vp.view).and_then(|v| generate(&project, &geom, v)).map(std::rc::Rc::new)
         })
         .unwrap();
         assert_eq!(composed.paper, DVec2::new(420.0, 297.0));

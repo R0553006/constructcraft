@@ -3757,6 +3757,9 @@ schedule-text-size = 行文字
 schedule-appearance-hint = 外观适用于图纸和导出。
 schedule-sketch-row = 含草图行的高度
 schedule-sketch-row-auto = 自动（按各钢筋的草图）
+section-schedule-split = 分成多栏
+prop-split-max-height = 最大高度
+prop-split-columns = 栏数
 
 sun-mode-still = 静态
 sun-mode-single-day = 单日

@@ -3757,6 +3757,9 @@ schedule-text-size = Tekst wierszy
 schedule-appearance-hint = Wygląd dotyczy arkuszy i eksportu.
 schedule-sketch-row = Wysokość wierszy ze szkicem
 schedule-sketch-row-auto = Automatyczna (według szkicu każdego pręta)
+section-schedule-split = Podziel na kolumny
+prop-split-max-height = Maksymalna wysokość
+prop-split-columns = Kolumny
 
 sun-mode-still = Statyczne
 sun-mode-single-day = Jeden dzień

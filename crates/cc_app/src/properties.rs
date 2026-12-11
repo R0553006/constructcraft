@@ -3818,6 +3818,9 @@ fn viewport_props(ui: &mut Ui, state: &mut AppState, sheet: ViewId, index: usize
             finish(state, &r);
         }
     });
+    if matches!(state.project().view(vp.view).map(|v| &v.kind), Some(ViewKind::Schedule { .. })) {
+        section(ui, "schedule-split", t!("section-schedule-split"), |ui| schedule_split(ui, state, sheet, index, &vp));
+    }
     padded(ui, |ui| {
         ui.horizontal(|ui| {
             if ui.button(t!("browser-open")).clicked() {
@@ -3831,6 +3834,57 @@ fn viewport_props(ui: &mut Ui, state: &mut AppState, sheet: ViewId, index: usize
     // The placed view's own properties: its scale, graphics, crop and phase
     // change here, and the sheet follows.
     view_sections(ui, state, vp.view);
+}
+
+/// A schedule's split into columns on a sheet: the tallest column and the
+/// number of columns, each on or off.
+fn schedule_split(ui: &mut Ui, state: &mut AppState, sheet: ViewId, index: usize, vp: &cc_core::Viewport) {
+    use cc_core::{MAX_SPLIT_COLUMNS, MAX_SPLIT_HEIGHT, MIN_SPLIT_HEIGHT};
+    let set = |state: &mut AppState, field: u8, f: &dyn Fn(&mut cc_core::Viewport)| {
+        crate::engine_edit::view(state, sheet, Some(key((sheet, index, "split", field))), |x| {
+            if let ViewKind::Sheet { viewports, .. } = &mut x.kind
+                && let Some(vp) = viewports.get_mut(index)
+            {
+                f(vp);
+            }
+        });
+    };
+    let mut on = vp.max_height.is_some();
+    let mut height = vp.max_height.unwrap_or(150.0);
+    let r = row(ui, &t!("prop-split-max-height"), |ui| {
+        ui.horizontal(|ui| {
+            let c = crate::table::checkbox(ui, &mut on);
+            let d = ui.add_enabled(on, paper_drag(&mut height).speed(1.0).range(MIN_SPLIT_HEIGHT..=MAX_SPLIT_HEIGHT));
+            (c, d)
+        })
+        .inner
+    });
+    if r.0.changed() || r.1.changed() {
+        let new = on.then_some(height);
+        set(state, 0, &|vp| vp.max_height = new);
+    }
+    if r.0.changed() {
+        state.session.doc.break_merge();
+    }
+    finish(state, &r.1);
+    let mut on = vp.columns.is_some();
+    let mut columns = vp.columns.unwrap_or(2);
+    let r = row(ui, &t!("prop-split-columns"), |ui| {
+        ui.horizontal(|ui| {
+            let c = crate::table::checkbox(ui, &mut on);
+            let d = ui.add_enabled(on, egui::DragValue::new(&mut columns).speed(0.1).range(1..=MAX_SPLIT_COLUMNS));
+            (c, d)
+        })
+        .inner
+    });
+    if r.0.changed() || r.1.changed() {
+        let new = on.then_some(columns);
+        set(state, 1, &|vp| vp.columns = new);
+    }
+    if r.0.changed() {
+        state.session.doc.break_merge();
+    }
+    finish(state, &r.1);
 }
 
 /// A stair side's name, walking up.

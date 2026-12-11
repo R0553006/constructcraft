@@ -3757,6 +3757,9 @@ schedule-text-size = Texto das linhas
 schedule-appearance-hint = A aparência vale para folhas e exportações.
 schedule-sketch-row = Altura das linhas com desenho
 schedule-sketch-row-auto = Automática (pelo desenho de cada barra)
+section-schedule-split = Dividir em colunas
+prop-split-max-height = Altura máxima
+prop-split-columns = Colunas
 
 sun-mode-still = Estático
 sun-mode-single-day = Dia único

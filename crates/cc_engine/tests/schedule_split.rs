@@ -91,3 +91,135 @@ fn crafted_row_heights_are_repaired() {
     run(&mut s, "bending_schedule_create", json!({}));
     assert_eq!(cc_core::to_ron(s.project()).unwrap().matches("row_height").count(), 1);
 }
+
+/// The viewport of `view` on `sheet`.
+fn viewport(s: &Session, sheet: u64, view: u64) -> cc_core::Viewport {
+    match s.project().view(ViewId(sheet)).map(|v| &v.kind) {
+        Some(ViewKind::Sheet { viewports, .. }) => viewports.iter().find(|vp| vp.view.0 == view).unwrap().clone(),
+        _ => panic!("not a sheet"),
+    }
+}
+
+/// How many times `text` is written on the composed sheet, and where.
+fn on_sheet(s: &mut Session, sheet: u64, text: &str) -> Vec<glam::DVec2> {
+    s.sheet(ViewId(sheet))
+        .unwrap()
+        .drawing
+        .prims
+        .iter()
+        .filter_map(|p| match p {
+            cc_views::Prim::Text { text: t, pos, .. } if t == text => Some(*pos),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_schedule_splits_into_columns_on_its_sheet() {
+    let mut s = Session::default();
+    // A wall schedule with many rows.
+    for i in 0..40 {
+        let y = i as f64 * 2.0;
+        run(&mut s, "wall_create", json!({"start": [0.0, y], "end": [4.0, y], "height": 3.0}));
+    }
+    let schedule = id(&run(&mut s, "view_create", json!({"kind": "schedule", "category": "wall", "name": "Walls"})));
+    let sheet = id(&run(&mut s, "view_create", json!({"kind": "sheet"})));
+    run(&mut s, "sheet_place_view", json!({"sheet": sheet, "view": schedule, "center": [200, 150]}));
+    let whole = s.sheet(ViewId(sheet)).unwrap().viewports[0].half;
+    assert_eq!(on_sheet(&mut s, sheet, "Walls").len(), 1);
+
+    // At most 100 mm a column: several columns, each titled, wider and lower.
+    run(&mut s, "sheet_viewport_set", json!({"sheet": sheet, "view": schedule, "max_height": 100}));
+    assert_eq!(viewport(&s, sheet, schedule).max_height, Some(100.0));
+    let titles = on_sheet(&mut s, sheet, "Walls");
+    assert!(titles.len() >= 3, "{titles:?}");
+    let half = s.sheet(ViewId(sheet)).unwrap().viewports[0].half;
+    assert!(half.x > 2.5 * whole.x && 2.0 * half.y <= 100.0 + 1e-6 && half.y < whole.y, "{half} {whole}");
+    // The viewport stays centered where it was: its extent is every column.
+    let placed = s.sheet(ViewId(sheet)).unwrap().viewports[0].clone();
+    assert_eq!(placed.center, glam::DVec2::new(200.0, 150.0));
+    assert!(titles.iter().all(|t| (t.x - placed.center.x).abs() <= placed.half.x + 1e-6));
+
+    // Two columns instead; moved; undone step by step.
+    let args = json!({"sheet": sheet, "view": schedule, "max_height": null, "columns": 2, "center": [210, 140]});
+    run(&mut s, "sheet_viewport_set", args);
+    let vp = viewport(&s, sheet, schedule);
+    assert_eq!((vp.max_height, vp.columns, vp.center), (None, Some(2), glam::DVec2::new(210.0, 140.0)));
+    assert_eq!(on_sheet(&mut s, sheet, "Walls").len(), 2);
+    run(&mut s, "undo", json!({}));
+    assert_eq!(viewport(&s, sheet, schedule).max_height, Some(100.0));
+    run(&mut s, "undo", json!({}));
+    assert_eq!(viewport(&s, sheet, schedule), cc_core::Viewport::new(ViewId(schedule), glam::DVec2::new(200.0, 150.0)));
+    assert_eq!(on_sheet(&mut s, sheet, "Walls").len(), 1);
+
+    // The schedule view's own drawing is never split.
+    run(&mut s, "sheet_viewport_set", json!({"sheet": sheet, "view": schedule, "columns": 3}));
+    let d = s.drawing(ViewId(schedule)).unwrap();
+    let titles = d.prims.iter().filter(|p| matches!(p, cc_views::Prim::Text { text, .. } if text == "Walls")).count();
+    assert_eq!(titles, 1);
+
+    // Out of range, not a schedule, not on the sheet: refused.
+    for bad in [json!({"max_height": 1}), json!({"max_height": 1e9}), json!({"columns": 0}), json!({"columns": 51})] {
+        let mut args = bad.clone();
+        args["sheet"] = json!(sheet);
+        args["view"] = json!(schedule);
+        assert_eq!(fails(&mut s, "sheet_viewport_set", args), ErrorCode::InvalidArguments, "{bad}");
+    }
+    let plan = s.project().views.values().find(|v| v.is_plan()).map(|v| v.id.0).unwrap();
+    run(&mut s, "sheet_place_view", json!({"sheet": sheet, "view": plan, "move_from_sheet": true}));
+    let args = json!({"sheet": sheet, "view": plan, "columns": 2});
+    assert_eq!(fails(&mut s, "sheet_viewport_set", args), ErrorCode::InvalidArguments);
+    run(&mut s, "sheet_viewport_set", json!({"sheet": sheet, "view": plan, "center": [100, 100]}));
+    let other = id(&run(&mut s, "view_create", json!({"kind": "schedule", "category": "door"})));
+    let args = json!({"sheet": sheet, "view": other, "columns": 2});
+    assert_eq!(fails(&mut s, "sheet_viewport_set", args), ErrorCode::NotFound);
+    // `view_set` on the sheet checks the split too.
+    let mut viewports = serde_json::to_value(match &s.project().view(ViewId(sheet)).unwrap().kind {
+        ViewKind::Sheet { viewports, .. } => viewports.clone(),
+        _ => panic!("not a sheet"),
+    })
+    .unwrap();
+    viewports[0]["columns"] = json!(0);
+    let args = json!({"view": sheet, "params": {"viewports": viewports}});
+    assert_eq!(fails(&mut s, "view_set", args), ErrorCode::InvalidArguments);
+}
+
+#[test]
+fn a_bending_schedule_ends_with_its_totals_and_summary_in_the_last_column() {
+    let mut s = Session::default();
+    beams(&mut s);
+    let view = id(&run(&mut s, "bending_schedule_create", json!({"name": "Bending"})));
+    let sheet = id(&run(&mut s, "view_create", json!({"kind": "sheet"})));
+    run(&mut s, "sheet_place_view", json!({"sheet": sheet, "view": view}));
+    run(&mut s, "sheet_viewport_set", json!({"sheet": sheet, "view": view, "columns": 2}));
+    let titles = on_sheet(&mut s, sheet, "Bending");
+    assert_eq!(titles.len(), 2);
+    let caption = on_sheet(&mut s, sheet, &cc_engine::i18n::tr("bending-summary"));
+    assert_eq!(caption.len(), 1);
+    let right = titles.iter().map(|t| t.x).fold(f64::MIN, f64::max);
+    let left = titles.iter().map(|t| t.x).fold(f64::MAX, f64::min);
+    assert!(caption[0].x > (left + right) / 2.0, "the summary under the last column: {caption:?} {titles:?}");
+}
+
+#[test]
+fn crafted_splits_are_repaired() {
+    let mut s = Session::default();
+    let schedule = id(&run(&mut s, "view_create", json!({"kind": "schedule", "category": "wall"})));
+    let sheet = id(&run(&mut s, "view_create", json!({"kind": "sheet"})));
+    run(&mut s, "sheet_place_view", json!({"sheet": sheet, "view": schedule}));
+    run(&mut s, "sheet_viewport_set", json!({"sheet": sheet, "view": schedule, "max_height": 120, "columns": 3}));
+    let text = cc_core::to_ron(s.project()).unwrap();
+    assert!(text.contains("max_height: Some(120.0)") && text.contains("columns: Some(3)"), "{text}");
+    for (h, c) in [("-1.0", "0"), ("NaN", "4000000000"), ("inf", "51")] {
+        let crafted = text
+            .replace("max_height: Some(120.0)", &format!("max_height: Some({h})"))
+            .replace("columns: Some(3)", &format!("columns: Some({c})"));
+        let (q, repairs) = cc_core::from_ron_with_repairs(&crafted).unwrap();
+        assert!(repairs >= 2, "{h} {c}: {repairs}");
+        let Some(ViewKind::Sheet { viewports, .. }) = q.view(ViewId(sheet)).map(|v| &v.kind) else { panic!() };
+        assert_eq!((viewports[0].max_height, viewports[0].columns), (None, None));
+    }
+    // A viewport that is not split writes neither (older files read the same).
+    let plain = cc_core::to_ron(&cc_core::Project::from_template()).unwrap();
+    assert!(!plain.contains("max_height") && !plain.contains("columns: Some"));
+}
