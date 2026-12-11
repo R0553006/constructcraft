@@ -9587,6 +9587,61 @@ fn interior_elevations_can_keep_their_crop() {
     assert!(v.crop.is_some_and(|c| c.is_valid()), "the crop it had is kept: {:?}", v.crop);
 }
 
+/// Issue #623: an interior elevation shows its crop region with a handle
+/// on each side even while its extents are automatic; dragging one gives
+/// the view its own crop and turns the automatic extents off, in one undo step.
+#[test]
+fn an_interior_elevation_crop_is_dragged_by_its_sides() {
+    let (mut state, room, _) = interior_state();
+    state.selection = [room].into_iter().collect();
+    crate::interior_ui::for_selected_rooms(&mut state);
+    let marker = *state.selection.iter().next().unwrap();
+    let view = state.project().marker_faces(marker)[0].2;
+    state.selection.clear();
+    state.active_view = Some(view);
+    state.set_tool(crate::tools::Tool::Select);
+    let auto = state.drawing(view).unwrap().crop.expect("the automatic crop");
+    let xf_of = move |rect: egui::Rect| crate::paint::Xf {
+        screen: rect.center(),
+        origin: (auto.min + auto.max) * 0.5,
+        turn: glam::DVec2::X,
+        scale: 40.0,
+    };
+    let mut harness = themed_harness(state, egui::vec2(600.0, 400.0), egui::Theme::Light, move |ui, state| {
+        let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::click_and_drag());
+        let xf = xf_of(resp.rect);
+        let Some(view) = state.active_view.and_then(|v| state.project().view(v).cloned()) else { return };
+        let Some(drawing) = state.drawing(view.id) else { return };
+        crate::tools::handle(ui, &resp, &painter, state, &view, &xf, &drawing);
+    });
+    harness.run();
+    let xf = xf_of(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(600.0, 400.0)));
+    // The right side's handle, dragged 40 points (1 m) to the left.
+    let from = xf.to_screen(glam::DVec2::new(auto.max.x, (auto.min.y + auto.max.y) * 0.5));
+    let by = egui::vec2(-40.0, 0.0);
+    let press = |h: &mut Harness<'static, AppState>, pos: egui::Pos2, pressed: bool| {
+        h.input_mut().events.push(egui::Event::PointerMoved(pos));
+        let button = egui::PointerButton::Primary;
+        h.input_mut().events.push(egui::Event::PointerButton { pos, button, pressed, modifiers: Default::default() });
+        h.run();
+    };
+    press(&mut harness, from, true);
+    for k in 1..=4 {
+        harness.input_mut().events.push(egui::Event::PointerMoved(from + by * (k as f32 / 4.0)));
+        harness.run();
+    }
+    press(&mut harness, from + by, false);
+    let v = harness.state().project().view(view).unwrap().clone();
+    assert!(matches!(v.kind, cc_core::ViewKind::InteriorElevation { auto_extents: false, .. }), "{:?}", v.kind);
+    let crop = v.crop.expect("its own crop");
+    assert!((crop.max.x - (auto.max.x - 1.0)).abs() < 0.11, "{crop:?} from {auto:?}");
+    assert!((crop.min - auto.min).length() < 1e-9, "the other sides stay: {crop:?} {auto:?}");
+    harness.state_mut().session.doc.undo();
+    let v = harness.state().project().view(view).unwrap().clone();
+    assert!(matches!(v.kind, cc_core::ViewKind::InteriorElevation { auto_extents: true, .. }));
+    assert!(v.crop.is_none(), "one undo step");
+}
+
 /// The tool's options bar picks *One per wall*: a click then makes a view
 /// per wall of the space, and the marker's properties list those walls,
 /// each with its checkbox.

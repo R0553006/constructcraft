@@ -49,8 +49,17 @@ fn view_of(out: &Value, side: &str) -> ViewId {
     ViewId(views(out).into_iter().find(|(s, ..)| s == side).unwrap().1)
 }
 
-/// The elements a view draws and the extents of their lines.
+/// The elements a view draws and the extents of their lines, cropped to
+/// the space itself (its surroundings turned off).
 fn drawn(s: &mut Session, view: ViewId) -> (BTreeSet<u64>, Option<(DVec2, DVec2)>) {
+    if matches!(s.project().view(view).unwrap().kind, cc_core::ViewKind::InteriorElevation { surroundings: true, .. }) {
+        run(s, "view_set", json!({"view": view.0, "params": {"surroundings": false}}));
+    }
+    drawn_as_is(s, view)
+}
+
+/// The elements a view draws and the extents of their lines, as it is.
+fn drawn_as_is(s: &mut Session, view: ViewId) -> (BTreeSet<u64>, Option<(DVec2, DVec2)>) {
     let d = s.drawing(view).unwrap();
     let mut ids = BTreeSet::new();
     let mut ext: Option<(DVec2, DVec2)> = None;
@@ -521,4 +530,222 @@ fn interior_elevations_draw_their_floor_and_ceiling_and_take_templates() {
     run(&mut s, "template_set", json!({"template": template, "scale": 20}));
     run(&mut s, "view_template_assign", json!({"views": [view.0], "template": template}));
     assert_eq!(s.project().view(view).unwrap().scale, 20);
+}
+
+/// New views take in the walls, floor and ceiling cut around the space;
+/// turned off (as in files written before), they stop at its inner faces.
+#[test]
+fn automatic_extents_take_in_the_cut_around_the_space() {
+    let mut s = Session::default();
+    let (walls, room) = kitchen(&mut s);
+    let t = wall_thickness(&mut s, walls[0]);
+    let slab = json!({"kind": "rectangle", "corner": [0, 0], "opposite": [6, 4]});
+    run(&mut s, "floor_create", json!({"curves": [slab]}));
+    let out = run(&mut s, "interior_elevations_create", json!({"room": room, "sides": ["north"]}));
+    let view = view_of(&out, "north");
+    let kind = s.project().view(view).unwrap().kind.clone();
+    assert!(matches!(kind, cc_core::ViewKind::InteriorElevation { auto_extents: true, surroundings: true, .. }));
+    let d = s.drawing(view).unwrap();
+    let crop = d.crop.expect("the automatic crop");
+    // The space is 6 - t wide (inner faces at x = ±(3 - t/2)); the crop takes the side walls in.
+    let half = 3.0 - t / 2.0;
+    assert!(crop.min.x <= -half - t + 1e-6 && crop.max.x >= half + t - 1e-6, "{crop:?}");
+    assert!(crop.min.y < -1e-3, "the floor's slab below the level: {crop:?}");
+    let (ids, ext) = drawn_as_is(&mut s, view);
+    let (lo, hi) = ext.unwrap();
+    assert!(lo.x < -half - t * 0.9 && hi.x > half + t * 0.9, "the side walls are drawn cut: {lo} {hi}");
+    assert!(walls.iter().filter(|w| ids.contains(w)).count() >= 3, "{ids:?}");
+
+    // Off, the crop is the space's.
+    run(&mut s, "view_set", json!({"view": view.0, "params": {"surroundings": false}}));
+    let crop = s.drawing(view).unwrap().crop.unwrap();
+    assert!((crop.min.x + half).abs() < 1e-6 && (crop.max.x - half).abs() < 1e-6 && crop.min.y.abs() < 1e-6);
+
+    // A file written before the option reads with it off.
+    run(&mut s, "view_set", json!({"view": view.0, "params": {"surroundings": true}}));
+    let text = cc_core::to_ron(s.project()).unwrap();
+    assert!(text.contains("surroundings: true"));
+    let (read, repairs) = cc_core::from_ron_with_repairs(&text.replace("surroundings: true,", "")).unwrap();
+    assert_eq!(repairs, 0);
+    assert!(matches!(read.view(view).unwrap().kind, cc_core::ViewKind::InteriorElevation { surroundings: false, .. }));
+}
+
+/// Dragging the crop of an interior elevation sets its own crop and turns
+/// the automatic extents off in one step, which one undo takes back.
+#[test]
+fn a_dragged_crop_turns_the_automatic_extents_off_in_one_step() {
+    let mut s = Session::default();
+    let (_, room) = kitchen(&mut s);
+    let out = run(&mut s, "interior_elevations_create", json!({"room": room, "sides": ["north"]}));
+    let view = view_of(&out, "north");
+    let auto = s.drawing(view).unwrap().crop.unwrap();
+    let crop = [[auto.min.x, auto.min.y], [auto.max.x - 1.0, auto.max.y]];
+    run(&mut s, "view_set", json!({"view": view.0, "params": {"auto_extents": false}, "crop": crop}));
+    let v = s.project().view(view).unwrap().clone();
+    assert!(matches!(v.kind, cc_core::ViewKind::InteriorElevation { auto_extents: false, .. }));
+    let got = s.drawing(view).unwrap().crop.unwrap();
+    assert!((got.max.x - (auto.max.x - 1.0)).abs() < 1e-9, "{got:?}");
+    run(&mut s, "undo", json!({}));
+    let v = s.project().view(view).unwrap().clone();
+    assert!(matches!(v.kind, cc_core::ViewKind::InteriorElevation { auto_extents: true, .. }));
+    assert!(v.crop.is_none());
+    assert_eq!(s.drawing(view).unwrap().crop, Some(auto));
+}
+
+/// Turning the automatic extents off with the crop they had keeps the
+/// drawing: the walls cut beside the space stay (the crop, not the space's
+/// inner faces, bounds the drawing across).
+#[test]
+fn a_crop_set_by_hand_keeps_the_cut_walls_beside_the_space() {
+    let mut s = Session::default();
+    let (_, room) = kitchen(&mut s);
+    let out = run(&mut s, "interior_elevations_create", json!({"room": room, "sides": ["north"]}));
+    let view = view_of(&out, "north");
+    let across = |s: &mut Session| {
+        let d = s.drawing(view).unwrap();
+        d.prims
+            .iter()
+            .filter_map(|p| match p {
+                // The model's lines (not the crop's frame or the space's cut lines).
+                Prim::Line { a, b, element: Some(_), .. } => Some((a.x.min(b.x), a.x.max(b.x))),
+                _ => None,
+            })
+            .fold((f64::MAX, f64::MIN), |(lo, hi), (a, b)| (lo.min(a), hi.max(b)))
+    };
+    let auto = s.drawing(view).unwrap().crop.unwrap();
+    let before = across(&mut s);
+    let space = s.drawing(view).unwrap().crop.unwrap();
+    assert!(before.0 < space.min.x + 0.1 && before.1 > space.max.x - 0.1, "the walls beside are cut: {before:?}");
+    let crop = [[auto.min.x, auto.min.y], [auto.max.x, auto.max.y]];
+    run(&mut s, "view_set", json!({"view": view.0, "params": {"auto_extents": false}, "crop": crop}));
+    let after = across(&mut s);
+    assert!((after.0 - before.0).abs() < 1e-6 && (after.1 - before.1).abs() < 1e-6, "{before:?} {after:?}");
+}
+
+/// The texts and the arrows a plan draws for marker `marker`: each text's
+/// position and label, and each arrow's corners (fills of three points).
+fn marker_marks(s: &mut Session, marker: u64) -> (Vec<(DVec2, String)>, Vec<Vec<DVec2>>, f64) {
+    let plans = run(s, "views_list", json!({"category": "floor_plan"}));
+    let plan = ViewId(plans[0]["id"].as_u64().unwrap());
+    let scale = f64::from(s.project().view(plan).unwrap().scale);
+    let d = s.drawing(plan).unwrap();
+    let texts = d
+        .prims
+        .iter()
+        .filter_map(|p| match p {
+            // The views' labels: numbers or capital letters (not the plan's other texts).
+            Prim::Text { pos, text, size, .. }
+                if (*size - cc_views::interior::LABEL_SIZE_MM).abs() < 1e-9
+                    && (text.chars().all(|c| c.is_ascii_digit()) || text.chars().all(|c| c.is_ascii_uppercase())) =>
+            {
+                Some((*pos, text.clone()))
+            }
+            _ => None,
+        })
+        .collect();
+    let arrows = d
+        .prims
+        .iter()
+        .filter_map(|p| match p {
+            Prim::Fill { pts, element: Some(e), .. } if e.0 == marker && pts.len() == 3 => Some(pts.clone()),
+            _ => None,
+        })
+        .collect();
+    (texts, arrows, scale)
+}
+
+/// The distance from `p` to triangle `t` (0 inside it).
+fn to_triangle(p: DVec2, t: &[DVec2]) -> f64 {
+    let inside = (0..3).all(|i| (t[(i + 1) % 3] - t[i]).perp_dot(p - t[i]) >= 0.0)
+        || (0..3).all(|i| (t[(i + 1) % 3] - t[i]).perp_dot(p - t[i]) <= 0.0);
+    if inside {
+        return 0.0;
+    }
+    (0..3)
+        .map(|i| {
+            let (a, b) = (t[i], t[(i + 1) % 3]);
+            let k = ((p - a).dot(b - a) / (b - a).length_squared()).clamp(0.0, 1.0);
+            p.distance(a + (b - a) * k)
+        })
+        .fold(f64::MAX, f64::min)
+}
+
+/// The labels of a marker's views stand clear of its arrows, for sides and
+/// for walls, turned or not: none lies on an arrow.
+#[test]
+fn marker_labels_never_lie_on_their_arrows() {
+    for (mode, rotation) in [("directions", 0.0), ("directions", 30.0), ("walls", 0.0)] {
+        let mut s = Session::default();
+        let (_, room) = kitchen(&mut s);
+        let mut args = json!({"room": room, "mode": mode});
+        if mode == "directions" {
+            args["rotation"] = json!(rotation);
+        }
+        let out = run(&mut s, "interior_elevations_create", args);
+        let marker = out["marker"].as_u64().unwrap();
+        let (texts, arrows, scale) = marker_marks(&mut s, marker);
+        assert_eq!(texts.len(), 4, "{mode}: {texts:?}");
+        assert_eq!(arrows.len(), 4, "{mode}");
+        // Half the label's height on paper, in meters on the plan.
+        let half = cc_views::interior::LABEL_SIZE_MM * scale / 1000.0 / 2.0;
+        for (at, text) in &texts {
+            for arrow in &arrows {
+                let d = to_triangle(*at, arrow);
+                assert!(d >= half * 0.99, "{mode} {rotation}: label {text} at {at} is {d} from an arrow");
+            }
+        }
+    }
+}
+
+/// A marker labels its views with letters, outlines its arrows, and its
+/// views are renamed with the labels (back again on undo).
+#[test]
+fn markers_label_views_with_letters_and_outline_their_arrows() {
+    let mut s = Session::default();
+    let (_, room) = kitchen(&mut s);
+    let out = run(&mut s, "interior_elevations_create", json!({"room": room, "labels": "letters"}));
+    let names: Vec<String> = views(&out).into_iter().map(|(.., n)| n).collect();
+    assert_eq!(names, ["Kitchen A", "Kitchen B", "Kitchen C", "Kitchen D"]);
+    let marker = out["marker"].as_u64().unwrap();
+    let (texts, ..) = marker_marks(&mut s, marker);
+    let mut labels: Vec<String> = texts.into_iter().map(|(_, t)| t).collect();
+    labels.sort();
+    assert_eq!(labels, ["A", "B", "C", "D"]);
+
+    // Back to numbers through element_set: the views are renamed; a renamed one keeps its name.
+    let north = view_of(&out, "north");
+    run(&mut s, "view_set", json!({"view": north.0, "name": "Kitchen sink"}));
+    run(&mut s, "element_set", json!({"id": marker, "params": {"labels": "Numbers"}}));
+    let names: Vec<String> = s
+        .project()
+        .marker_faces(cc_core::ElementId(marker))
+        .iter()
+        .map(|(.., v)| s.project().view(*v).unwrap().name.clone())
+        .collect();
+    assert!(names.contains(&"Kitchen sink".to_string()) && names.contains(&"Kitchen 2".to_string()), "{names:?}");
+    run(&mut s, "undo", json!({}));
+    assert_eq!(s.project().view(view_of(&out, "east")).unwrap().name, "Kitchen B");
+
+    // Outlined arrows: no black fill, a white one with its outline.
+    let black = |s: &mut Session| {
+        let (_, arrows, _) = marker_marks(s, marker);
+        let plans = run(s, "views_list", json!({"category": "floor_plan"}));
+        let d = s.drawing(ViewId(plans[0]["id"].as_u64().unwrap())).unwrap();
+        let n = d
+            .prims
+            .iter()
+            .filter(|p| matches!(p, Prim::Fill { element: Some(e), color: [0, 0, 0, 255], .. } if e.0 == marker))
+            .count();
+        (n, arrows.len())
+    };
+    assert_eq!(black(&mut s), (4, 4));
+    run(&mut s, "element_set", json!({"id": marker, "params": {"arrows": "Outlined"}}));
+    assert_eq!(black(&mut s), (0, 4));
+    // element_set takes the lowercase codes interior_elevations_create takes.
+    run(&mut s, "element_set", json!({"id": marker, "params": {"arrows": "filled"}}));
+    assert_eq!(black(&mut s), (4, 4));
+    assert_eq!(
+        fails(&mut s, "interior_elevations_create", json!({"room": room, "labels": "roman"})),
+        ErrorCode::InvalidArguments
+    );
 }
