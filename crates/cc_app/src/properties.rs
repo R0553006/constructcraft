@@ -1154,6 +1154,7 @@ fn element_props(ui: &mut Ui, state: &mut AppState, id: ElementId) {
                 readonly_row(ui, &t!("prop-length"), format::length(l.length()));
             });
         }
+        ElementKind::PropertyLine(l) => property_line_props(ui, state, id, l),
         ElementKind::Text(note) => text_props(ui, state, id, note),
         ElementKind::LevelMark(m) => crate::level_mark_ui::props(ui, state, id, m),
         // Placed and changed through bar_tag_create and element_set.
@@ -3956,4 +3957,40 @@ fn side_name(side: cc_core::StairSide) -> String {
         cc_core::StairSide::Left => t!("stair-turn-left"),
         cc_core::StairSide::Right => t!("stair-turn-right"),
     }
+}
+
+/// A property line: its area (closed lines), perimeter and misclosure, the
+/// labels in plans, and *Edit Table…* (distances and bearings).
+fn property_line_props(ui: &mut Ui, state: &mut AppState, id: ElementId, l: &cc_core::property_line::PropertyLine) {
+    let north = cc_core::property_line::true_north(state.project());
+    let closure = l.closure(north);
+    section(ui, "dimensions", t!("section-dimensions"), |ui| {
+        let area = l.area().map_or_else(|| t!("pl-open"), format::area);
+        readonly_row(ui, &t!("pl-area"), area);
+        readonly_row(ui, &t!("pl-perimeter"), format::length(l.perimeter()));
+        readonly_row(ui, &t!("pl-courses"), (l.vertices.len().saturating_sub(1)).to_string());
+        let gap = match closure.azimuth {
+            Some(a) => format!("{}  {}", format::length(closure.distance), cc_core::bearing::format_quadrant(a)),
+            None => format::length(closure.distance),
+        };
+        readonly_row(ui, &t!("pl-misclosure"), gap);
+        let precision = closure.precision.map_or_else(|| "—".to_string(), |p| format!("1 : {p:.0}"));
+        readonly_row(ui, &t!("pl-precision"), precision);
+    });
+    section(ui, "graphics", t!("section-graphics"), |ui| {
+        let mut on = l.labels;
+        if row(ui, &t!("pl-labels"), |ui| crate::table::checkbox(ui, &mut on)).changed() {
+            let command = cc_engine::commands::property_line::PropertyLineSet {
+                id: id.0,
+                labels: Some(on),
+                ..Default::default()
+            };
+            actions::run_command(state, command);
+        }
+    });
+    crate::table::button_row(ui, |ui| {
+        if ui.button(t!("pl-edit-table")).clicked() {
+            crate::property_line_ui::open_edit(state, id);
+        }
+    });
 }

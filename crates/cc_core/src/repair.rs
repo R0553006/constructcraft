@@ -40,6 +40,7 @@ fn element_is_valid(e: &Element) -> bool {
         }
         ElementKind::Room(r) => r.height.is_finite() && r.position.is_finite(),
         ElementKind::RoomSeparator(l) => l.is_valid(),
+        ElementKind::PropertyLine(l) => l.is_valid(),
         ElementKind::Grid(g) => finite_points(&[g.start, g.end]),
         ElementKind::Dimension(d) => {
             let kind = match d.kind {
@@ -220,6 +221,7 @@ impl Project {
                 TypeData::Pile { section, .. } => repairs += usize::from(section.repair()),
                 TypeData::Room {}
                 | TypeData::RoomSeparator {}
+                | TypeData::PropertyLine {}
                 | TypeData::CadImport {}
                 | TypeData::DetailLine {}
                 | TypeData::FilledRegion { .. }
@@ -1133,6 +1135,15 @@ impl Project {
             };
             if !style.exists(styles) {
                 *style = crate::LineStyleRef::default();
+                repairs += 1;
+            }
+        }
+        // Section marks drawn with a style that is gone go back to their own pen.
+        for ty in self.types.values_mut() {
+            if let TypeData::ViewMark { style, .. } = &mut ty.data
+                && style.line_style.is_some_and(|r| !r.exists(styles))
+            {
+                style.line_style = None;
                 repairs += 1;
             }
         }

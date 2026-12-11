@@ -28,7 +28,7 @@ const PICK_AREA: [u8; 4] = [255, 255, 255, 1];
 #[cfg(test)]
 pub type TagOffsets = std::collections::BTreeMap<cc_core::ElementId, DVec2>;
 
-/// Tags of rooms and openings, room separation lines and grids, for a floor or ceiling plan of
+/// Tags of rooms and openings, room separation lines, property lines and grids, for a floor or ceiling plan of
 /// `level`; `label` translates the keys some tag fields give.
 #[allow(clippy::too_many_arguments)]
 pub fn plan_annotations(
@@ -42,6 +42,7 @@ pub fn plan_annotations(
     label: &dyn Fn(&str) -> String,
 ) {
     let ctx = TagCtx { project, geom, scale: view.scale, placements: &view.tags, types: &view.tag_types, label };
+    let north = cc_core::property_line::true_north(project);
     for e in project.elements.values() {
         match &e.kind {
             ElementKind::Room(room) if e.level == level && !structural => {
@@ -63,6 +64,10 @@ pub fn plan_annotations(
             // A room separation line has no body: plans of its level draw the line itself.
             ElementKind::RoomSeparator(l) if e.level == level && !structural => {
                 d.line(l.start, l.end, LineStyle::Thin, Some(e.id));
+            }
+            // Property lines in the floor plans of their level, with their bearings and distances.
+            ElementKind::PropertyLine(l) if e.level == level && !ceiling && !structural => {
+                crate::property_line::draw(d, l, e.id, view.scale, north);
             }
             ElementKind::Grid(grid) => {
                 let placement = view.tags.get(&e.id).copied().unwrap_or_default();

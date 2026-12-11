@@ -342,7 +342,7 @@ pub enum SheetPieceArg {
         #[serde(default)]
         fill: Option<[u8; 3]>,
         /// Dash pattern (detail components): solid (default), dash,
-        /// short_dash, dot or dash_dot.
+        /// short_dash, dot, dash_dot or dash_dot_dot.
         #[serde(default)]
         pattern: Option<String>,
     },
@@ -488,9 +488,10 @@ pub(crate) fn pattern_arg(code: &str) -> Result<cc_core::LinePattern> {
         "short_dash" | "hidden" => P::ShortDash,
         "dot" | "dotted" => P::Dot,
         "dash_dot" | "center" => P::DashDot,
+        "dash_dot_dot" | "boundary" => P::DashDotDot,
         other => {
             return Err(EngineError::invalid(format!(
-                "unknown pattern '{other}' (solid, dash, short_dash, dot or dash_dot)"
+                "unknown pattern '{other}' (solid, dash, short_dash, dot, dash_dot or dash_dot_dot)"
             )));
         }
     })

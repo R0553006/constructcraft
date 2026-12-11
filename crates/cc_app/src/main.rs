@@ -80,6 +80,7 @@ mod preselect;
 mod profile_sketch;
 mod profiles_dialog;
 mod properties;
+mod property_line_ui;
 mod recovery;
 mod region_ui;
 mod render_ui;
