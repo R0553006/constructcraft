@@ -141,6 +141,12 @@ tool-dimension = Wyrównany
 hint-room = Kliknij wewnątrz ścian ograniczających pomieszczenia, aby umieścić pomieszczenie · zamknięty obszar zostanie podświetlony
 hint-room-separator = Kliknij początek i koniec linii podziału · następna zaczyna się tam, gdzie skończyła się poprzednia · wpisz długość + Enter · Shift = ortogonalnie · Esc kończy
 hint-grid = Kliknij początek i koniec linii osi · wpisz długość + Enter · Shift = ortogonalnie
+grid-draw = Rysuj
+grid-draw-tip = Rysuje oś dwoma kliknięciami
+grid-pick-walls = Wskaż ściany
+grid-pick-walls-tip = Tworzy oś na linii położenia klikniętej ściany
+hint-grid-pick-walls = Kliknij prostą ścianę, aby utworzyć oś na jej linii położenia
+msg-grid-on-wall = Ta linia ma już oś
 hint-dimension = Kliknij dwa punkty, a następnie położenie linii wymiarowej · działa w każdym widoku 2D
 tool-dim-linear = Liniowy
 tool-dim-ordinate = Narastający
@@ -224,6 +230,7 @@ msg-room-not-enclosed = Ten punkt nie jest otoczony ścianami ograniczającymi p
 tx-create-room = Utwórz pomieszczenie
 tx-create-room-separator = Utwórz linię podziału pomieszczeń
 tx-create-grid = Utwórz oś
+tx-grids-from-walls = Osie ze ścian
 tx-create-dimension = Utwórz wymiar
 tx-create-text = Utwórz tekst
 tx-add-leader = Dodaj odnośnik

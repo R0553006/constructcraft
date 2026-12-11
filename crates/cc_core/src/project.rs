@@ -1417,6 +1417,23 @@ impl Project {
         self.elements.values().filter(|e| e.paints.iter().any(|p| p.material == name)).map(|e| e.id).collect()
     }
 
+    /// Masses given material `name` of their own.
+    pub fn material_mass_users(&self, name: &str) -> Vec<ElementId> {
+        self.elements
+            .values()
+            .filter(|e| matches!(&e.kind, crate::ElementKind::Mass(m) if m.material.as_deref() == Some(name)))
+            .map(|e| e.id)
+            .collect()
+    }
+
+    /// The main material of element `e`: a mass's own material, else its type's.
+    pub fn element_material<'a>(&'a self, e: &'a crate::Element) -> &'a str {
+        match &e.kind {
+            crate::ElementKind::Mass(crate::mass::Mass { material: Some(m), .. }) => m,
+            _ => self.element_type(e.type_id).map_or("", |t| t.main_material()),
+        }
+    }
+
     /// Doors and windows hosted by `wall`.
     pub fn hosted_by(&self, wall: ElementId) -> impl Iterator<Item = &Element> {
         self.elements.values().filter(move |e| e.as_hosted().is_some_and(|h| h.host == wall))

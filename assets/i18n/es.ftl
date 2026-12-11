@@ -141,6 +141,12 @@ tool-dimension = Alineada
 hint-room = Haga clic dentro de muros que delimitan habitaciones para colocar una habitación · el área cerrada se resalta
 hint-room-separator = Haga clic en el inicio y el fin de la línea de separación · la siguiente empieza donde terminó la última · escriba la longitud + Enter · Mayús = ortogonal · Esc termina
 hint-grid = Haga clic en el inicio y el final de la línea de eje · escriba una longitud + Enter · Mayús = ortogonal
+grid-draw = Dibujar
+grid-draw-tip = Dibuja el eje con dos clics
+grid-pick-walls = Designar muros
+grid-pick-walls-tip = Crea un eje en la línea de ubicación del muro pulsado
+hint-grid-pick-walls = Haga clic en un muro recto para crear un eje en su línea de ubicación
+msg-grid-on-wall = Esa línea ya tiene un eje
 hint-dimension = Haga clic en dos puntos y luego en la posición de la línea de cota · funciona en cualquier vista 2D
 tool-dim-linear = Lineal
 tool-dim-ordinate = Por coordenadas
@@ -224,6 +230,7 @@ msg-room-not-enclosed = Este punto no está cerrado por muros delimitadores de h
 tx-create-room = Crear habitación
 tx-create-room-separator = Crear línea de separación de habitaciones
 tx-create-grid = Crear eje
+tx-grids-from-walls = Crear ejes desde muros
 tx-create-dimension = Crear cota
 tx-create-text = Crear texto
 tx-add-leader = Añadir directriz

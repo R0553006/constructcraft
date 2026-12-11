@@ -141,6 +141,12 @@ tool-dimension = Allineata
 hint-room = Fai clic all'interno dei muri che delimitano i locali per inserire un locale · l'area racchiusa viene evidenziata
 hint-room-separator = Fai clic sull'inizio e sulla fine della linea di separazione · la successiva inizia dove è finita l'ultima · digita la lunghezza + Invio · Maiusc = ortogonale · Esc termina
 hint-grid = Fai clic sull'inizio e sulla fine della linea di griglia · digita una lunghezza + Enter · Shift = ortogonale
+grid-draw = Disegna
+grid-draw-tip = Disegna la griglia con due clic
+grid-pick-walls = Seleziona muri
+grid-pick-walls-tip = Crea una griglia sulla linea di posizionamento del muro cliccato
+hint-grid-pick-walls = Fai clic su un muro dritto per creare una griglia sulla sua linea di posizionamento
+msg-grid-on-wall = Quella linea ha già una griglia
 hint-dimension = Fai clic su due punti, poi sulla posizione della linea di quota · funziona in qualsiasi vista 2D
 tool-dim-linear = Lineare
 tool-dim-ordinate = Progressiva
@@ -224,6 +230,7 @@ msg-room-not-enclosed = Questo punto non è racchiuso da muri che delimitano loc
 tx-create-room = Crea locale
 tx-create-room-separator = Crea linea di separazione dei locali
 tx-create-grid = Crea griglia
+tx-grids-from-walls = Griglie dai muri
 tx-create-dimension = Crea quota
 tx-create-text = Crea testo
 tx-add-leader = Aggiungi linea di richiamo

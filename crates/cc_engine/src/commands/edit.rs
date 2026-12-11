@@ -98,7 +98,7 @@ fn patched(
     patch: &Value,
     type_id: Option<cc_core::ElementTypeId>,
 ) -> Result<cc_core::ElementKind> {
-    let kind = match &element.kind {
+    let mut kind = match &element.kind {
         // The drawing read from the file is not a parameter.
         cc_core::ElementKind::CadImport(c) => super::cad::patch(c, patch)?,
         // A style may be given by its code.
@@ -113,6 +113,13 @@ fn patched(
     };
     if std::mem::discriminant(&kind) != std::mem::discriminant(&element.kind) {
         return Err(EngineError::invalid("params cannot change the element's category"));
+    }
+    // A mass's own material: an existing one (an empty name or null gives it its type's again).
+    if let cc_core::ElementKind::Mass(m) = &mut kind {
+        m.material = match m.material.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some(name) => Some(refs::material(p, &Ref::Name(name.to_string()))?),
+        };
     }
     if let Some(new) = kind.member_host() {
         if let Some(old) = element.kind.member_host()

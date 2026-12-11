@@ -141,6 +141,12 @@ tool-dimension = 對齊
 hint-room = 在界定房間的牆內點擊以放置房間標記 · 封閉區域會反白顯示
 hint-room-separator = 點選分隔線的起點和終點 · 下一條從上一條的終點開始 · 輸入長度 + Enter · Shift = 正交 · Esc 結束
 hint-grid = 點擊軸線的起點和終點 · 輸入長度後按 Enter · Shift = 正交
+grid-draw = 繪製
+grid-draw-tip = 以兩次點選繪製軸線
+grid-pick-walls = 點選牆
+grid-pick-walls-tip = 在點選的牆的定位線上建立軸線
+hint-grid-pick-walls = 點選一道直牆，在其定位線上建立軸線
+msg-grid-on-wall = 該線上已有軸線
 hint-dimension = 點擊兩個點，再點擊尺寸線的位置 · 適用於任何 2D 視圖
 tool-dim-linear = 線性
 tool-dim-ordinate = 座標
@@ -224,6 +230,7 @@ msg-room-not-enclosed = 此點未被房間邊界牆封閉。
 tx-create-room = 建立房間
 tx-create-room-separator = 建立房間分隔線
 tx-create-grid = 建立軸線
+tx-grids-from-walls = 由牆建立軸線
 tx-create-dimension = 建立尺寸標註
 tx-create-text = 建立文字
 tx-add-leader = 新增引線

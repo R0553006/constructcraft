@@ -141,6 +141,12 @@ tool-dimension = Alignée
 hint-room = Cliquez à l'intérieur de murs qui délimitent des pièces pour placer une pièce · la zone fermée est mise en évidence
 hint-room-separator = Cliquez le début et la fin de la ligne de séparation · la suivante commence où la dernière s'est terminée · saisissez une longueur + Entrée · Maj = orthogonal · Échap termine
 hint-grid = Cliquez le début et la fin de la ligne de quadrillage · saisissez une longueur + Entrée · Maj = orthogonal
+grid-draw = Dessiner
+grid-draw-tip = Dessine le quadrillage en deux clics
+grid-pick-walls = Choisir des murs
+grid-pick-walls-tip = Crée un quadrillage sur la ligne de justification du mur cliqué
+hint-grid-pick-walls = Cliquez sur un mur droit pour créer un quadrillage sur sa ligne de justification
+msg-grid-on-wall = Cette ligne a déjà un quadrillage
 hint-dimension = Cliquez deux points, puis la position de la ligne de cote · fonctionne dans toute vue 2D
 tool-dim-linear = Linéaire
 tool-dim-ordinate = Cumulée
@@ -224,6 +230,7 @@ msg-room-not-enclosed = Ce point n'est pas entouré de murs délimitant des piè
 tx-create-room = Créer une pièce
 tx-create-room-separator = Créer une ligne de séparation de pièces
 tx-create-grid = Créer un quadrillage
+tx-grids-from-walls = Quadrillages depuis les murs
 tx-create-dimension = Créer une cote
 tx-create-text = Créer un texte
 tx-add-leader = Ajouter une ligne de repère

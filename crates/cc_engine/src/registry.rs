@@ -254,6 +254,7 @@ registry![
         create::RoomCreate,
         create::RoomSeparatorCreate,
         create::GridCreate,
+        create::GridFromWalls,
         create::ColumnCreate,
         create::BeamCreate,
         structure::ColumnsAtGrids,
