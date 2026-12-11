@@ -1,4 +1,4 @@
-//! The crop region of a 3D view on screen, after Revit's: the crop goes
+//! The crop region of a 3D view on screen: the crop goes
 //! with the camera (see [`cc_core::View::drawn_crop`]), so it is a rectangle
 //! about the screen's center, as large as it is on the model at the
 //! camera's target. With Crop View on, what lies outside it is hidden; with

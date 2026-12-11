@@ -5129,7 +5129,7 @@ fn select(
         let level = state.project().element(id).map(|e| e.level);
         // An arc wall keeps its bulge: the arc stretches with the end.
         let bulge = state.project().element(id).and_then(|e| e.as_wall()).map_or(0.0, |w| w.bulge);
-        // Shift holds a straight element on its own line, as Revit does:
+        // Shift holds a straight element on its own line:
         // the end only lengthens or shortens it, at whatever angle it runs.
         let line = (shift && bulge == 0.0 && spline_wall_of(state.project(), id).is_none())
             .then(|| state.project().element(id).and_then(cc_core::wall_ops::line_of))

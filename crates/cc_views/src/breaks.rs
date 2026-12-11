@@ -1,4 +1,4 @@
-//! View breaks (Revit's split crop region): a strip of a view is left out
+//! View breaks (a split crop region): a strip of a view is left out
 //! where the view is placed on a sheet, and what lies beyond it moves back,
 //! leaving [`cc_core::callout::BREAK_GAP_MM`] on paper between the parts.
 //! The view itself is drawn whole (so what is picked in it is where it is

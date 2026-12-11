@@ -276,7 +276,7 @@ mod tests {
     }
 
     /// Heads at both ends, at the start only or none; an elbow moves the
-    /// head up above the line's end, as Revit's does, with a kink back
+    /// head up above the line's end, with a kink back
     /// along the line, and the handles find level and head.
     #[test]
     fn heads_go_where_the_view_says() {

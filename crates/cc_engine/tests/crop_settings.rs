@@ -1,4 +1,4 @@
-//! Crop settings (Revit's Crop View, Crop Region Visible and Annotation
+//! Crop settings (Crop View, Crop Region Visible and Annotation
 //! Crop): Crop View switches the clipping on and off without losing the
 //! crop, the boundary never reaches the drawing unless it is printed, and
 //! none of it moves the marks of the view in other views.
