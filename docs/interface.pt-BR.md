@@ -186,7 +186,7 @@ O navegador de projeto lista os grupos em **Grupos**, pelo nome com quantos elem
 
 ## Selecionar em vistas 3D
 
-Com a ferramenta Selecionar, um clique escolhe o elemento sob o cursor (Ctrl soma ou retira). Shift+arrastar desenha uma caixa de seleção, como nas plantas: arrastada para a direita é uma janela e pega os elementos inteiramente dentro dela; para a esquerda é um cruzamento e pega também os que ela toca. Elementos atrás de outros contam; os ocultos, não. Ctrl mantém a seleção atual e soma a ela. Com *Arrastar na vista 3D seleciona* ligado em *Preferências → Desenho e navegação*, arrastar com o botão esquerdo desenha a caixa e Shift+arrastar orbita.
+Com a ferramenta Selecionar, um clique escolhe o elemento sob o cursor (Ctrl soma ou retira). Como nas plantas, o elemento sob o cursor fica destacado antes do clique e a barra de status diz qual é (*Categoria : Tipo*); nada é destacado enquanto um botão está pressionado para orbitar, mover a vista ou desenhar uma caixa. Shift+arrastar desenha uma caixa de seleção, como nas plantas: arrastada para a direita é uma janela e pega os elementos inteiramente dentro dela; para a esquerda é um cruzamento e pega também os que ela toca. Elementos atrás de outros contam; os ocultos, não. Ctrl mantém a seleção atual e soma a ela. Com *Arrastar na vista 3D seleciona* ligado em *Preferências → Desenho e navegação*, arrastar com o botão esquerdo desenha a caixa e Shift+arrastar orbita.
 
 ## Modificar em vistas 3D
 

@@ -43,6 +43,18 @@ pub struct View3DState {
     sun: crate::sun_overlay::SunView,
     /// Size of the viewport in pixels when last drawn (the render window's *View size*).
     pub(crate) pixel_size: Option<[u32; 2]>,
+    /// The element under the pointer with the Select tool, and what it was picked for.
+    hover: Option<Hover>,
+}
+
+/// The element under the pointer (pre-selection), kept while the pointer,
+/// the camera and the model stay as they were.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Hover {
+    pos: egui::Pos2,
+    camera: CameraState,
+    revision: (u64, u64),
+    id: Option<cc_core::ElementId>,
 }
 
 /// What the arrow keys move the camera in a second, as a share of its
@@ -92,6 +104,7 @@ impl View3DState {
             place: Default::default(),
             sun: Default::default(),
             pixel_size: None,
+            hover: None,
         }
     }
 
@@ -336,25 +349,33 @@ struct Scene {
 }
 
 impl Scene {
-    /// Bring the meshes in `sink` up to date with the session and `selection`.
+    /// Bring the meshes in `sink` up to date with the session, `selection`
+    /// and the element under the pointer (`hover`, highlighted as selected).
     fn update(
         &mut self,
         session: &mut cc_engine::Session,
         view_id: ViewId,
         mode: Mode,
         selection: &BTreeSet<cc_core::ElementId>,
+        hover: Option<cc_core::ElementId>,
         sink: &mut dyn SceneSink,
     ) {
         session.view_geometry(view_id);
         let (revision, temporary) = (session.doc.revision(), session.temporary_revision());
         let key = |baked| BaseKey { revision, temporary, mode, baked };
         let sel = selection_hash(selection);
+        let hover = hover.filter(|id| !selection.contains(id));
+        let lit_hash = {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            (sel, hover).hash(&mut h);
+            h.finish()
+        };
         if self.base.is_none_or(|b| b != key(b.baked)) {
             self.build_base(session, view_id, mode, &BTreeSet::new(), sink);
             self.base = Some(key(None));
         }
         let Some(base) = self.base else { return };
-        if self.highlight == Some((base, sel)) {
+        if self.highlight == Some((base, lit_hash)) {
             return;
         }
         // A selection scattered over too many runs of the base mesh is built into it instead.
@@ -367,18 +388,18 @@ impl Scene {
             self.base = Some(key(baked));
         }
         let Some(base) = self.base else { return };
+        // What the highlight draws: the selection (unless built into the base
+        // mesh) and the element under the pointer.
+        let mut lit: BTreeSet<cc_core::ElementId> = if scattered { BTreeSet::new() } else { selection.clone() };
+        lit.extend(hover);
         let highlight = match mode {
-            _ if scattered || selection.is_empty() => None,
-            Mode::Model => {
-                self.tessellation.as_ref().map(|(_, tess)| SceneMesh::highlight(tess, &self.spans, selection))
-            }
-            Mode::Analytical => {
-                self.analytical.as_ref().map(|(_, model)| SceneMesh::analytical_highlight(model, selection))
-            }
-            Mode::Rebar => Some(SceneMesh::rebar_highlight(session.geom_for(view_id), selection)),
+            _ if lit.is_empty() => None,
+            Mode::Model => self.tessellation.as_ref().map(|(_, tess)| SceneMesh::highlight(tess, &self.spans, &lit)),
+            Mode::Analytical => self.analytical.as_ref().map(|(_, model)| SceneMesh::analytical_highlight(model, &lit)),
+            Mode::Rebar => Some(SceneMesh::rebar_highlight(session.geom_for(view_id), &lit)),
         };
         sink.set_highlight(highlight.as_ref());
-        self.highlight = Some((base, sel));
+        self.highlight = Some((base, lit_hash));
     }
 
     /// Build and upload the base mesh with `selected` built in (none but a scattered selection).
@@ -427,6 +448,23 @@ impl Scene {
         sink.upload(&mesh);
         self.spans = std::mem::take(&mut mesh.spans);
     }
+}
+
+/// The element `ray` meets first among those view `view_id` shows (the
+/// graded earth inside a building pad picks the pad), with its distance.
+fn pick_element(session: &cc_engine::Session, view_id: ViewId, ray: cc_geom::Ray) -> Option<(cc_core::ElementId, f64)> {
+    let (project, geom) = (&session.doc.project, session.geom_for(view_id));
+    let picked = match project.view(view_id) {
+        Some(view) => {
+            let mut resolver = cc_views::graphics::Resolver::new(project, geom, view, session.temporary(view_id));
+            geom.pick_where(ray, &mut |e| resolver.style(e).is_some())
+        }
+        None => geom.pick(ray, &[]),
+    };
+    picked.map(|(id, t)| {
+        let hit = ray.origin + ray.dir * t;
+        (cc_geom::pad::pad_at(project, id, hit.truncate()).unwrap_or(id), t)
+    })
 }
 
 /// Zoom the camera to frame the whole model.
@@ -659,19 +697,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId, render_state: Op
         let ny = 1.0 - (pos.y - rect.top()) / rect.height() * 2.0;
         let ray = pick_ray(&v3.camera, aspect, nx, ny);
         let ctrl = ui.input(|i| i.modifiers.command);
-        let (project, temporary) = (&state.session.doc.project, state.session.temporary(view_id));
-        let picked = match project.view(view_id) {
-            Some(view) => {
-                let mut resolver = cc_views::graphics::Resolver::new(project, geom, view, temporary);
-                geom.pick_where(ray, &mut |e| resolver.style(e).is_some())
-            }
-            None => geom.pick(ray, &[]),
-        };
-        // The graded earth inside a building pad picks the pad.
-        let picked = picked.map(|(id, t)| {
-            let hit = ray.origin + ray.dir * t;
-            (cc_geom::pad::pad_at(project, id, hit.truncate()).unwrap_or(id), t)
-        });
+        let picked = pick_element(&state.session, view_id, ray);
         let demolishing = state.tool == crate::tools::Tool::Demolish;
         let attaching = state.tool == crate::tools::Tool::AttachTop;
         let form_picking = matches!(state.tool, crate::tools::Tool::Pick { .. });
@@ -696,8 +722,35 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId, render_state: Op
         }
     }
 
+    // Pre-selection, as in plans: with the Select tool the element under the
+    // pointer is highlighted and named in the status bar (not while a button
+    // is down, so orbiting, panning and box selection show none).
+    let pointer = resp.hover_pos().filter(|_| {
+        select_tool && !zooming && !crop_in.taking && v3.select_start.is_none() && !ui.input(|i| i.pointer.any_down())
+    });
+    let revision = (state.session.doc.revision(), state.session.temporary_revision());
+    let hovered = match pointer {
+        None => None,
+        Some(pos) => match v3.hover {
+            Some(h) if h.pos == pos && h.camera == v3.camera && h.revision == revision => h.id,
+            _ => {
+                let nx = (pos.x - rect.left()) / rect.width() * 2.0 - 1.0;
+                let ny = 1.0 - (pos.y - rect.top()) / rect.height() * 2.0;
+                pick_element(&state.session, view_id, pick_ray(&v3.camera, aspect, nx, ny)).map(|(id, _)| id)
+            }
+        },
+    };
+    v3.hover = pointer.map(|pos| Hover { pos, camera: v3.camera, revision, id: hovered });
+    if let Some(id) = hovered
+        && let Some(text) =
+            crate::preselect::label(&state.session.doc.project, &crate::preselect::Candidate::One(id), None)
+    {
+        state.hint.set(text);
+    }
+
     // Rebuild the base mesh when the model or the temporary visibility
-    // changed; a new selection only replaces the highlight drawn over it.
+    // changed; a new selection or element under the pointer only replaces
+    // the highlight drawn over it.
     let renderer = v3.renderer.get_or_insert_with(|| Renderer3D::new(&rs.device));
     let mode = match (analytical, rebar) {
         (true, _) => Mode::Analytical,
@@ -705,7 +758,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId, render_state: Op
         (false, false) => Mode::Model,
     };
     let mut gpu = Gpu { renderer: &mut *renderer, device: &rs.device, queue: &rs.queue };
-    v3.scene.update(&mut state.session, view_id, mode, &state.selection, &mut gpu);
+    v3.scene.update(&mut state.session, view_id, mode, &state.selection, hovered, &mut gpu);
     // The view's sun (else the camera's light), as the live camera sees it.
     let light = match state.session.doc.project.view(view_id) {
         Some(view) => {
@@ -917,7 +970,7 @@ mod tests {
             session.doc.project.elements.values().filter(|e| e.as_wall().is_some()).map(|e| e.id).collect();
         let (mut scene, mut gpu) = (Scene::default(), Recorder::default());
         let mut update = |scene: &mut Scene, session: &mut cc_engine::Session, sel: &[cc_core::ElementId]| {
-            scene.update(session, view, Mode::Model, &sel.iter().copied().collect(), &mut gpu);
+            scene.update(session, view, Mode::Model, &sel.iter().copied().collect(), None, &mut gpu);
         };
         update(&mut scene, &mut session, &[]);
         assert_eq!(scene.builds, 1);
@@ -940,6 +993,38 @@ mod tests {
         assert!(h[0].is_none() && one.0 > 0 && one.1 > 0);
         assert!(h[2].is_some_and(|(v, _)| v > one.0));
         assert!(h[3].is_none() && h[4].is_some());
+    }
+
+    #[test]
+    fn the_element_under_the_pointer_is_highlighted_without_a_rebuild() {
+        let project = cc_core::from_ron(include_str!("../../../examples/casa_simples.ccad")).unwrap();
+        let mut session = cc_engine::Session::new(cc_core::Document::new(project));
+        let view = session.doc.project.views_of(cc_core::ViewCategory::ThreeD).next().unwrap().id;
+        let walls: Vec<cc_core::ElementId> =
+            session.doc.project.elements.values().filter(|e| e.as_wall().is_some()).map(|e| e.id).collect();
+        let (mut scene, mut gpu) = (Scene::default(), Recorder::default());
+        let mut update = |scene: &mut Scene, sel: &[cc_core::ElementId], hover: Option<cc_core::ElementId>| {
+            scene.update(&mut session, view, Mode::Model, &sel.iter().copied().collect(), hover, &mut gpu);
+        };
+        update(&mut scene, &[], None);
+        // Hovering a wall highlights it; the same wall again changes nothing.
+        update(&mut scene, &[], Some(walls[0]));
+        update(&mut scene, &[], Some(walls[0]));
+        // Hovering the selected wall adds nothing to the selection's highlight.
+        update(&mut scene, &walls[..1], None);
+        update(&mut scene, &walls[..1], Some(walls[0]));
+        // Another wall is drawn with the selection; leaving the view takes it away.
+        update(&mut scene, &walls[..1], Some(walls[1]));
+        update(&mut scene, &walls[..1], None);
+        assert_eq!(scene.builds, 1, "hovering never rebuilds the scene");
+        drop(update);
+        let h = &gpu.highlights;
+        assert_eq!(h.len(), 5, "{h:?}");
+        let one = h[1].unwrap();
+        assert!(h[0].is_none() && one.0 > 0 && one.1 > 0);
+        assert_eq!(h[2], Some(one), "the selected wall alone, as when hovered");
+        assert!(h[3].is_some_and(|(v, _)| v > one.0), "the selected wall and the hovered one");
+        assert_eq!(h[4], Some(one));
     }
 
     #[test]

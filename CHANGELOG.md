@@ -2,6 +2,9 @@
 Newest entries at the top. Bump the version on every merge into construct-craft-dev.
 Tag each entry with its area, e.g. [UI], [Export], [Core].
 
+## 1.7.0 – 2026-12-11
+- [UI] 3D views highlight the element under the pointer before the click, as plans do, and the status bar names it (Select tool; not while orbiting, panning or drawing a box).
+
 ## 1.6.1 – 2026-12-11
 - [UI] Crop and visibility labels renamed in every language: *Clip to Crop*, *Show Crop Outline*, *Annotation Margin*, *Edit Crop Shape*, *Reset Crop Shape*, *Depth Limit* and *Depth Limit Distance*, and *Show in View* for hidden elements.
 
@@ -55,6 +58,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 3D views in perspective on sheets. A 3D view set to *Perspective* is drawn in perspective on sheets and in its PDF, SVG, PNG and DXF exports, as it shows on screen (it was always drawn orthographic): what lies on the plane through its target at true size, nearer larger and farther smaller, within its field of view up and down and a 16:9 window sideways. A 3D view placed on a sheet has a *Projection* row in its viewport properties; the projection is the view's own, so changing it on the sheet changes the 3D view, and the other way round. Reinforcement and analytical 3D views stay orthographic there.
 - Level heads. In elevations and sections, a level's head dragged sideways stretches its line's end, and the ends of the levels aligned with it above and below go along in one straight vertical line (Shift moves the one end alone); a head dragged up or down gets an elbow that keeps it aligned above the line's end, with a kink back along the line that is dragged to slide along it. Level head types are the level head "family": a type sets the symbol (triangle, datum target, diamond, none or any detail component), its size, the texts above and below the line (templates with `{Name}` and `{Elevation}`) and the line weight and color; a level's right-click menu chooses its type and opens *Edit Type…*. New `level_head_type_create`; `level_head_set` takes `end`, `start`, `elbow_at` and `start_elbow_at`; `level_set` takes `head_type`.
 - Shift holds a dragged end on its line. Dragging the end grip of a selected straight element (a wall, a beam, a grid…) with Shift held keeps the element on its own line, at whatever angle it runs: the end only lengthens or shortens it, a point snapped off the line gives its foot on it, and a dashed guide shows the line. Arc and spline walls keep Shift's horizontal or vertical lock.
+- 3D views highlight the element under the pointer before the click, as plans do: with the Select tool, the element a click would pick is drawn in the selection color and the status bar names it (*Category : Type*). Nothing is highlighted while a button is held to orbit, pan or draw a selection box. Hovering only redraws the highlight over the model, never the whole scene.
 
 ### Changed
 
