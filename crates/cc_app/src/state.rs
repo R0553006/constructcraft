@@ -120,6 +120,8 @@ pub struct Dialogs {
     pub material_library: Option<crate::material_library_dialog::MaterialLibraryDialog>,
     /// *Structure → Grid Frame*.
     pub grid_frame: Option<crate::grid_frame_ui::GridFrameDialog>,
+    /// *Massing & Site → Property Line by Table*, and *Edit Table…* of a property line.
+    pub property_line: Option<crate::property_line_ui::PropertyLineDialog>,
     /// Rename Group.
     pub group_rename: Option<crate::group_ui::RenameDialog>,
     /// *Structure → Steel Building*.

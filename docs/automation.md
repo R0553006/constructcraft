@@ -248,6 +248,17 @@ Floors, ceilings, roofs, foundation slabs and masses take their outline as `curv
 {"command": "pad_create", "args": {"outline": [[6, 3], [14, 3], [14, 8], [6, 8]], "elevation": 1.2}}
 ```
 
+### Property lines
+
+`property_line_create` makes the boundary of a lot on a level (default the lowest): either sketched with `curves` (lines and arcs chained end to end in any order, open or closed), or entered as a table of `courses` from a `start` point. Each course is a `distance` on a `bearing` measured from true north as `site_set` sets it (the project's north without a site): a quadrant bearing (`"N 45°30'00\" E"`, `"S 12 15 30 W"`, `"N45.5E"`) or an azimuth in degrees clockwise from north (`225.5` or `"225°30'"`). A curve adds `radius` and `turn` (`left` or `right`, seen along the line); its distance and bearing are those of its chord, and it is the shorter arc. The traverse is kept as entered: when it does not come back to its start, `misclosure` gives the gap (`distance`, the `bearing` from the end back to the start, `precision` as 1:N of the perimeter) and plans draw it open; it is `closed`, with an `area`, when the gap is at most 0.01 m. The line keeps its place in plan: changing true north later changes the bearings it reports, not where it lies. `property_line_get` (and `element_get` `derived.property_line`) reads it back as a table (`courses` with `distance`, `bearing`, `azimuth`, `length`, `radius`, `turn`), with `perimeter`, `area` and `misclosure`; `property_line_set` enters the table again (`courses`, `start`), redraws it (`curves`), moves it (`start` alone) or shows or hides its labels (`labels`); `sketch_get`/`sketch_set` read and redraw its segments. Plans of its level draw it in a dash-dot-dot line (category `propertyline`) with each segment's bearing above it and its distance below (a curve's arc length and radius). Property line schedules list the area, perimeter and misclosure. No 3D, no IFC.
+
+```text
+{"command": "site_set", "args": {"latitude": -23.55, "longitude": -46.63, "true_north": 12}}
+{"command": "property_line_create", "args": {"start": [0, 0], "courses": [
+  {"distance": 30, "bearing": "N 0°00'00\" E"}, {"distance": 20, "bearing": "N 90°00'00\" E"},
+  {"distance": 30, "bearing": "S 0°00'00\" E"}, {"distance": 20, "bearing": "S 90 W", "radius": 15, "turn": "right"}]}}
+```
+
 ### Curtain walls
 
 A curtain wall is a wall whose type has a curtain grid instead of layers: vertical lines along the wall and horizontal lines up from its base (a fixed distance, a number of divisions or a maximum spacing, justified at the start, the center or the end), a panel in each cell (glass, solid, empty or a component, such as a door) and mullions on the lines and around the border. `curtain_type_create` makes the type and `wall_create` places walls of it, straight or arc (flat panels along the arc). Each wall can adjust its grid: `curtain_grid_set` adds, moves and removes its lines and removes pieces of them (the cells beside merge into one panel), `curtain_panel_set` swaps panels, and `curtain_get` lists lines and panels. A curtain wall drawn inside another wall opens it where it stands. Wall schedules have `PanelCount`, `GlazedArea` and `MullionLength`. IFC export writes them as `IfcCurtainWall`s made of `IfcPlate`s and `IfcMember`s and import brings them back with their grid; a curtain wall from another program comes back as one when its panels make a plain grid, else as separate objects.

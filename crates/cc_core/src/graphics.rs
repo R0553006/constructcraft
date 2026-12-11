@@ -34,11 +34,19 @@ pub enum LinePattern {
     ShortDash,
     Dot,
     DashDot,
+    /// Long dash and two dots: boundaries (property lines).
+    DashDotDot,
 }
 
 impl LinePattern {
-    pub const ALL: [LinePattern; 5] =
-        [LinePattern::Solid, LinePattern::Dash, LinePattern::ShortDash, LinePattern::Dot, LinePattern::DashDot];
+    pub const ALL: [LinePattern; 6] = [
+        LinePattern::Solid,
+        LinePattern::Dash,
+        LinePattern::ShortDash,
+        LinePattern::Dot,
+        LinePattern::DashDot,
+        LinePattern::DashDotDot,
+    ];
 
     pub fn key(self) -> &'static str {
         match self {
@@ -47,6 +55,7 @@ impl LinePattern {
             LinePattern::ShortDash => "linepattern-short-dash",
             LinePattern::Dot => "linepattern-dot",
             LinePattern::DashDot => "linepattern-dash-dot",
+            LinePattern::DashDotDot => "linepattern-dash-dot-dot",
         }
     }
 
@@ -58,6 +67,7 @@ impl LinePattern {
             LinePattern::ShortDash => &[1.5, 1.0],
             LinePattern::Dot => &[0.3, 0.9],
             LinePattern::DashDot => &[6.0, 1.0, 1.0, 1.0],
+            LinePattern::DashDotDot => &[8.0, 1.0, 1.0, 1.0, 1.0, 1.0],
         }
     }
 }
