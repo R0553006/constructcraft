@@ -3791,6 +3791,11 @@ schedule-title-size = タイトルの文字
 schedule-header-size = 列見出しの文字
 schedule-text-size = 行の文字
 schedule-appearance-hint = 外観はシートと書き出しに適用されます。
+schedule-sketch-row = スケッチのある行の高さ
+schedule-sketch-row-auto = 自動（各鉄筋のスケッチから）
+section-schedule-split = 列に分割
+prop-split-max-height = 最大の高さ
+prop-split-columns = 列数
 
 sun-mode-still = 静止
 sun-mode-single-day = 1 日

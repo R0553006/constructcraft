@@ -8,7 +8,7 @@
 use crate::drawing::{Anchor, Pen};
 use crate::{Drawing2D, LineStyle, Prim};
 use cc_core::title_block::{SheetPieces, TextAnchor};
-use cc_core::{Project, TypeData, View, ViewId, ViewKind};
+use cc_core::{Project, TypeData, View, ViewId, ViewKind, Viewport};
 use glam::DVec2;
 use std::rc::Rc;
 
@@ -83,12 +83,15 @@ pub struct Sheet {
 }
 
 /// Compose `sheet`; `drawing_of` returns the drawing of a placed view as
-/// printed, a turned view turned (see [`crate::turned`]).
+/// its viewport shows it, as printed: a turned view turned (see
+/// [`crate::turned`]), a schedule split into columns (see
+/// [`crate::schedule_on_sheet`]). A viewport's extent is its whole drawing,
+/// every column of a split schedule.
 pub fn compose(
     project: &Project,
     sheet: &View,
     env: &SheetEnv,
-    mut drawing_of: impl FnMut(ViewId) -> Option<Rc<Drawing2D>>,
+    mut drawing_of: impl FnMut(&Viewport) -> Option<Rc<Drawing2D>>,
 ) -> Option<Sheet> {
     let ViewKind::Sheet { viewports, title_block, .. } = &sheet.kind else { return None };
     let paper = sheet.paper_mm()?;
@@ -113,7 +116,7 @@ pub fn compose(
     let mut placed = Vec::new();
     for (index, vp) in viewports.iter().enumerate() {
         let Some(view) = project.view(vp.view) else { continue };
-        let Some(drawing) = drawing_of(vp.view) else { continue };
+        let Some(drawing) = drawing_of(vp) else { continue };
         // View breaks leave their strips out here.
         let breaks: &[cc_core::CropBreak] =
             if view.kind.croppable() && view.crop.is_some() { &view.crop_settings.breaks } else { &[] };
@@ -327,7 +330,7 @@ mod tests {
 
     #[test]
     fn viewport_titles_write_the_scale_as_the_project_does() {
-        use cc_core::{MeasurementSystem, Viewport};
+        use cc_core::MeasurementSystem;
         for (system, expected) in [(MeasurementSystem::Metric, "1:50"), (MeasurementSystem::Imperial, "1/4\" = 1'-0\"")]
         {
             let p = Project::from_template_system(system, &|_| None);

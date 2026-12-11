@@ -3791,6 +3791,11 @@ schedule-title-size = Texto del título
 schedule-header-size = Texto de los encabezados
 schedule-text-size = Texto de las filas
 schedule-appearance-hint = La apariencia se aplica a planos y exportaciones.
+schedule-sketch-row = Altura de las filas con dibujo
+schedule-sketch-row-auto = Automática (según el dibujo de cada barra)
+section-schedule-split = Dividir en columnas
+prop-split-max-height = Altura máxima
+prop-split-columns = Columnas
 
 sun-mode-still = Estático
 sun-mode-single-day = Un día

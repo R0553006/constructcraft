@@ -384,16 +384,38 @@ pub struct Viewport {
     /// exports); by default it is left off, whatever the view shows on screen.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub show_crop: bool,
+    /// A schedule split into columns side by side: the tallest column,
+    /// paper millimeters (title and headers included; none: no limit).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_height: Option<f64>,
+    /// A schedule split into columns side by side: its rows balanced over
+    /// this many columns (none: one, unless `max_height` asks for more).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub columns: Option<u32>,
 }
 
 fn is_zero(v: &DVec2) -> bool {
     *v == DVec2::ZERO
 }
 
+/// Lowest and highest column of a schedule split on a sheet, paper millimeters.
+pub const MIN_SPLIT_HEIGHT: f64 = 10.0;
+pub const MAX_SPLIT_HEIGHT: f64 = 5000.0;
+/// Most columns a schedule splits into on a sheet.
+pub const MAX_SPLIT_COLUMNS: u32 = 50;
+
 impl Viewport {
-    /// `view` placed at `center`, its title in its usual place.
+    /// `view` placed with its center at `center`, whole, its title in its usual place.
     pub fn new(view: ViewId, center: DVec2) -> Self {
-        Viewport { view, center, title_offset: DVec2::ZERO, title_line: None, show_crop: false }
+        Viewport {
+            view,
+            center,
+            title_offset: DVec2::ZERO,
+            title_line: None,
+            show_crop: false,
+            max_height: None,
+            columns: None,
+        }
     }
 
     /// The title line's length on paper under a drawing half `half_width` wide.
@@ -410,8 +432,20 @@ impl Viewport {
             && self.title_line.is_none_or(|l| (MIN_TITLE_LINE..=MAX_TITLE_LINE).contains(&l))
     }
 
+    /// Why the split cannot be kept (`None`: it can), as a message.
+    pub fn check(&self) -> Option<String> {
+        if self.max_height.is_some_and(|h| !(h.is_finite() && (MIN_SPLIT_HEIGHT..=MAX_SPLIT_HEIGHT).contains(&h))) {
+            return Some(format!("max_height must be between {MIN_SPLIT_HEIGHT} and {MAX_SPLIT_HEIGHT} mm"));
+        }
+        if self.columns.is_some_and(|c| !(1..=MAX_SPLIT_COLUMNS).contains(&c)) {
+            return Some(format!("columns must be between 1 and {MAX_SPLIT_COLUMNS}"));
+        }
+        None
+    }
+
     /// Bring the title back within range (its usual place, an automatic
-    /// line when not numbers); returns how many it fixed.
+    /// line when not numbers) and the split into range (out of range: not
+    /// split); returns how many it fixed.
     pub fn repair(&mut self) -> usize {
         let mut n = 0;
         if !self.title_offset.is_finite() || self.title_offset.abs().max_element() > MAX_TITLE_OFFSET {
@@ -424,6 +458,14 @@ impl Viewport {
                 self.title_line = fixed;
                 n += 1;
             }
+        }
+        if self.max_height.is_some_and(|h| !(h.is_finite() && (MIN_SPLIT_HEIGHT..=MAX_SPLIT_HEIGHT).contains(&h))) {
+            self.max_height = None;
+            n += 1;
+        }
+        if self.columns.is_some_and(|c| !(1..=MAX_SPLIT_COLUMNS).contains(&c)) {
+            self.columns = None;
+            n += 1;
         }
         n
     }
