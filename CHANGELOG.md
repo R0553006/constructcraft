@@ -13,6 +13,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - 3D views highlight the element under the pointer before the click, as plans do: with the Select tool, the element a click would pick is drawn in the selection color and the status bar names it (*Category : Type*). Nothing is highlighted while a button is held to orbit, pan or draw a selection box. Hovering only redraws the highlight over the model, never the whole scene.
 
+### Fixed
+
+- Text in PDF, SVG and PNG exports stands where the views show it: centered text was drawn above its point, text standing on its point ran down over it, and right-aligned text was centered in SVG.
+
 ## [0.17.0] - 2026-12-11
 
 ### Added
