@@ -60,6 +60,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState, sheet_id: ViewId) {
         crate::actions::place_on_sheet_at(state, sheet_id, drag.0, center);
         return;
     }
+    crate::nudge::sheet(ui, state, sheet_id, xf.scale);
     // Select and drag viewports, their titles on their own and the length
     // of a title's line by its grip.
     let selected = state.sheet_selection.filter(|(s, _)| *s == sheet_id).map(|(_, i)| i);
