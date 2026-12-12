@@ -311,7 +311,20 @@ impl Command for SheetExport {
             other => return Err(EngineError::invalid(format!("unknown format '{other}': use pdf, svg or dxf"))),
         };
         write(&self.path, &bytes)?;
-        Ok(json!({ "path": self.path, "format": format }))
+        let mut out = json!({ "path": self.path, "format": format });
+        if format == "pdf" {
+            note_refused_fonts(&mut out, &sheet.drawing);
+        }
+        Ok(out)
+    }
+}
+
+/// List in `out` the chosen fonts whose license does not let a PDF embed
+/// them (their texts are in Inter).
+fn note_refused_fonts(out: &mut Value, drawing: &cc_views::Drawing2D) {
+    let refused = cc_views::export::pdf_refused_fonts(drawing);
+    if !refused.is_empty() {
+        out["fonts_not_embedded"] = json!(refused);
     }
 }
 
@@ -327,6 +340,9 @@ impl Command for SheetExport {
 /// lines), colors as the nearest color index and line patterns as line types.
 /// Elevations, sections and 3D views are written as their visible linework
 /// by default (see `hidden_lines`); the result then says `hidden_lines`.
+/// Texts in a chosen font are embedded in a PDF, outlines in SVG and PNG and
+/// name the font in DXF; `fonts_not_embedded` lists the fonts whose license
+/// does not let a PDF embed them (written in Inter instead).
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ViewExport {
@@ -413,7 +429,10 @@ impl Command for ViewExport {
                 out["pixels"] = json!([px.x, px.y]);
                 png
             }
-            "pdf" => guard(|| cc_views::export::to_pdf(&drawing, paper))?,
+            "pdf" => {
+                note_refused_fonts(&mut out, &drawing);
+                guard(|| cc_views::export::to_pdf(&drawing, paper))?
+            }
             "svg" => guard(|| cc_views::export::to_svg(&drawing, paper))?.into_bytes(),
             other => return Err(EngineError::invalid(format!("unknown format '{other}': use png, svg, pdf or dxf"))),
         };

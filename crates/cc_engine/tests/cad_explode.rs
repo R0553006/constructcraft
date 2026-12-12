@@ -187,7 +187,7 @@ fn explodes_into_native_elements_in_one_step() {
         other => panic!("{other:?}"),
     };
     assert!((size - (250.0 / scale * 10.0).round() / 10.0).abs() < 1e-9, "{size}");
-    let layout = cc_views::notes::text_layout(&note, size, scale as u32);
+    let layout = cc_views::notes::text_layout(&note, (size, &cc_core::TextFont::default()), scale as u32);
     assert!(close(layout.lines[0].0, DVec2::new(10.1, 20.2)), "{:?}", layout.lines[0].0);
 
     // One undo step brings the drawing back and removes everything made.

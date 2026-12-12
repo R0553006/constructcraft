@@ -196,9 +196,9 @@ fn run_field(ctx: &TagCtx, e: &Element, key: &str) -> String {
     }
 }
 
-/// Estimated width of `text` at `size` paper millimeters, in meters.
-fn text_width(text: &str, size: f64, mm: f64) -> f64 {
-    text.chars().count().max(1) as f64 * size * 0.6 * mm
+/// Width of `text` at `size` paper millimeters, in meters.
+fn text_width(text: &str, size: f64, font: &cc_core::TextFont, mm: f64) -> f64 {
+    crate::text_fonts::width(if text.is_empty() { "0" } else { text }, size, font) * mm
 }
 
 /// Layout of a tag in its own frame (x along its direction, y across;
@@ -223,8 +223,11 @@ impl Tag<'_> {
     /// Width and height of the text block, meters.
     fn text_size(&self, mm: f64) -> (f64, f64) {
         let pitch = 3.6 * (self.largest() / 2.5);
-        let width =
-            self.lines.iter().filter(|(t, _)| !t.is_empty()).fold(0.0_f64, |a, (t, s)| a.max(text_width(t, *s, mm)));
+        let width = self
+            .lines
+            .iter()
+            .filter(|(t, _)| !t.is_empty())
+            .fold(0.0_f64, |a, (t, s)| a.max(text_width(t, *s, &self.style.font, mm)));
         let first = self.lines.first().map_or(0.0, |(_, s)| *s);
         let n = self.lines.len().saturating_sub(1) as f64;
         (width, (n * pitch + first) * mm)
@@ -302,7 +305,8 @@ impl Tag<'_> {
             }
             Align::FirstBaseline => {
                 let chars = self.lines.iter().fold(0, |a, (t, _)| a.max(t.chars().count()));
-                let width = (chars as f64 * (1.6 * k) + 2.0) * mm;
+                let estimate = chars as f64 * (1.6 * k) * mm;
+                let width = if self.style.font.is_default() { estimate } else { tw } + 2.0 * mm;
                 let lo = DVec2::new(-width / 2.0, -(n.saturating_sub(1) as f64 * line));
                 let hi = DVec2::new(width / 2.0, (0.4 + 3.0 * k) * mm);
                 let texts = drawn(Anchor::CenterBottom, &|i| DVec2::new(0.0, -(i as f64 * line - 0.4 * mm)));
@@ -421,7 +425,8 @@ fn draw_tag(d: &mut Drawing2D, ctx: &TagCtx, tag: &Tag, spot: TagSpot, crossed: 
         d.fill(vec![to(lo), to(DVec2::new(hi.x, lo.y)), to(hi), to(DVec2::new(lo.x, hi.y))], OPAQUE, id);
     }
     for (pos, text, size, anchor) in &layout.texts {
-        d.colored_text(to(*pos), text.as_str(), *size, (*anchor, angle), id, tag.style.text_color);
+        let look = (tag.style.text_color, &tag.style.font);
+        d.styled_text(to(*pos), text.as_str(), *size, (*anchor, angle), id, look);
     }
     if spot.align == Align::FirstBaseline && layout.symbol.is_none() {
         let (lo, hi) = (layout.lo, layout.hi);

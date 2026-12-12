@@ -190,6 +190,9 @@ pub struct LevelHeadStyle {
     /// the annotation pen, or the view's *Levels* graphics).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line_weight: Option<f64>,
+    /// The font of the texts.
+    #[serde(skip_serializing_if = "crate::TextFont::is_default")]
+    pub font: crate::TextFont,
 }
 
 impl Default for LevelHeadStyle {
@@ -201,6 +204,7 @@ impl Default for LevelHeadStyle {
             elevation: MarkText { text: "{Elevation}".into(), size: 2.0 },
             color: None,
             line_weight: None,
+            font: Default::default(),
         }
     }
 }
@@ -234,7 +238,7 @@ impl LevelHeadStyle {
             self.line_weight = None;
             n += 1;
         }
-        n
+        n + self.font.repair()
     }
 }
 

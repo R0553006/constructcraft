@@ -1,6 +1,7 @@
 use crate::drawing_index::DrawingIndex;
-use cc_core::ElementId;
+use cc_core::{ElementId, TextFont};
 use glam::DVec2;
+use std::sync::Arc;
 
 /// Graphic weight of a line, resolved to pen widths by the renderer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -140,6 +141,8 @@ pub enum Prim {
         /// The text's own color (`None`: the annotation ink, or what the
         /// view's graphics give its element).
         color: Option<[u8; 3]>,
+        /// The font its type chose (`None`: the default one).
+        font: Option<Arc<TextFont>>,
     },
     /// A picture filling the parallelogram from `origin` (its bottom-left
     /// corner) along `u` (its width) and `v` (its height).
@@ -165,7 +168,7 @@ impl Prim {
             Prim::Fill { pts, color, element, cut } => {
                 Prim::Fill { pts: pts.iter().map(|p| f(*p)).collect(), color: *color, element: *element, cut: *cut }
             }
-            Prim::Text { pos, text, size, anchor, angle, element, color } => Prim::Text {
+            Prim::Text { pos, text, size, anchor, angle, element, color, font } => Prim::Text {
                 pos: f(*pos),
                 text: text.clone(),
                 size: *size,
@@ -173,6 +176,7 @@ impl Prim {
                 angle: *angle,
                 element: *element,
                 color: *color,
+                font: font.clone(),
             },
             Prim::Image { origin, u, v, image, element, faded } => {
                 let o = f(*origin);
@@ -545,7 +549,7 @@ impl Drawing2D {
     }
 
     pub fn text_at(&mut self, pos: DVec2, text: impl Into<String>, size: f64, anchor: Anchor, angle: f64) {
-        self.prims.push(Prim::Text { pos, text: text.into(), size, anchor, angle, element: None, color: None });
+        self.tag_text(pos, text, size, anchor, angle, None);
     }
 
     /// Text that annotates `element` (a tag, a dimension value…).
@@ -558,20 +562,22 @@ impl Drawing2D {
         angle: f64,
         element: Option<ElementId>,
     ) {
-        self.prims.push(Prim::Text { pos, text: text.into(), size, anchor, angle, element, color: None });
+        self.styled_text(pos, text, size, (anchor, angle), element, (None, &TextFont::default()));
     }
 
-    /// [`Self::tag_text`] in its own `color` (`None`: the annotation ink).
-    pub fn colored_text(
+    /// [`Self::tag_text`] in its own `color` (`None`: the annotation ink)
+    /// and font.
+    pub fn styled_text(
         &mut self,
         pos: DVec2,
         text: impl Into<String>,
         size: f64,
         (anchor, angle): (Anchor, f64),
         element: Option<ElementId>,
-        color: Option<[u8; 3]>,
+        (color, font): (Option<[u8; 3]>, &TextFont),
     ) {
-        self.prims.push(Prim::Text { pos, text: text.into(), size, anchor, angle, element, color });
+        let font = (!font.is_default()).then(|| Arc::new(font.clone()));
+        self.prims.push(Prim::Text { pos, text: text.into(), size, anchor, angle, element, color, font });
     }
 
     /// Circular arc approximated with line segments.
@@ -949,6 +955,7 @@ mod tests {
             angle: 0.0,
             element: Some(ElementId(4)),
             color: None,
+            font: None,
         });
         d.line(v(-50.0, -50.0), v(100.0, 50.0), LineStyle::Thin, Some(ElementId(5)));
         d.background.insert(ElementId(5));

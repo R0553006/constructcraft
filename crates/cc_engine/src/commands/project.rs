@@ -38,7 +38,9 @@ impl Command for ProjectNew {
 }
 
 /// Open a ConstructCraft project (.ccad), replacing the session's project.
-/// Damaged files are repaired and the number of repairs reported.
+/// Damaged files are repaired and the number of repairs reported. Fonts the
+/// project uses that this computer lacks are listed in `missing_fonts`:
+/// their texts are drawn in Inter, and the file keeps their names.
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectOpen {
@@ -55,6 +57,10 @@ impl Command for ProjectOpen {
         s.replace(opened.doc);
         let mut out = summary(s);
         out["repairs"] = json!(repairs);
+        let missing = cc_views::text_fonts::missing(&s.project().text_fonts());
+        if !missing.is_empty() {
+            out["missing_fonts"] = json!(missing);
+        }
         Ok(out)
     }
 }

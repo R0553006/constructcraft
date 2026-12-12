@@ -29,6 +29,7 @@ mod dialog;
 mod dialogs;
 mod dim_edit;
 mod dim_type_ui;
+mod drawing_fonts;
 mod engine_edit;
 mod fill_patterns_dialog;
 mod gestures;

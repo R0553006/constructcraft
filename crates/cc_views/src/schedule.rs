@@ -1011,7 +1011,7 @@ pub fn schedule_where(
             .map(|&i| formats.get(i).and_then(|f| f.heading.clone()).filter(|h| !h.trim().is_empty()))
             .collect(),
         align: shown.iter().map(|&i| formats.get(i).map(|f| f.align).unwrap_or_default()).collect(),
-        appearance: def.appearance,
+        appearance: def.appearance.clone(),
         sketch_row: None,
     }
 }
@@ -1244,7 +1244,7 @@ struct Layout<'a> {
 impl<'a> Layout<'a> {
     fn of(table: &'a Table, title: &str, label: &dyn Fn(&str) -> String) -> Self {
         let look = {
-            let mut a = table.appearance;
+            let mut a = table.appearance.clone();
             a.repair();
             a
         };
@@ -1270,20 +1270,17 @@ impl<'a> Layout<'a> {
         let columns = headers.len().max(1);
         let sketched: Vec<usize> = rows.iter().filter_map(|(_, _, s)| s.map(|s| s.0)).collect();
         // Each column as wide as its longest text (an estimate from the
-        // character count; texts are proportional), within the limits; a
-        // column of sketches as wide as they need. Headings run across.
+        // character count, unless the schedule chose a font), within the
+        // limits; a column of sketches as wide as they need. Headings run across.
+        let widest = |texts: &mut dyn Iterator<Item = &String>, size: f64| {
+            crate::text_fonts::widest(texts.map(String::as_str), size, &look.font)
+        };
         let widths: Vec<f64> = (0..columns)
             .map(|c| {
                 let texts = rows.iter().filter(|(_, heading, sketch)| !heading && sketch.is_none_or(|s| s.0 != c));
-                let longest = texts
-                    .map(|(r, ..)| r.get(c))
-                    .chain(totals.iter().map(|t| t.get(c)))
-                    .flatten()
-                    .map(|t| t.chars().count())
-                    .max()
-                    .unwrap_or(0);
-                let header = if look.show_headers { headers.get(c).map_or(0, |h| h.chars().count()) } else { 0 };
-                let needed = (longest as f64 * text_size).max(header as f64 * header_size) * 0.6 + 2.0 * PAD;
+                let mut texts = texts.map(|(r, ..)| r.get(c)).chain(totals.iter().map(|t| t.get(c))).flatten();
+                let mut header = headers.get(c).filter(|_| look.show_headers).into_iter();
+                let needed = widest(&mut texts, text_size).max(widest(&mut header, header_size)) + 2.0 * PAD;
                 let width = needed.clamp(MIN_COLUMN, MAX_COLUMN.max(MIN_COLUMN * text_size / TEXT));
                 if sketched.contains(&c) { width.max(crate::bending::SKETCH_WIDTH) } else { width }
             })
@@ -1304,18 +1301,11 @@ impl<'a> Layout<'a> {
                 None => body_row,
             })
             .collect();
-        Self {
-            look,
-            title: title.to_string(),
-            headers,
-            rows,
-            totals,
-            widths,
-            title_h: if look.show_title { row_for(title_size) } else { 0.0 },
-            header_h: if look.show_headers { row_for(header_size) } else { 0.0 },
-            row_h,
-            body_row,
-        }
+        let (title_h, header_h) = (
+            if look.show_title { row_for(title_size) } else { 0.0 },
+            if look.show_headers { row_for(header_size) } else { 0.0 },
+        );
+        Self { look, title: title.to_string(), headers, rows, totals, widths, title_h, header_h, row_h, body_row }
     }
 
     fn width(&self) -> f64 {
@@ -1398,6 +1388,7 @@ impl<'a> Layout<'a> {
         use cc_core::ColumnAlign;
         let look = &self.look;
         let (text_size, header_size, title_size) = (look.text_size, look.header_size, look.title_size);
+        let ink = (None, &look.font);
         let at = |x: f64, y: f64| (glam::DVec2::new(x, y) + origin) * k;
         let top = 0.0;
         let shown: &[DrawnRow] = self.rows.get(rows.clone()).unwrap_or(&[]);
@@ -1430,13 +1421,8 @@ impl<'a> Layout<'a> {
         if look.show_title
             && let (Some(&y0), Some(&y1)) = (ys.first(), ys.get(1))
         {
-            d.text_at(
-                at(width / 2.0, (y0 + y1) / 2.0 - title_size / 2.0),
-                &self.title,
-                title_size,
-                Anchor::CenterBottom,
-                0.0,
-            );
+            let middle = at(width / 2.0, (y0 + y1) / 2.0 - title_size / 2.0);
+            d.styled_text(middle, &self.title, title_size, (Anchor::CenterBottom, 0.0), None, ink);
         }
         // Rules: the frame, and the lines under the title, the headers and above
         // the totals stronger than those between rows.
@@ -1481,7 +1467,7 @@ impl<'a> Layout<'a> {
             let baseline = (y0 + y1) / 2.0 - size / 2.0;
             if heading {
                 if let Some(text) = row.first().filter(|t| !t.is_empty()) {
-                    d.text_at(at(PAD, baseline), text.clone(), size, Anchor::LeftBottom, 0.0);
+                    d.styled_text(at(PAD, baseline), text.clone(), size, (Anchor::LeftBottom, 0.0), None, ink);
                 }
                 continue;
             }
@@ -1505,7 +1491,7 @@ impl<'a> Layout<'a> {
                         ColumnAlign::Center => (x + w / 2.0, Anchor::CenterBottom),
                         _ => (x + PAD, Anchor::LeftBottom),
                     };
-                    d.text_at(at(px, baseline), text.clone(), size, anchor, 0.0);
+                    d.styled_text(at(px, baseline), text.clone(), size, (anchor, 0.0), None, ink);
                 }
                 x += w;
             }

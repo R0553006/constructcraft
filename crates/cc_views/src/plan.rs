@@ -402,7 +402,7 @@ fn draw_head(
     for (t, at) in texts {
         let text = fields.fill(&t.text);
         if !text.is_empty() {
-            d.colored_text(at, text, t.size, (crate::Anchor::Center, 0.0), None, style.color);
+            d.styled_text(at, text, t.size, (crate::Anchor::Center, 0.0), None, (style.color, &style.font));
         }
     }
     if style.arrow == MarkArrow::Narrow {
@@ -413,7 +413,7 @@ fn draw_head(
     let label = fields.fill(&style.label.text);
     if !label.is_empty() {
         let at = c + DVec2::new(r + r * 0.32, -r - r * 0.2);
-        d.colored_text(at, label, style.label.size, (crate::Anchor::LeftBottom, 0.0), None, style.color);
+        d.styled_text(at, label, style.label.size, (crate::Anchor::LeftBottom, 0.0), None, (style.color, &style.font));
     }
 }
 
@@ -581,6 +581,7 @@ fn draw_masses(d: &mut Drawing2D, project: &Project, geom: &ModelGeometry, level
                 angle: 0.0,
                 element: Some(*id),
                 color: None,
+                font: None,
             });
         }
     }
