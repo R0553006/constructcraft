@@ -13,6 +13,7 @@
 //! Levels, types, views and materials can be named by id or by name;
 //! elements by id.
 
+pub mod align;
 mod defaults;
 pub mod dimensions;
 pub mod draco;

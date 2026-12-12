@@ -481,6 +481,7 @@ msg-no-views-open = Open a view from the Project Browser.
 # Drawing labels
 label-offset = Offset:
 label-move = Move
+label-align-center = Center
 label-copy = Copy
 
 # Properties
@@ -1258,8 +1259,8 @@ hint-trim-corner-second = Click the part of the second element to keep
 hint-trim-extend = Click the reference (wall, beam or grid)
 hint-trim-extend-second = Click elements to trim or extend to the reference (Esc ends)
 hint-split = Click the wall, beam or grid where to split
-hint-align = Click the reference face or line
-hint-align-second = Click the face or line of the element to align (it turns if not parallel)
+hint-align = Click the reference side, line or center
+hint-align-second = Click the side, line or center of the element to align (it turns if not parallel)
 hint-align-3d = Click the face of the reference element (alignment is in plan, across levels)
 hint-align-3d-second = Click the face of the element to align (it turns if not parallel)
 msg-align-view-vertical = In elevations and sections, align by two vertical lines or by two horizontal lines

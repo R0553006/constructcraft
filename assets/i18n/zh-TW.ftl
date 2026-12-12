@@ -481,6 +481,7 @@ msg-no-views-open = 請從專案瀏覽器開啟檢視。
 # 圖面標籤
 label-offset = 偏移量：
 label-move = 移動
+label-align-center = 中心
 label-copy = 複製
 
 # 屬性
@@ -1253,8 +1254,8 @@ hint-trim-corner-second = 按一下第二個元素中要保留的部分
 hint-trim-extend = 按一下參考元素（牆、梁或軸線）
 hint-trim-extend-second = 點選要修剪或延伸至參考線的元素（按 Esc 結束）
 hint-split = 點選要分割的牆、樑或軸線
-hint-align = 按一下參考面或參考線
-hint-align-second = 按一下要對齊元素的面或線（若不平行，元素會旋轉）
+hint-align = 按一下參考邊、參考線或中心
+hint-align-second = 按一下要對齊元素的邊、線或中心（若不平行，元素會旋轉）
 hint-align-3d = 點選參考元素的面（在平面上對齊，可跨樓層）
 hint-align-3d-second = 按一下要對齊元素的面（若不平行，元素會旋轉）
 msg-align-view-vertical = 在立面圖和剖面圖中，請以兩條垂直線或兩條水平線對齊

@@ -481,6 +481,7 @@ msg-no-views-open = プロジェクトブラウザからビューを開いてく
 # Drawing labels
 label-offset = オフセット:
 label-move = 移動
+label-align-center = 中心
 label-copy = コピー
 
 # Properties
@@ -1258,8 +1259,8 @@ hint-trim-corner-second = 残したい2番目の要素の部分をクリック
 hint-trim-extend = 参照 (壁、グリッド、または梁) をクリック
 hint-trim-extend-second = 参照に対してトリムまたは延長する要素をクリック (Esc で終了)
 hint-split = 分割する壁、グリッド、または梁をクリック
-hint-align = 基準となる面または線をクリック
-hint-align-second = 位置合わせする要素の面または線をクリック (平行でない場合は回転します)
+hint-align = 基準となる辺、線または中心をクリック
+hint-align-second = 位置合わせする要素の辺、線または中心をクリック (平行でない場合は回転します)
 hint-align-3d = 基準要素の面をクリック (位置合わせは平面図上、レベルを跨いで行われます)
 hint-align-3d-second = 位置合わせする要素の面をクリック (平行でない場合は回転します)
 msg-align-view-vertical = 立面図と断面図では、2本の垂直線または2本の水平線で位置合わせしてください

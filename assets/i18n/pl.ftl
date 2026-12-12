@@ -481,6 +481,7 @@ msg-no-views-open = Otwórz widok z przeglądarki projektu.
 # Etykiety rysunku
 label-offset = Odsunięcie:
 label-move = Przesuń
+label-align-center = Środek
 label-copy = Kopiuj
 
 # Właściwości
@@ -1253,8 +1254,8 @@ hint-trim-corner-second = Kliknij część drugiego elementu, która ma zostać
 hint-trim-extend = Kliknij odniesienie (ścianę, belkę lub oś)
 hint-trim-extend-second = Kliknij elementy do ucięcia lub wydłużenia do odniesienia (Esc kończy)
 hint-split = Kliknij ścianę, belkę lub oś w miejscu podziału
-hint-align = Kliknij ścianę lub linię odniesienia
-hint-align-second = Kliknij ścianę lub linię elementu do wyrównania (obróci się, jeśli nie jest równoległa)
+hint-align = Kliknij bok, linię lub środek odniesienia
+hint-align-second = Kliknij bok, linię lub środek elementu do wyrównania (obróci się, jeśli nie jest równoległy)
 hint-align-3d = Kliknij ścianę elementu odniesienia (wyrównanie w rzucie, między poziomami)
 hint-align-3d-second = Kliknij ścianę elementu do wyrównania (obróci się, jeśli nie jest równoległa)
 msg-align-view-vertical = W elewacjach i przekrojach wyrównuj do dwóch linii pionowych lub dwóch poziomych

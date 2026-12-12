@@ -573,10 +573,6 @@ fn mirror(ctx: &Ctx, state: &mut AppState, draw: bool, targets: &BTreeSet<Elemen
     }
 }
 
-fn align_line(state: &AppState, _view_id: ViewId, id: ElementId, at: DVec2) -> Option<(DVec2, DVec2)> {
-    crate::modify::align_edge(state, id, at)
-}
-
 /// Align's reference line `a`–`b` (in plan) picked at height `z`, as plans
 /// show it (dashed across the view in Align's reference color, solid on
 /// the line itself), with the upright lines through its ends: elements are
@@ -706,17 +702,21 @@ fn push_pull(ctx: &Ctx, state: &mut AppState) {
 /// element to move; it moves in plan onto the reference, whatever its level.
 fn align(ctx: &Ctx, state: &mut AppState) {
     let Some(cursor) = ctx.resp.hover_pos() else { return };
-    let hit =
-        pick_element(state, ctx.view_id, ctx.frame.ray(cursor)).filter(|(id, _)| crate::modify::alignable(state, *id));
+    let hit = pick_element(state, ctx.view_id, ctx.frame.ray(cursor))
+        .filter(|(id, h)| crate::modify::align_line(state, *id, h.truncate()).is_some());
+    let line = |id: ElementId, at: DVec2| match crate::modify::align_line(state, id, at)?.path {
+        cc_core::wall_ops::Path::Line(a, b) => Some((a, b)),
+        _ => None,
+    };
     let first = state.interaction.targets.first().copied();
     let first_pick = state.interaction.points.first().copied();
     if let (Some(r), Some(rp)) = (first, first_pick)
-        && let Some((a, b)) = align_line(state, ctx.view_id, r, rp)
+        && let Some((a, b)) = line(r, rp)
     {
         align_reference(ctx, a, b, plane_z(state));
     }
     if let Some((id, h)) = hit
-        && let Some((a, b)) = align_line(state, ctx.view_id, id, h.truncate())
+        && let Some((a, b)) = line(id, h.truncate())
     {
         ctx.line(a.extend(h.z), b.extend(h.z), 2.5);
     }

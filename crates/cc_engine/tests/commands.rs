@@ -2190,7 +2190,14 @@ fn align_columns_across_levels() {
 /// view's horizontal axis, which here runs west).
 #[test]
 fn align_a_beam_onto_a_wall_in_a_section() {
-    use cc_engine::commands::modify::view_align_line;
+    let view_align_line =
+        |s: &Session, d: &cc_views::Drawing2D, id, at| match cc_engine::align::in_view(s.project(), d, id, at)
+            .unwrap()
+            .path
+        {
+            cc_core::wall_ops::Path::Line(a, b) => Some((a, b)),
+            _ => None,
+        };
     let mut s = Session::default();
     let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
     let wall = id(&run(&mut s, "wall_create", json!({"start": [0.0, -2.0], "end": [0.0, 4.0]})));
@@ -2199,10 +2206,12 @@ fn align_a_beam_onto_a_wall_in_a_section() {
     let section = id(&run(&mut s, "view_create", json!({"kind": "section", "start": [-2.0, 1.0], "end": [6.0, 1.0]})));
     let view = cc_core::ViewId(section);
     let drawing = s.drawing(view).unwrap();
-    let (wall_a, wall_b) = view_align_line(&drawing, cc_core::ElementId(wall), glam::DVec2::new(-1.0, 1.0)).unwrap();
+    let (wall_a, wall_b) =
+        view_align_line(&s, &drawing, cc_core::ElementId(wall), glam::DVec2::new(-1.0, 1.0)).unwrap();
     let east_face = wall_a.x;
     assert!(near(wall_a.x, wall_b.x) && east_face < 0.0, "the wall's east face, drawn upright: {wall_a} {wall_b}");
-    let (beam_a, beam_b) = view_align_line(&drawing, cc_core::ElementId(beam), glam::DVec2::new(-2.0, 2.95)).unwrap();
+    let (beam_a, beam_b) =
+        view_align_line(&s, &drawing, cc_core::ElementId(beam), glam::DVec2::new(-2.0, 2.95)).unwrap();
     assert!(near(beam_a.x, beam_b.x), "the beam's west side: {beam_a} {beam_b}");
     let shift = beam_a.x - east_face;
 
@@ -2217,12 +2226,13 @@ fn align_a_beam_onto_a_wall_in_a_section() {
     let (x, y) = (b["params"]["start"][0].as_f64().unwrap(), b["params"]["start"][1].as_f64().unwrap());
     assert!(near(x, 3.0 + shift) && near(y, -2.0), "moved east by {shift}, not along the beam: {b}");
     let drawing = s.drawing(view).unwrap();
-    let (moved, _) = view_align_line(&drawing, cc_core::ElementId(beam), glam::DVec2::new(east_face, 2.95)).unwrap();
+    let (moved, _) =
+        view_align_line(&s, &drawing, cc_core::ElementId(beam), glam::DVec2::new(east_face, 2.95)).unwrap();
     assert!(near(moved.x, east_face), "its side on the wall's face: {moved}");
 
     // A horizontal line is not aligned onto a vertical one.
     let below = glam::DVec2::new(east_face - 0.01, 0.0);
-    let (a, b) = view_align_line(&drawing, cc_core::ElementId(beam), below).unwrap();
+    let (a, b) = view_align_line(&s, &drawing, cc_core::ElementId(beam), below).unwrap();
     assert!(near(a.y, b.y), "the beam's underside: {a} {b}");
     let flat = json!({
         "id": beam, "reference": wall, "view": section,
@@ -2239,7 +2249,14 @@ fn align_a_beam_onto_a_wall_in_a_section() {
 /// bottom is not taken past its top.
 #[test]
 fn align_heights_in_a_section() {
-    use cc_engine::commands::modify::view_align_line;
+    let view_align_line =
+        |s: &Session, d: &cc_views::Drawing2D, id, at| match cc_engine::align::in_view(s.project(), d, id, at)
+            .unwrap()
+            .path
+        {
+            cc_core::wall_ops::Path::Line(a, b) => Some((a, b)),
+            _ => None,
+        };
     let mut s = Session::default();
     let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
     let wall = id(&run(&mut s, "wall_create", json!({"start": [0.0, -2.0], "end": [0.0, 4.0], "height": 2.5})));
@@ -2250,7 +2267,7 @@ fn align_heights_in_a_section() {
     let view = cc_core::ViewId(section);
     let lines = |s: &mut Session, e: u64, at: [f64; 2]| {
         let drawing = s.drawing(view).unwrap();
-        view_align_line(&drawing, cc_core::ElementId(e), glam::DVec2::from(at)).unwrap()
+        view_align_line(s, &drawing, cc_core::ElementId(e), glam::DVec2::from(at)).unwrap()
     };
     let (wall_top, _) = lines(&mut s, wall, [-8.0, 10.0]);
     assert!(near(wall_top.y, 2.5), "{wall_top}");
