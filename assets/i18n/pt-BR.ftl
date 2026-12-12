@@ -4345,6 +4345,7 @@ qat-move-right = Mover para a direita
 qat-empty = Clique com o botão direito num botão do ribbon para adicioná-lo aqui.
 backstage-back = Voltar
 status-preselect-tab = { $label } · Tab para alternar (1 de { $count })
+tip-drag-joined = Alt para arrastar também os unidos
 selection-filter-hint = Filtrar a seleção por categoria
 selection-filter-title = Filtrar seleção
 selection-filter-only = Somente

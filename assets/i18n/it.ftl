@@ -4345,6 +4345,7 @@ qat-move-right = Sposta a destra
 qat-empty = Fai clic destro su un pulsante della barra multifunzione per aggiungerlo qui.
 backstage-back = Indietro
 status-preselect-tab = { $label } · Tab per alternare (1 di { $count })
+tip-drag-joined = Alt per trascinare anche gli elementi uniti
 selection-filter-hint = Filtra la selezione per categoria
 selection-filter-title = Filtra selezione
 selection-filter-only = Solo

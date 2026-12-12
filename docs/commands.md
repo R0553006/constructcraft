@@ -2457,13 +2457,14 @@ No parameters.
 
 ### `element_move_end`
 
-*edit* — Move one end of a wall, beam or grid (joined wall ends follow).
+*edit* — Move one end of a wall, beam or grid. The ends of walls joined there follow, unless `joined` is false.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
 | `end` | string | required | `start` or `end`. |
 | `id` | integer | required | Element id. |
 | `point` | [x, y] | required | New position of that end. |
+| `joined` | boolean | optional | Whether the ends of walls joined with that end move with it (default true). |
 
 ### `grids_align_ends`
 

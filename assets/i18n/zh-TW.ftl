@@ -4345,6 +4345,7 @@ qat-move-right = 右移
 qat-empty = 在功能區按鈕上按右鍵即可將其新增至此處。
 backstage-back = 返回
 status-preselect-tab = { $label } · 按 Tab 切換（第 1 個，共 { $count } 個）
+tip-drag-joined = 按住 Alt 同時拖曳相連元素
 selection-filter-hint = 依類別篩選選取項目
 selection-filter-title = 篩選選取項目
 selection-filter-only = 僅此

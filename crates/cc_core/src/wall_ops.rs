@@ -537,13 +537,8 @@ impl EditCtx<'_> {
     /// corners stay closed; openings keep their place.
     pub fn move_endpoint(&mut self, id: ElementId, at_start: bool, to: DVec2) -> Result<(), EditError> {
         let (a, b) = line(self.project(), id)?;
-        let from = if at_start { a } else { b };
-        let new = if at_start { (to, b) } else { (a, to) };
-        if new.0.distance(new.1) < 0.01 {
-            return Err(EditError::Degenerate);
-        }
-        let connected = connected_ends(self.project(), id, from);
-        self.apply_line(id, new);
+        let connected = connected_ends(self.project(), id, if at_start { a } else { b });
+        self.move_endpoint_alone(id, at_start, to)?;
         for (other, other_start) in connected {
             let Ok((s, e)) = line(self.project(), other) else { continue };
             let moved = if other_start { (to, e) } else { (s, to) };
@@ -551,6 +546,18 @@ impl EditCtx<'_> {
                 self.apply_line(other, moved);
             }
         }
+        Ok(())
+    }
+
+    /// [`EditContext::move_endpoint`] of `id` alone: walls whose ends met
+    /// that end stay where they are.
+    pub fn move_endpoint_alone(&mut self, id: ElementId, at_start: bool, to: DVec2) -> Result<(), EditError> {
+        let (a, b) = line(self.project(), id)?;
+        let new = if at_start { (to, b) } else { (a, to) };
+        if new.0.distance(new.1) < 0.01 {
+            return Err(EditError::Degenerate);
+        }
+        self.apply_line(id, new);
         Ok(())
     }
 
@@ -968,5 +975,11 @@ mod tests {
         assert_eq!(wall(&doc, ids[1]), (v(5.0, 0.0), v(4.0, 3.0)));
         assert_eq!(wall(&doc, ids[2]), (v(9.0, 9.0), v(9.0, 12.0)));
         assert_eq!(doc.edit("grip", |e| e.move_endpoint(ids[2], true, v(9.0, 12.0))), Err(EditError::Degenerate));
+        // Alone, the wall that meets the end stays.
+        doc.edit("grip", |e| e.move_endpoint_alone(ids[0], false, v(6.0, 0.0))).unwrap();
+        assert_eq!(wall(&doc, ids[0]), (v(0.0, 0.0), v(6.0, 0.0)));
+        assert_eq!(wall(&doc, ids[1]), (v(5.0, 0.0), v(4.0, 3.0)));
+        let short = doc.edit("grip", |e| e.move_endpoint_alone(ids[2], true, v(9.0, 12.0)));
+        assert_eq!(short, Err(EditError::Degenerate));
     }
 }

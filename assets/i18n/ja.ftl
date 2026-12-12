@@ -4345,6 +4345,7 @@ qat-move-right = 右へ移動
 qat-empty = リボンのボタンを右クリックしてここに追加します。
 backstage-back = 戻る
 status-preselect-tab = { $label } · Tab で切り替え（{ $count } 件中 1 件目）
+tip-drag-joined = Alt で結合した要素も一緒にドラッグ
 selection-filter-hint = 選択をカテゴリでフィルタ
 selection-filter-title = 選択フィルタ
 selection-filter-only = これのみ
