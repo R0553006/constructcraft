@@ -481,6 +481,7 @@ msg-no-views-open = 请从项目浏览器中打开视图。
 # Drawing labels
 label-offset = 偏移：
 label-move = 移动
+label-align-center = 中心
 label-copy = 复制
 
 # Properties
@@ -1258,8 +1259,8 @@ hint-trim-corner-second = 单击第二个图元要保留的部分
 hint-trim-extend = 单击参照（墙、梁或轴网）
 hint-trim-extend-second = 单击要修剪或延伸到参照的图元（Esc 结束）
 hint-split = 单击要拆分的墙、梁或轴网的位置
-hint-align = 单击参照面或参照线
-hint-align-second = 单击要对齐图元的面或线（如不平行，图元会旋转）
+hint-align = 单击参照边、参照线或中心
+hint-align-second = 单击要对齐图元的边、线或中心（如不平行，图元会旋转）
 hint-align-3d = 单击参照图元的面（在平面中对齐，可跨标高）
 hint-align-3d-second = 单击要对齐图元的面（如不平行，图元会旋转）
 msg-align-view-vertical = 在立面图和剖面图中，请以两条垂直线或两条水平线对齐

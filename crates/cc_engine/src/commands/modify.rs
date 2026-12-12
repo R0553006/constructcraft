@@ -1072,8 +1072,9 @@ impl Command for ElementOffset {
 
 /// Align an element onto a line of a reference element, in plan: the edge
 /// picked on the element (a wall's face, a column's side) moves onto the
-/// line picked on the reference (a face or side, or the location line of a
-/// grid or of an element picked without a point). When the two are not
+/// line picked on the reference: a face or side, the center of a wall or an
+/// object, a grid, a detail line or a line of an imported drawing (or the
+/// location line of an element picked without a point). When the two are not
 /// parallel the element first turns about the picked point of its edge. An
 /// arc wall moves onto the circle of a concentric arc wall (its radius
 /// changes). Alignment is in plan, so the elements may be on different
@@ -1091,37 +1092,47 @@ pub struct ElementAlign {
     pub id: u64,
     /// Element whose line it moves onto.
     pub reference: u64,
-    /// Plan point `[x, y]` near the edge of `id` that moves onto the reference line (the edge of
-    /// its plan outline nearest to it). Without it a linear element moves its location line, and
+    /// Plan point `[x, y]` near the side, line or center of `id` that moves onto the reference
+    /// line (the one nearest to it). Without it a linear element moves its location line, and
     /// other elements their insertion point, onto the line.
     #[serde(default)]
     pub pick: Option<Point>,
-    /// Plan point `[x, y]` near the line of `reference` to align to (the edge of its plan outline
-    /// nearest to it, such as a wall face). Without it the reference's location line is used,
+    /// Plan point `[x, y]` near the line of `reference` to align to (the nearest of its sides,
+    /// such as a wall face, its lines and its center). Without it the reference's location line is used,
     /// which a column or component does not have.
     #[serde(default)]
     pub reference_pick: Option<Point>,
     /// The view the picks were made in. An elevation or a section takes the picks as points of
-    /// that view (both needed); a plan, or none, as plan points.
+    /// that view (both needed); a plan, or none, as plan points. The lines drawn of imported
+    /// drawings and regions are found only with it.
     #[serde(default)]
     pub view: Option<refs::Ref>,
 }
 
-/// The line of element `id` that Align uses: the edge of its plan outline
-/// nearest to `pick` (a wall face, a column side), else its location line
-/// (grids have only that). An arc wall gives its arc.
-pub fn align_line(
-    project: &cc_core::Project,
+/// The line of element `id` that Align uses in plan: the one of
+/// [`crate::align::in_plan`] with a pick, else its location line.
+fn align_path(
+    project: &Project,
     geom: &cc_geom::ModelGeometry,
+    drawing: Option<&cc_views::Drawing2D>,
     id: ElementId,
     pick: Option<DVec2>,
 ) -> Option<cc_core::wall_ops::Path> {
-    use cc_core::wall_ops::{Path, path_of};
-    let path = project.element(id).and_then(path_of);
-    if let Some(Path::Arc(_)) = path {
-        return path;
+    let picked = pick.and_then(|at| crate::align::in_plan(project, geom, drawing, id, at)).map(|l| l.path);
+    picked.or_else(|| project.element(id).and_then(cc_core::wall_ops::path_of))
+}
+
+/// Where a door, window or opening moves along its wall so that the point
+/// `on` of it comes onto the line through `r0` along `v`.
+fn slide(p: &Project, id: ElementId, on: DVec2, (r0, v): (DVec2, DVec2)) -> Result<Option<PlanTransform>> {
+    let Some(host) = p.element(id).and_then(|e| e.as_hosted()).map(|h| h.host) else { return Ok(None) };
+    let wall = p.element(host).and_then(|e| e.as_wall()).ok_or_else(|| EngineError::not_found("wall"))?;
+    let (dir, n) = (wall.direction(), v.perp());
+    let across = dir.dot(n);
+    if across.abs() < 1e-6 {
+        return Err(cc_core::wall_ops::EditError::Parallel.into());
     }
-    pick.and_then(|at| geom.nearest_plan_edge(id, at)).map(|(a, b)| Path::Line(a, b)).or(path)
+    Ok(Some(PlanTransform::translate(dir * ((r0 - on).dot(n) / across))))
 }
 
 /// The turn (radians, within ±90°) that makes direction `from` parallel to `to`.
@@ -1151,12 +1162,14 @@ impl Command for ElementAlign {
         if [id, reference_id].iter().any(|x| s.project().element(*x).is_some_and(cc_core::wall_ops::is_spline)) {
             return Err(EditError::Spline.into());
         }
+        let mut drawing = None;
         if let Some(view) = &self.view {
             let view = refs::view(s.project(), view)?;
             let level_view = |v: &&cc_core::View| {
                 use cc_core::ViewKind::*;
                 matches!(v.kind, Elevation { .. } | Section { .. } | InteriorElevation { .. })
             };
+            drawing = s.drawing(view);
             if let Some(frame) = s.project().view(view).filter(level_view).and_then(cc_views::view_frame) {
                 let (Some(pick), Some(reference_pick)) = (pick, reference_pick) else {
                     return Err(EngineError::invalid(
@@ -1167,51 +1180,69 @@ impl Command for ElementAlign {
             }
         }
         s.geometry();
-        let (project, geom) = (&s.doc.project, s.geom());
-        let reference = align_line(project, geom, reference_id, reference_pick).ok_or_else(|| {
+        let (project, geom, drawing) = (&s.doc.project, s.geom(), drawing.as_deref());
+        let reference = align_path(project, geom, drawing, reference_id, reference_pick).ok_or_else(|| {
             EngineError::invalid(format!(
                 "element {} has no line: give reference_pick near the edge to align to",
                 self.reference
             ))
         })?;
-        let moved = align_line(project, geom, id, pick);
+        let moved = align_path(project, geom, drawing, id, pick);
         // Arc walls onto concentric arcs.
         if let (Some(Path::Arc(_)), Path::Arc(_)) = (&moved, &reference) {
             edit(s, t!("tx-align"), |e| Ok(e.align_to(id, reference)?))?;
             return Ok(super::created(s, id));
         }
-        let Path::Line(r0, r1) = reference else { return Err(EditError::Curved.into()) };
-        let v = (r1 - r0).normalize_or_zero();
-        if v == DVec2::ZERO {
-            return Err(EditError::Degenerate.into());
-        }
-        // The point of the element that lands on the reference line, and the
-        // direction of its edge (none for a lone insertion point).
-        let (on, dir) = match moved {
-            Some(Path::Line(a, b)) => {
-                let u = (b - a).normalize_or_zero();
-                if u == DVec2::ZERO {
-                    return Err(EditError::Degenerate.into());
-                }
-                let at = pick.map_or(a, |p| a + u * (p - a).dot(u));
-                (at, Some(u))
-            }
-            Some(Path::Arc(_)) => return Err(EditError::Curved.into()),
-            None => (insertion_point(s, id)?, None),
-        };
-        let turn = dir.map_or(0.0, |u| turn_to_parallel(u, v));
-        let n = v.perp();
-        let shift = n * (r0 - on).dot(n);
-        let mut t = PlanTransform::translate(shift);
-        if turn.abs() > 1e-9 {
-            t = PlanTransform::rotate_about(on, turn).then(t);
-        }
-        edit(s, t!("tx-align"), |e| {
-            e.transform_elements(&[id], &t);
-            Ok(())
-        })?;
-        Ok(super::created(s, id))
+        align_flat(s, id, moved, pick, reference)
     }
+}
+
+/// Align the line `moved` of element `id` (its insertion point without one),
+/// picked at `pick`, onto the line `reference`, in plan or on the sheet of
+/// the view that holds the element.
+fn align_flat(
+    s: &mut Session,
+    id: ElementId,
+    moved: Option<cc_core::wall_ops::Path>,
+    pick: Option<DVec2>,
+    reference: cc_core::wall_ops::Path,
+) -> Result<Value> {
+    use cc_core::wall_ops::{EditError, Path};
+    let Path::Line(r0, r1) = reference else { return Err(EditError::Curved.into()) };
+    let v = (r1 - r0).normalize_or_zero();
+    if v == DVec2::ZERO {
+        return Err(EditError::Degenerate.into());
+    }
+    // The point of the element that lands on the reference line, and the
+    // direction of its edge (none for a lone insertion point).
+    let (on, dir) = match moved {
+        Some(Path::Line(a, b)) => {
+            let u = (b - a).normalize_or_zero();
+            if u == DVec2::ZERO {
+                return Err(EditError::Degenerate.into());
+            }
+            let at = pick.map_or(a, |p| a + u * (p - a).dot(u));
+            (at, Some(u))
+        }
+        Some(Path::Arc(_)) => return Err(EditError::Curved.into()),
+        None => (insertion_point(s, id)?, None),
+    };
+    let turn = dir.map_or(0.0, |u| turn_to_parallel(u, v));
+    let n = v.perp();
+    let shift = n * (r0 - on).dot(n);
+    let mut t = PlanTransform::translate(shift);
+    if turn.abs() > 1e-9 {
+        t = PlanTransform::rotate_about(on, turn).then(t);
+    }
+    // What a wall holds only goes along it.
+    if let Some(along) = slide(s.project(), id, on, (r0, v))? {
+        t = along;
+    }
+    edit(s, t!("tx-align"), |e| {
+        e.transform_elements(&[id], &t);
+        Ok(())
+    })?;
+    Ok(super::created(s, id))
 }
 
 /// Align a section on a line of a reference element, in plan: the section's
@@ -1236,6 +1267,10 @@ pub struct SectionAlign {
     /// nearest to it). Without it the reference's location line is used.
     #[serde(default)]
     pub reference_pick: Option<Point>,
+    /// The plan the pick was made in (default: none): the lines drawn there of imported drawings
+    /// and regions can be aligned to as well.
+    #[serde(default)]
+    pub view: Option<refs::Ref>,
 }
 
 impl Command for SectionAlign {
@@ -1258,13 +1293,17 @@ impl Command for SectionAlign {
         }
         let pick = self.pick.map(point).transpose()?;
         let reference_pick = self.reference_pick.map(point).transpose()?;
+        let plan = self.view.as_ref().map(|v| refs::view(s.project(), v)).transpose()?;
+        let drawing = plan.and_then(|v| s.drawing(v));
         s.geometry();
-        let reference = align_line(&s.doc.project, s.geom(), reference_id, reference_pick).ok_or_else(|| {
-            EngineError::invalid(format!(
-                "element {} has no line: give reference_pick near the edge to align to",
-                self.reference
-            ))
-        })?;
+        let drawing = drawing.as_deref();
+        let reference =
+            align_path(&s.doc.project, s.geom(), drawing, reference_id, reference_pick).ok_or_else(|| {
+                EngineError::invalid(format!(
+                    "element {} has no line: give reference_pick near the edge to align to",
+                    self.reference
+                ))
+            })?;
         let Path::Line(r0, r1) = reference else { return Err(EditError::Curved.into()) };
         let (Some(dir), Some(u)) = ((r1 - r0).try_normalize(), (end - start).try_normalize()) else {
             return Err(EditError::Degenerate.into());
@@ -1287,25 +1326,6 @@ impl Command for SectionAlign {
         })?;
         Ok(json!({ "view": view.0, "start": a.to_array(), "end": b.to_array() }))
     }
-}
-
-/// The line of element `id` drawn in a view nearest to `at` (view
-/// coordinates): its cut and projected linework, not hatching or annotation.
-pub fn view_align_line(drawing: &cc_views::Drawing2D, id: ElementId, at: DVec2) -> Option<(DVec2, DVec2)> {
-    use cc_views::{LineStyle, Prim};
-    let ids = std::collections::BTreeSet::from([id]);
-    let mut best: Option<(f64, (DVec2, DVec2))> = None;
-    for i in drawing.prims_of(&ids) {
-        let Some(Prim::Line { a, b, style, .. }) = drawing.prims.get(i) else { continue };
-        if matches!(style, LineStyle::Hatch | LineStyle::Annotation | LineStyle::Faint) || a.distance(*b) < 1e-9 {
-            continue;
-        }
-        let d = cc_geom::polygon::closest_on_segment(*a, *b, at).0.distance(at);
-        if d.is_finite() && best.is_none_or(|(bd, _)| d < bd) {
-            best = Some((d, (*a, *b)));
-        }
-    }
-    best.map(|(_, line)| line)
 }
 
 /// Whether a line of a view runs up and down it (within a hundredth of a degree).
@@ -1379,14 +1399,19 @@ fn align_in_view(
     (reference, reference_pick): (ElementId, DVec2),
 ) -> Result<Value> {
     let drawing = s.drawing(view).ok_or_else(|| EngineError::not_found("view"))?;
-    let line = |e: ElementId, at: DVec2| {
-        view_align_line(&drawing, e, at)
-            .ok_or_else(|| EngineError::invalid(format!("element {} is not drawn in the view", e.0)))
+    let line = |e: ElementId, at: DVec2| match crate::align::in_view(s.project(), &drawing, e, at) {
+        Some(crate::align::AlignLine { path: cc_core::wall_ops::Path::Line(a, b), center }) => Ok((a, b, center)),
+        _ => Err(EngineError::invalid(format!("element {} is not drawn in the view", e.0))),
     };
-    let (m0, m1) = line(id, pick)?;
-    let (r0, r1) = line(reference, reference_pick)?;
+    let (m0, m1, center) = line(id, pick)?;
+    let (r0, r1, _) = line(reference, reference_pick)?;
+    // What the view itself holds moves on its sheet.
+    if s.project().element(id).is_some_and(|e| e.owner_view().is_some()) {
+        use cc_core::wall_ops::Path;
+        return align_flat(s, id, Some(Path::Line(m0, m1)), Some(pick), Path::Line(r0, r1));
+    }
     if level(m0, m1) && level(r0, r1) {
-        return align_height(s, frame, id, (m0, m1), (r0, r1));
+        return align_height(s, frame, id, (m0, m1, center), (r0, r1));
     }
     if !upright(m0, m1) || !upright(r0, r1) {
         return Err(EngineError::rejected(t!("msg-align-view-vertical")));
@@ -1410,15 +1435,17 @@ fn align_in_view(
 
 /// Align the horizontal line `moved` of `id` onto the horizontal line
 /// `onto`, both of a view through `frame`: the element's top or bottom,
-/// whichever the line is nearer to, rises or drops by the difference.
+/// whichever the line is nearer to, rises or drops by the difference; by
+/// its middle (the third of `moved`) it goes up or down whole.
 fn align_height(
     s: &mut Session,
     frame: &cc_views::Frame,
     id: ElementId,
-    moved: (DVec2, DVec2),
+    (a, b, center): (DVec2, DVec2, bool),
     onto: (DVec2, DVec2),
 ) -> Result<Value> {
     let z = |(a, b): (DVec2, DVec2)| frame.unproject((a + b) * 0.5, 0.0).z;
+    let moved = (a, b);
     let dz = z(onto) - z(moved);
     if !dz.is_finite() || frame.up.z < 1.0 - 1e-9 {
         return Err(EngineError::rejected(t!("msg-align-view-vertical")));
@@ -1432,9 +1459,19 @@ fn align_height(
     let at = z(moved);
     let top = (at - hi.z).abs() <= (at - lo.z).abs();
     let element = s.project().element(id).ok_or_else(|| EngineError::not_found("element"))?;
-    let kind = raised(&element.kind, top, dz).ok_or_else(|| EngineError::rejected(t!("msg-align-view-height")))?;
+    // Doors and windows move within their wall, by their sill.
+    let hosted = element.as_hosted().map(|h| h.sill_height);
+    let kind = if center || hosted.is_some() { lifted(&element.kind, dz) } else { raised(&element.kind, top, dz) };
+    let kind = kind.filter(|k| match (hosted, k) {
+        (
+            Some(sill),
+            ElementKind::Door(h) | ElementKind::Window(h) | ElementKind::Niche(h) | ElementKind::WallOpening(h),
+        ) => (h.sill_height - sill - dz).abs() < 1e-9,
+        _ => true,
+    });
+    let kind = kind.ok_or_else(|| EngineError::rejected(t!("msg-align-view-height")))?;
     // Walls and columns stretch: they must keep some height.
-    let stretches = matches!(kind, ElementKind::Wall(_) | ElementKind::Column(_));
+    let stretches = !center && matches!(kind, ElementKind::Wall(_) | ElementKind::Column(_));
     let (bottom, top_z) = if top { (lo.z, hi.z + dz) } else { (lo.z + dz, hi.z) };
     if stretches && top_z - bottom < MIN_ALIGNED_HEIGHT {
         return Err(EngineError::rejected(t!("msg-align-view-too-low")));

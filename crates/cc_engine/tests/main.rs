@@ -5,6 +5,7 @@
 // Test helpers outside #[test] functions may fail loudly.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod align;
 mod analytical_arcs;
 mod analytical_supports;
 mod arc_beams;

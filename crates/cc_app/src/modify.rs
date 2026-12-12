@@ -7,7 +7,9 @@ use crate::paint::{PREVIEW, PaintOptions, Xf, paint_drawing};
 use crate::state::AppState;
 use crate::t;
 use crate::tools::{Tool, draw_snap, label, snap_at, temp_dimension};
+use cc_core::wall_ops::Path;
 use cc_core::{ElementId, ElementKind, LevelId, PlanTransform};
+use cc_engine::align::AlignLine;
 use cc_engine::commands::modify as cmd;
 use cc_views::{Drawing2D, Prim, format};
 use egui::{Key, Painter, Response, Stroke, Ui};
@@ -411,20 +413,10 @@ fn linear_at(state: &AppState, drawing: &Drawing2D, raw: DVec2, tol: f64) -> Opt
     Some((id, line))
 }
 
-/// Whether an element can be aligned or aligned to: it has a location line
-/// (wall, beam, grid) or vertical faces to align by (column, component).
-pub(crate) fn alignable(state: &AppState, id: ElementId) -> bool {
-    let line = state.project().element(id).and_then(cc_core::wall_ops::line_of).is_some();
-    line || !state.session.geom().plan_edges(id).is_empty()
-}
-
-/// The plan line Align uses when element `id` is picked at `at`, as the
-/// engine does: the face or side nearest to the pick, else its location line.
-pub(crate) fn align_edge(state: &AppState, id: ElementId, at: DVec2) -> Option<(DVec2, DVec2)> {
-    match cc_engine::commands::modify::align_line(state.project(), state.session.geom(), id, Some(at)) {
-        Some(cc_core::wall_ops::Path::Line(a, b)) => Some((a, b)),
-        _ => None,
-    }
+/// What Align uses of element `id` picked at `at` in plan, as the engine
+/// does: the side, the line or the center nearest to the pick.
+pub(crate) fn align_line(state: &AppState, id: ElementId, at: DVec2) -> Option<AlignLine> {
+    cc_engine::align::in_plan(state.project(), state.session.geom(), None, id, at)
 }
 
 /// The active view when it is an elevation or a section (looking level),
@@ -435,43 +427,97 @@ fn level_view(state: &AppState) -> Option<cc_core::ViewId> {
     matches!(view.kind, Elevation { .. } | Section { .. } | InteriorElevation { .. }).then_some(view.id)
 }
 
-/// The line Align uses when `id` is picked at `at` in a 2D view: in an
-/// elevation or a section the drawn line nearest to it, in plan [`align_edge`].
-fn align_edge_2d(state: &AppState, drawing: &Drawing2D, id: ElementId, at: DVec2) -> Option<(DVec2, DVec2)> {
+/// What Align uses when `id` is picked at `at` in a 2D view: in an
+/// elevation or a section by what is drawn there, in plan as [`align_line`]
+/// and by the lines the view holds.
+fn align_line_2d(state: &AppState, drawing: &Drawing2D, id: ElementId, at: DVec2) -> Option<AlignLine> {
     match level_view(state) {
-        Some(_) => cc_engine::commands::modify::view_align_line(drawing, id, at),
-        None => align_edge(state, id, at),
+        Some(_) => cc_engine::align::in_view(state.project(), drawing, id, at),
+        None => cc_engine::align::in_plan(state.project(), state.session.geom(), Some(drawing), id, at),
     }
+}
+
+/// The element a click at `at` takes for Align, leaving out `but`, and what
+/// it takes of it: the nearest side, line or center, also the center of an
+/// object no line or fill of which is under the pointer. Among what lies
+/// about as near, the one a click selects first.
+pub(crate) fn align_pick(
+    state: &AppState,
+    drawing: &Drawing2D,
+    at: DVec2,
+    tol: f64,
+    but: Option<ElementId>,
+) -> Option<(ElementId, AlignLine)> {
+    let hits = drawing.hits_at(at, tol);
+    let around = drawing.around(at, tol).into_iter().filter(|id| !hits.contains(id));
+    let ids = hits.iter().map(|id| (*id, true)).chain(around.map(|id| (id, false)));
+    let mut best: Option<(f64, ElementId, AlignLine)> = None;
+    for (id, hit) in ids.filter(|(id, _)| Some(*id) != but) {
+        let Some(line) = align_line_2d(state, drawing, id, at) else { continue };
+        let distance = line.distance(at);
+        if (hit || (line.center && distance <= tol)) && best.as_ref().is_none_or(|(d, ..)| distance < d - tol * 0.25) {
+            best = Some((distance, id, line));
+        }
+    }
+    best.map(|(_, id, line)| (id, line))
+}
+
+/// The points of what Align uses, to draw it.
+fn align_points(line: &AlignLine) -> Vec<DVec2> {
+    match line.path {
+        Path::Line(a, b) => vec![a, b],
+        Path::Arc(arc) => arc.points(0.0, arc.length(), 0.0, 0.05),
+    }
+}
+
+/// Draw the side, line or center Align uses: a center line dash-dotted, a
+/// little past the object, with its name.
+fn paint_align_line(painter: &Painter, xf: &Xf, line: &AlignLine, color: egui::Color32) {
+    let mut pts: Vec<egui::Pos2> = align_points(line).into_iter().map(|p| xf.to_screen(p)).collect();
+    if !line.center {
+        painter.add(egui::Shape::line(pts, Stroke::new(3.0, color)));
+        return;
+    }
+    if let [a, b] = pts.as_mut_slice() {
+        let past = (*b - *a).normalized() * 10.0;
+        (*a, *b) = (*a - past, *b + past);
+    }
+    let gaps = egui::Shape::dashed_line_with_offset(&pts, Stroke::new(2.5, color), &[12.0, 3.0], &[4.0, 4.0], 0.0);
+    painter.extend(gaps);
 }
 
 /// The color of Align's reference line.
 pub(crate) const ALIGN_REFERENCE: egui::Color32 = egui::Color32::from_rgb(220, 38, 38);
 
-/// Align's feedback: the line under the pointer that a click picks, and
-/// once the reference is chosen, its line across the view, dashed in red.
+/// Align's feedback: the side, line or center under the pointer that a click
+/// picks, and once the reference is chosen, its line across the view,
+/// dashed in red.
 fn align_feedback(
     painter: &Painter,
     xf: &Xf,
     state: &AppState,
     drawing: &Drawing2D,
-    hovered: Option<ElementId>,
+    hovered: Option<AlignLine>,
     raw: DVec2,
 ) {
     let first = state.interaction.targets.first().copied();
     let first_pick = state.interaction.points.first().copied();
     if let (Some(r), Some(rp)) = (first, first_pick)
-        && let Some((a, b)) = align_edge_2d(state, drawing, r, rp)
+        && let Some(line) = align_line_2d(state, drawing, r, rp)
     {
-        let reach = (painter.clip_rect().size().length() as f64 / xf.scale.max(1e-9)).max(1.0);
-        let d = (b - a).normalize_or_zero() * reach;
-        let line = [xf.to_screen(a - d), xf.to_screen(b + d)];
-        painter.extend(egui::Shape::dashed_line(&line, Stroke::new(1.5, ALIGN_REFERENCE), 8.0, 5.0));
-        painter.line_segment([xf.to_screen(a), xf.to_screen(b)], Stroke::new(3.0, ALIGN_REFERENCE));
+        if let Path::Line(a, b) = line.path {
+            let reach = (painter.clip_rect().size().length() as f64 / xf.scale.max(1e-9)).max(1.0);
+            let d = (b - a).normalize_or_zero() * reach;
+            let across = [xf.to_screen(a - d), xf.to_screen(b + d)];
+            painter.extend(egui::Shape::dashed_line(&across, Stroke::new(1.5, ALIGN_REFERENCE), 8.0, 5.0));
+        }
+        paint_align_line(painter, xf, &line, ALIGN_REFERENCE);
     }
-    if let Some(id) = hovered
-        && let Some((a, b)) = align_edge_2d(state, drawing, id, raw)
-    {
-        painter.line_segment([xf.to_screen(a), xf.to_screen(b)], Stroke::new(3.0, PREVIEW));
+    if let Some(line) = hovered {
+        paint_align_line(painter, xf, &line, PREVIEW);
+        if line.center {
+            label(painter, xf.to_screen(raw), t!("label-align-center"));
+        }
     }
 }
 
@@ -528,6 +574,7 @@ fn align_section(
             reference: reference.0,
             pick: Some(raw.to_array()),
             reference_pick: Some(reference_pick.to_array()),
+            view: state.active_view.map(|v| cc_engine::Ref::Id(v.0)),
         };
         report(state, command);
         state.interaction.targets.clear();
@@ -775,19 +822,22 @@ fn pick_tool(resp: &Response, painter: &Painter, state: &mut AppState, xf: &Xf, 
     let Some(raw) = resp.hover_pos().map(|p| xf.to_world(p)) else { return };
     let tol = 6.0 / xf.scale;
     let hovered = linear_at(state, drawing, raw, tol);
-    // Align also takes columns and components, by the outline edge picked.
+    let first = state.interaction.targets.first().copied();
+    // Align takes whatever has a side, a line or a center.
+    let aligned = (*tool == Tool::Align).then(|| align_pick(state, drawing, raw, tol, first)).flatten();
     let hovered_id = match tool {
-        Tool::Align => drawing.hit_test(raw, tol).filter(|id| alignable(state, *id)),
+        Tool::Align => aligned.map(|a| a.0),
         _ => hovered.map(|h| h.0),
     };
-    let first = state.interaction.targets.first().copied();
     let first_pick = state.interaction.points.first().copied();
-    // Highlight the first pick and the element under the pointer.
-    let mut lit: BTreeSet<ElementId> = first.into_iter().collect();
-    lit.extend(hovered_id);
-    paint_ghost(painter, xf, drawing, &lit, &PlanTransform::IDENTITY);
-    if *tool == Tool::Align {
-        align_feedback(painter, xf, state, drawing, hovered_id, raw);
+    // Align shows just the line it uses; the others highlight the first
+    // pick and the element under the pointer.
+    if *tool != Tool::Align {
+        let mut lit: BTreeSet<ElementId> = first.into_iter().collect();
+        lit.extend(hovered_id);
+        paint_ghost(painter, xf, drawing, &lit, &PlanTransform::IDENTITY);
+    } else {
+        align_feedback(painter, xf, state, drawing, aligned.map(|a| a.1), raw);
         if align_section(resp, painter, state, xf, drawing, raw) {
             return;
         }
@@ -826,7 +876,7 @@ fn pick_tool(resp: &Response, painter: &Painter, state: &mut AppState, xf: &Xf, 
                             state,
                             cmd::TrimCorner { a: a.0, pick_a: pick_a.to_array(), b: id.0, pick_b: raw.to_array() },
                         ),
-                        Tool::Align => report(state, align_command(id, raw, a, pick_a, level_view(state))),
+                        Tool::Align => report(state, align_command(id, raw, a, pick_a, state.active_view)),
                         _ => report(state, cmd::TrimExtend { id: id.0, pick: raw.to_array(), reference: a.0 }),
                     }
                     // Trim/extend keeps its reference for more elements.

@@ -481,6 +481,7 @@ msg-no-views-open = Ouvrez une vue depuis le navigateur de projet.
 # Libellés de dessin
 label-offset = Décalage :
 label-move = Déplacer
+label-align-center = Centre
 label-copy = Copier
 
 # Propriétés
@@ -1253,8 +1254,8 @@ hint-trim-corner-second = Cliquez la partie du second élément à conserver
 hint-trim-extend = Cliquez la référence (mur, poutre ou quadrillage)
 hint-trim-extend-second = Cliquez les éléments à ajuster ou prolonger jusqu'à la référence (Échap termine)
 hint-split = Cliquez le mur, la poutre ou le quadrillage à l'endroit où scinder
-hint-align = Cliquez sur la face ou la ligne de référence
-hint-align-second = Cliquez sur la face ou la ligne de l'élément à aligner (il pivote si elle n'est pas parallèle)
+hint-align = Cliquez sur le côté, la ligne ou le centre de référence
+hint-align-second = Cliquez sur le côté, la ligne ou le centre de l'élément à aligner (il pivote s'il n'est pas parallèle)
 hint-align-3d = Cliquez la face de l'élément de référence (l'alignement se fait en plan, entre niveaux)
 hint-align-3d-second = Cliquez sur la face de l'élément à aligner (il pivote si elle n'est pas parallèle)
 msg-align-view-vertical = Dans les élévations et les coupes, alignez sur deux lignes verticales ou sur deux lignes horizontales

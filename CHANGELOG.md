@@ -2,6 +2,9 @@
 Newest entries at the top. Bump the version on every merge into construct-craft-dev.
 Tag each entry with its area, e.g. [UI], [Export], [Core].
 
+## 1.13.0 – 2026-12-12
+- [Modify] Align takes lines and centers as well as sides: the middle of walls, columns, components, doors and windows, detail lines, property lines, the lines of imported drawings, regions and pictures. While picking, just the side, line or center a click takes is drawn instead of the whole element, a center as a dash-dotted line named *Center*.
+
 ## 1.12.0 – 2026-12-12
 - [UI] The arrow keys nudge the selection in 2D views: elements, pictures and imported drawings, annotations, section marks and callouts, and placed views on sheets. The step follows the zoom (shorter the closer it is), Shift makes it ten times as long, and the status bar tells the distance. In elevations and sections up and down change the height.
 
@@ -69,6 +72,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Align** picks lines and centers as well as sides: the middle of a wall, the center lines of columns, components and footings, the middle of doors and windows (which slide along their wall), detail lines, property lines, the lines of imported drawings, regions, and pictures. The preview draws just the side, line or center a click takes instead of the whole element. `element_align` finds the centers too, and `section_align` takes the `view` its pick was made in.
 - The **arrow keys** nudge the selection in 2D views, pictures and imported drawings included, as well as section marks, callouts and the views placed on a sheet: a round step of about a point on screen, finer the closer the zoom, and ten times as long with **Shift**. In elevations and sections, up and down change the height of model elements. A press is one undo step, as is holding the key. New command `elements_nudge`.
 - Drawing text has a choice of font. Types that write text (text, dimensions, tags, level marks and heads, section and elevation marks, grids, bar tags), the *Appearance* of a schedule and each text of a title block or detail component have *Font*, *Bold* and *Italic*. The list shows each name in its own font: seven bundled families (Inter, IBM Plex Sans, IBM Plex Sans Condensed, Liberation Sans, Architects Daughter, Source Serif 4 and IBM Plex Mono, all under the SIL Open Font License), then the fonts installed on the computer. The *Default* font draws everything as before. Text in a chosen font is measured, wrapped and aligned by the font's own widths, embedded in PDFs (only the characters used, and only when its license allows), written as outlines in SVG and PNG and named as a text style in DXF. A font the computer lacks is drawn in Inter, with a message, and the file keeps its name. `type_set`, `schedule_set` and `component_sheet_piece_set` take `font`.
 - 3D views highlight the element under the pointer before the click, as plans do: with the Select tool, the element a click would pick is drawn in the selection color and the status bar names it (*Category : Type*). Nothing is highlighted while a button is held to orbit, pan or draw a selection box. Hovering only redraws the highlight over the model, never the whole scene.

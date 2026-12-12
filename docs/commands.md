@@ -2444,15 +2444,15 @@ No parameters.
 
 ### `element_align`
 
-*edit* — Align an element onto a line of a reference element, in plan: the edge picked on the element (a wall's face, a column's side) moves onto the line picked on the reference (a face or side, or the location line of a grid or of an element picked without a point). When the two are not parallel the element first turns about the picked point of its edge. An arc wall moves onto the circle of a concentric arc wall (its radius changes). Alignment is in plan, so the elements may be on different levels (a column above onto the face of the column below). With `view` an elevation or a section, the picks are points of that view and the lines those drawn there: by vertical lines (a wall's face cut, a beam's side) the element moves across the view until its line lies on the reference's; by horizontal lines (a beam's underside, a wall's top) a wall's or column's top or bottom, whichever is picked, rises or drops onto the reference's line, and other elements move up or down whole.
+*edit* — Align an element onto a line of a reference element, in plan: the edge picked on the element (a wall's face, a column's side) moves onto the line picked on the reference: a face or side, the center of a wall or an object, a grid, a detail line or a line of an imported drawing (or the location line of an element picked without a point). When the two are not parallel the element first turns about the picked point of its edge. An arc wall moves onto the circle of a concentric arc wall (its radius changes). Alignment is in plan, so the elements may be on different levels (a column above onto the face of the column below). With `view` an elevation or a section, the picks are points of that view and the lines those drawn there: by vertical lines (a wall's face cut, a beam's side) the element moves across the view until its line lies on the reference's; by horizontal lines (a beam's underside, a wall's top) a wall's or column's top or bottom, whichever is picked, rises or drops onto the reference's line, and other elements move up or down whole.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
 | `id` | integer | required | Element to move. |
 | `reference` | integer | required | Element whose line it moves onto. |
-| `pick` | [x, y] | optional | Plan point `[x, y]` near the edge of `id` that moves onto the reference line (the edge of its plan outline nearest to it). Without it a linear element moves its location line, and other elements their insertion point, onto the line. |
-| `reference_pick` | [x, y] | optional | Plan point `[x, y]` near the line of `reference` to align to (the edge of its plan outline nearest to it, such as a wall face). Without it the reference's location line is used, which a column or component does not have. |
-| `view` | id or name | optional | The view the picks were made in. An elevation or a section takes the picks as points of that view (both needed); a plan, or none, as plan points. |
+| `pick` | [x, y] | optional | Plan point `[x, y]` near the side, line or center of `id` that moves onto the reference line (the one nearest to it). Without it a linear element moves its location line, and other elements their insertion point, onto the line. |
+| `reference_pick` | [x, y] | optional | Plan point `[x, y]` near the line of `reference` to align to (the nearest of its sides, such as a wall face, its lines and its center). Without it the reference's location line is used, which a column or component does not have. |
+| `view` | id or name | optional | The view the picks were made in. An elevation or a section takes the picks as points of that view (both needed); a plan, or none, as plan points. The lines drawn of imported drawings and regions are found only with it. |
 
 ### `section_align`
 
@@ -2464,6 +2464,7 @@ No parameters.
 | `section` | id or name | required | The section view (id or name) whose line moves. |
 | `pick` | [x, y] | optional | Plan point `[x, y]` on the section's line that stays put while it turns (default: the line's middle). |
 | `reference_pick` | [x, y] | optional | Plan point `[x, y]` near the line of `reference` to align to (the edge of its plan outline nearest to it). Without it the reference's location line is used. |
+| `view` | id or name | optional | The plan the pick was made in (default: none): the lines drawn there of imported drawings and regions can be aligned to as well. |
 
 ### `element_move_end`
 

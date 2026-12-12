@@ -481,6 +481,7 @@ msg-no-views-open = Öffnen Sie eine Ansicht im Projektbrowser.
 # Zeichnungsbeschriftungen
 label-offset = Versatz:
 label-move = Verschieben
+label-align-center = Mitte
 label-copy = Kopieren
 
 # Eigenschaften
@@ -1253,8 +1254,8 @@ hint-trim-corner-second = Den Teil des zweiten Bauteils klicken, der erhalten bl
 hint-trim-extend = Die Referenz klicken (Wand, Träger oder Rasterlinie)
 hint-trim-extend-second = Bauteile klicken, die bis zur Referenz gestutzt oder gedehnt werden (Esc beendet)
 hint-split = Die Wand, den Träger oder die Rasterlinie an der Teilungsstelle klicken
-hint-align = Referenzfläche oder -linie anklicken
-hint-align-second = Fläche oder Linie des auszurichtenden Bauteils anklicken (es dreht sich, wenn sie nicht parallel ist)
+hint-align = Referenzseite, -linie oder -mitte anklicken
+hint-align-second = Seite, Linie oder Mitte des auszurichtenden Bauteils anklicken (es dreht sich, wenn sie nicht parallel ist)
 hint-align-3d = Die Fläche des Referenzbauteils klicken (Ausrichten im Grundriss, über Ebenen hinweg)
 hint-align-3d-second = Fläche des auszurichtenden Bauteils anklicken (es dreht sich, wenn sie nicht parallel ist)
 msg-align-view-vertical = In Ansichten und Schnitten an zwei senkrechten oder an zwei waagerechten Linien ausrichten

@@ -481,6 +481,7 @@ msg-no-views-open = Abra uma vista no Navegador de projeto.
 # Rótulos de desenho
 label-offset = Deslocamento:
 label-move = Mover
+label-align-center = Centro
 label-copy = Copiar
 
 # Propriedades
@@ -1258,8 +1259,8 @@ hint-trim-corner-second = Clique na parte que fica do segundo elemento
 hint-trim-extend = Clique na referência (parede, viga ou eixo)
 hint-trim-extend-second = Clique nos elementos a aparar ou estender até a referência (Esc termina)
 hint-split = Clique na parede, viga ou eixo onde dividir
-hint-align = Clique na face ou linha de referência
-hint-align-second = Clique na face ou linha do elemento a alinhar (se não for paralela, ele gira)
+hint-align = Clique no lado, na linha ou no centro de referência
+hint-align-second = Clique no lado, na linha ou no centro do elemento a alinhar (se não for paralelo, ele gira)
 hint-align-3d = Clique na face do elemento de referência (o alinhamento é em planta, entre pavimentos)
 hint-align-3d-second = Clique na face do elemento a alinhar (se não for paralela, ele gira)
 msg-align-view-vertical = Em elevações e cortes, alinhe por duas linhas verticais ou por duas linhas horizontais

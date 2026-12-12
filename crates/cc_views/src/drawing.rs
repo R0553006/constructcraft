@@ -704,6 +704,24 @@ impl Drawing2D {
         out
     }
 
+    /// The elements whose lines reach around `p` on all sides (within `tol`),
+    /// though none may pass near it: what `p` may be in the middle of.
+    /// Background elements are left out.
+    pub fn around(&self, p: DVec2, tol: f64) -> Vec<ElementId> {
+        let mut boxes: std::collections::HashMap<ElementId, (DVec2, DVec2)> = Default::default();
+        for prim in &self.prims {
+            let Prim::Line { a, b, element: Some(id), .. } = prim else { continue };
+            let (lo, hi) = (a.min(*b), a.max(*b));
+            boxes.entry(*id).and_modify(|x| *x = (x.0.min(lo), x.1.max(hi))).or_insert((lo, hi));
+        }
+        let t = DVec2::splat(tol);
+        let within = |(lo, hi): &(DVec2, DVec2)| p.cmpge(*lo - t).all() && p.cmple(*hi + t).all();
+        let mut out: Vec<ElementId> =
+            boxes.iter().filter(|(id, b)| within(b) && !self.background.contains(id)).map(|(id, _)| *id).collect();
+        out.sort_unstable();
+        out
+    }
+
     /// The indices of the primitives of `ids`, in drawing order.
     pub fn prims_of(&self, ids: &std::collections::BTreeSet<ElementId>) -> Vec<usize> {
         match self.index.elements(&self.prims) {

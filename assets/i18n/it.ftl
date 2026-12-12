@@ -481,6 +481,7 @@ msg-no-views-open = Apri una vista dal Browser di progetto.
 # Etichette di disegno
 label-offset = Distanza:
 label-move = Sposta
+label-align-center = Centro
 label-copy = Copia
 
 # Proprietà
@@ -1253,8 +1254,8 @@ hint-trim-corner-second = Fai clic sulla parte del secondo elemento da mantenere
 hint-trim-extend = Fai clic sul riferimento (muro, trave o griglia)
 hint-trim-extend-second = Fai clic sugli elementi da tagliare o estendere fino al riferimento (Esc termina)
 hint-split = Fai clic sul muro, sulla trave o sulla griglia nel punto da dividere
-hint-align = Fai clic sulla faccia o linea di riferimento
-hint-align-second = Fai clic sulla faccia o linea dell'elemento da allineare (ruota se non è parallela)
+hint-align = Fai clic sul lato, sulla linea o sul centro di riferimento
+hint-align-second = Fai clic sul lato, sulla linea o sul centro dell'elemento da allineare (ruota se non è parallelo)
 hint-align-3d = Fai clic sulla faccia dell'elemento di riferimento (l'allineamento è in pianta, tra livelli)
 hint-align-3d-second = Fai clic sulla faccia dell'elemento da allineare (ruota se non è parallela)
 msg-align-view-vertical = Nei prospetti e nelle sezioni, allinea su due linee verticali o su due linee orizzontali

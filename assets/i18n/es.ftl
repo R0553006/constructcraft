@@ -481,6 +481,7 @@ msg-no-views-open = Abra una vista desde el Navegador de proyecto.
 # Etiquetas de dibujo
 label-offset = Desfase:
 label-move = Mover
+label-align-center = Centro
 label-copy = Copiar
 
 # Propiedades
@@ -1253,8 +1254,8 @@ hint-trim-corner-second = Haga clic en la parte del segundo elemento que desea c
 hint-trim-extend = Haga clic en la referencia (muro, viga o eje)
 hint-trim-extend-second = Haga clic en los elementos que desea recortar o extender hasta la referencia (Esc termina)
 hint-split = Haga clic en el muro, viga o eje donde desea dividir
-hint-align = Haga clic en la cara o línea de referencia
-hint-align-second = Haga clic en la cara o línea del elemento que se alineará (gira si no es paralela)
+hint-align = Haga clic en el lado, la línea o el centro de referencia
+hint-align-second = Haga clic en el lado, la línea o el centro del elemento que se alineará (gira si no es paralelo)
 hint-align-3d = Haga clic en la cara del elemento de referencia (la alineación es en planta, entre niveles)
 hint-align-3d-second = Haga clic en la cara del elemento que se alineará (gira si no es paralela)
 msg-align-view-vertical = En alzados y secciones, alinee por dos líneas verticales o por dos líneas horizontales
