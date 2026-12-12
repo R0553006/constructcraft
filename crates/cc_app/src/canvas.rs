@@ -355,6 +355,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId) {
             || crate::dim_edit::canvas(ui, &resp, &painter, state, view_id, &xf, px_per_mm, &drawing));
     if !zooming && !editing {
         crate::tools::handle(ui, &resp, &painter, state, &view, &xf, &drawing);
+        crate::nudge::canvas(ui, state, &view, &xf, &drawing);
     }
     crate::context_menu::tool(&resp, state, view_id);
     crate::dim_edit::show(ui, state, view_id);

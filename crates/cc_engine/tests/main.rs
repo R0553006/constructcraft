@@ -64,6 +64,7 @@ mod mep_trays_valves;
 mod mirror;
 mod multi_edit;
 mod niche;
+mod nudge;
 mod obj;
 mod pad;
 mod phases;
