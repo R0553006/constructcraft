@@ -485,6 +485,8 @@ pub enum TypeData {
         symbol: crate::LeaderSymbol,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         color: Option<[u8; 3]>,
+        #[serde(default, skip_serializing_if = "crate::TextFont::is_default")]
+        font: crate::TextFont,
     },
     /// Level marks with text of `text_size` paper millimeters, writing
     /// `datum` plus each level, followed by `finished_suffix` (the finished
@@ -492,6 +494,8 @@ pub enum TypeData {
     /// Bar tags with text of `text_size` paper millimeters.
     BarTag {
         text_size: f64,
+        #[serde(default, skip_serializing_if = "crate::TextFont::is_default")]
+        font: crate::TextFont,
     },
     /// Tags of `target` elements in plans, drawn as `style` says.
     Tag {
@@ -518,6 +522,8 @@ pub enum TypeData {
         finished_suffix: String,
         #[serde(default)]
         raw_suffix: String,
+        #[serde(default, skip_serializing_if = "crate::TextFont::is_default")]
+        font: crate::TextFont,
     },
     Column {
         section: ColumnSection,

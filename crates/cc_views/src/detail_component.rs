@@ -127,7 +127,7 @@ pub fn draw_pieces(
         let first = if mid { -step * ((lines.len() as f64 - 1.0) / 2.0) } else { DVec2::ZERO };
         let at = to(t.position);
         for (i, line) in lines.iter().enumerate().filter(|(_, l)| !l.is_empty()) {
-            d.tag_text(at + first + step * i as f64, *line, size, anchor, angle, id);
+            d.styled_text(at + first + step * i as f64, *line, size, (anchor, angle), id, (None, &t.font));
         }
     }
 }
@@ -241,6 +241,7 @@ mod tests {
                 size: "0.1".into(),
                 anchor: TextAnchor::Left,
                 rotation: String::new(),
+                font: Default::default(),
             },
         };
         let nested = SheetItem {

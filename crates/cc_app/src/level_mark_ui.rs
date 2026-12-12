@@ -142,7 +142,9 @@ pub fn props(ui: &mut Ui, state: &mut AppState, id: ElementId, mark: &LevelMark)
 
 /// The rows of a level mark type: text size, datum and the suffixes.
 pub fn type_rows(ui: &mut Ui, state: &mut AppState, tid: ElementTypeId, data: &TypeData) {
-    let TypeData::LevelMark { text_size, datum, finished_suffix, raw_suffix } = data else { return };
+    let TypeData::LevelMark { text_size, datum, finished_suffix, raw_suffix, font } = data else { return };
+    let mut font = font.clone();
+    let mut edits = crate::dim_type_ui::Edits::default();
     let (mut size, mut base) = (*text_size, *datum);
     let (mut finished, mut raw) = (finished_suffix.clone(), raw_suffix.clone());
     let mut changed = false;
@@ -153,6 +155,7 @@ pub fn type_rows(ui: &mut Ui, state: &mut AppState, tid: ElementTypeId, data: &T
         });
         changed |= r.changed();
         done |= r.drag_stopped() || r.lost_focus();
+        crate::drawing_fonts::font_rows(ui, &mut edits, ("level-mark-font", tid.0), &mut font);
         let r = row(ui, &t!("prop-level-mark-datum"), |ui| {
             ui.add(crate::properties::length_drag(&mut base).range(-MAX_LEVEL..=MAX_LEVEL))
         });
@@ -166,9 +169,11 @@ pub fn type_rows(ui: &mut Ui, state: &mut AppState, tid: ElementTypeId, data: &T
             done |= r.lost_focus();
         }
     });
+    (changed, done) = (changed || edits.changed, done || edits.done);
     if changed {
         crate::engine_edit::element_type(state, tid, Some(crate::properties::key((tid, "level-mark-type"))), |t| {
-            if let TypeData::LevelMark { text_size, datum, finished_suffix, raw_suffix } = &mut t.data {
+            if let TypeData::LevelMark { text_size, datum, finished_suffix, raw_suffix, font: f } = &mut t.data {
+                *f = font.clone();
                 (*text_size, *datum) = (size, base);
                 (*finished_suffix, *raw_suffix) = (finished.clone(), raw.clone());
             }

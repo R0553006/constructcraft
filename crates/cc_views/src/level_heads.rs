@@ -197,12 +197,14 @@ fn draw_head(
     let name_at = point + DVec2::new(gap, 1.2 * mm);
     let elevation_at = point + DVec2::new(gap, -1.8 * mm - elevation_size * mm);
     if !component {
-        d.colored_text(name_at, name.clone(), name_size, (anchor, 0.0), None, ink);
-        d.colored_text(elevation_at, elevation.clone(), elevation_size, (anchor, 0.0), None, ink);
+        let look = (ink, &style.font);
+        d.styled_text(name_at, name.clone(), name_size, (anchor, 0.0), None, look);
+        d.styled_text(elevation_at, elevation.clone(), elevation_size, (anchor, 0.0), None, look);
     }
     // The box the head takes on paper: symbol and texts.
-    let chars = name.chars().count().max(elevation.chars().count()) as f64;
-    let width = reach.max(0.75 * mm) + 1.5 * mm + chars * name_size.max(elevation_size) * 0.6 * mm;
+    let texts =
+        crate::text_fonts::widest([name.as_str(), elevation.as_str()], name_size.max(elevation_size), &style.font);
+    let width = reach.max(0.75 * mm) + 1.5 * mm + texts * mm;
     let (lo_y, hi_y) = (elevation_at.y - 0.5 * mm, name_at.y + name_size * mm);
     let back = point.x - out * reach.max(0.75 * mm);
     let far = point.x + out * width;

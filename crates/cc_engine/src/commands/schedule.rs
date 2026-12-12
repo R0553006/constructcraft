@@ -120,7 +120,8 @@ impl Command for ScheduleGet {
 /// footers and totals), `totals` shows or hides the totals row, and
 /// `appearance` is how the table is drawn on sheets and exports
 /// (`grid_lines`, `outline`, `show_title`, `show_headers`, and the
-/// `title_size`, `header_size` and `text_size` in millimeters). A bending
+/// `title_size`, `header_size` and `text_size` in millimeters, and the
+/// `font` of its texts, `{"family", "bold", "italic"}`). A bending
 /// schedule's `bending` options change by a patch too (`partitions`,
 /// `group_by_partition`, `waste_percent`, `row_height`: the height of every
 /// row with a sketch in millimeters, 4 to 50, `null` for each row as its
@@ -151,7 +152,7 @@ pub struct ScheduleSet {
     /// Column formats, `[{"field": "Area", "heading": "Net area", "align": "Right", "total": true}, …]`: the fields named take the format given, the others keep theirs (`[]` clears every format).
     #[serde(default)]
     pub columns: Option<Value>,
-    /// How the table looks on paper: a patch over `{grid_lines, outline, show_title, show_headers, title_size, header_size, text_size}`.
+    /// How the table looks on paper: a patch over `{grid_lines, outline, show_title, show_headers, title_size, header_size, text_size, font}`.
     #[serde(default)]
     pub appearance: Option<Value>,
     /// A bending schedule's options: a patch over `{partitions, group_by_partition, waste_percent, row_height}`
@@ -220,7 +221,7 @@ impl Command for ScheduleSet {
             }
         }
         if let Some(patch) = &self.appearance {
-            let mut value = serde_json::to_value(def.appearance).unwrap_or(Value::Null);
+            let mut value = serde_json::to_value(&def.appearance).unwrap_or(Value::Null);
             super::merge(&mut value, patch);
             let appearance: ScheduleAppearance = part(&value, "appearance")?;
             def.appearance = appearance;

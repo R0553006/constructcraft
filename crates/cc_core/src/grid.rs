@@ -73,7 +73,7 @@ pub const MAX_TEXT_SIZE: f64 = 50.0;
 pub const TEXT_SHARE: f64 = 0.45;
 
 /// How a grid type draws its grids (see the module documentation).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GridStyle {
     /// The ends with a bubble (a grid's own `ends` comes first).
@@ -94,6 +94,9 @@ pub struct GridStyle {
     /// The line's dashes (`None`: dash-dot, as center lines).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line_pattern: Option<LinePattern>,
+    /// The font of the texts.
+    #[serde(skip_serializing_if = "crate::TextFont::is_default")]
+    pub font: crate::TextFont,
 }
 
 impl Default for GridStyle {
@@ -105,6 +108,7 @@ impl Default for GridStyle {
             pen: None,
             color: None,
             line_pattern: None,
+            font: Default::default(),
         }
     }
 }
@@ -123,7 +127,7 @@ impl GridStyle {
             self.pen = None;
             n += 1;
         }
-        n
+        n + self.font.repair()
     }
 
     /// The name's height for a bubble of `bubble` paper millimeters.

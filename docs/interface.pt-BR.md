@@ -642,6 +642,19 @@ O grupo *Instalações → Telecomunicações* insere racks e tomadas de dados. 
 - **Gerenciar → Opção ativa** (o menu ao lado, com o nome da opção em edição) escolhe *Modelo principal* ou uma opção: elementos novos entram nela, e as vistas que mostram o seu conjunto automaticamente passam a mostrá-la enquanto ela está em edição. Ela não é salva com o projeto.
 - As propriedades da vista (plantas, elevações, cortes, vistas 3D, tabelas) têm a seção *Opções de projeto* com uma linha por conjunto: *Automática (opção principal)* ou uma opção escolhida; fica só para leitura quando o modelo da vista a controla (o gerenciador de modelos de vista tem a linha *Opções de projeto*, desligada por padrão). As propriedades de um elemento mostram a sua *Opção de projeto* (modelo principal ou uma opção); portas, janelas e outros elementos hospedados mostram a do hospedeiro, só para leitura. Elementos de opções que a vista não mostra ficam totalmente fora dela: não são desenhados, tabelados, unidos a outras paredes nem usados para delimitar ambientes.
 
+## Fontes nos desenhos
+
+Os tipos que escrevem texto têm *Fonte*, *Negrito* e *Itálico* nas **Propriedades do tipo**: tipos de texto, cota, etiqueta, marca de nível, cabeça de nível, marca de corte e de elevação, eixo e etiqueta de barra. Também os têm uma tabela (*Aparência*) e cada texto de um carimbo ou componente de detalhe (nas suas propriedades, no editor).
+
+- **Padrão** desenha o texto como os desenhos sempre foram feitos, e não tem negrito nem itálico. Uma fonte escolhida pelo nome fica igual na tela e em todas as exportações, e as larguras das suas próprias letras quebram, alinham e enquadram o texto.
+- A lista mostra cada nome na sua própria fonte: primeiro as incluídas no ConstructCraft (Inter, IBM Plex Sans, IBM Plex Sans Condensed, Liberation Sans — da largura da Arial —, Architects Daughter, Source Serif 4 e IBM Plex Mono), depois as instaladas neste computador. Uma fonte instalada com o programa aberto aparece depois de reiniciá-lo.
+- *Negrito* e *Itálico* ficam desativados quando a fonte não os tem.
+- O arquivo guarda o nome da fonte, não a fonte. Em um computador que não a tem, o texto é desenhado em Inter, e uma mensagem cita as fontes que faltam quando o projeto abre. Os nomes permanecem no arquivo.
+- Um **PDF** inclui os caracteres usados, quando a licença da fonte permite; caso contrário, o texto fica em Inter e uma mensagem avisa. **SVG** e **PNG** guardam o texto como formas. **DXF** cita a fonte em um estilo de texto, então o programa que o abre precisa dela instalada.
+- Os caracteres que uma fonte não tem (chineses, japoneses, coreanos, laosianos ou tailandeses, por exemplo) vêm das outras fontes do computador.
+
+Títulos de vistas nas folhas, cabeças de chamadas e notas sem tipo próprio mantêm a fonte padrão.
+
 ## Folhas e carimbos
 
 As propriedades de uma folha definem o **número**, o **carimbo** (um tipo de carimbo do projeto, ou *Nenhum* para papel em branco), o **formato do papel** (A0 a A4, ANSI A a ANSI E, ARCH A a ARCH E1 e ARCH E, os do sistema do projeto primeiro; ou *Personalizado*, com largura × altura entre 50 e 5000 mm, em polegadas nos projetos imperiais), com *Retrato* para deixar o lado maior na vertical, e a **data de emissão** (digitada como `AAAA-MM-DD`; *Hoje* preenche a data de hoje). *Campos da folha* lista os campos por folha do carimbo: digite um valor para esta folha, ou deixe a linha vazia para usar o texto do próprio carimbo, mostrado em cinza. Quando uma peça do carimbo da folha ativa não pode ser desenhada (uma expressão que não se resolve), a barra de status a indica.

@@ -12,8 +12,6 @@ use cc_core::{ElementId, ElementKind, Project, TypeData, View};
 use glam::DVec2;
 use std::f64::consts::{FRAC_PI_2, PI};
 
-/// Average character width, as a fraction of the text size (as text notes).
-const CHAR_WIDTH: f64 = 0.6;
 /// Fill of the symbols.
 const SYMBOL_FILL: [u8; 4] = [20, 20, 20, 255];
 
@@ -41,10 +39,10 @@ pub fn level_marks(d: &mut Drawing2D, project: &Project, view: &View) {
             continue;
         }
         let Some(data) = project.element_type(e.type_id).map(|t| &t.data) else { continue };
-        let TypeData::LevelMark { text_size, .. } = data else { continue };
+        let TypeData::LevelMark { text_size, font, .. } = data else { continue };
         let Some(lines) = texts(project, view, mark, data) else { continue };
         let k = view.scale as f64 / 1000.0;
-        let symbol = Symbol { at: mark.position, size: *text_size, k, side: if mark.flip { -1.0 } else { 1.0 } };
+        let symbol = Symbol { at: mark.position, size: *text_size, font, k, side: if mark.flip { -1.0 } else { 1.0 } };
         if plan {
             symbol.plan(d, &lines, e.id);
         } else {
@@ -55,14 +53,15 @@ pub fn level_marks(d: &mut Drawing2D, project: &Project, view: &View) {
 
 /// Where a mark is drawn: its point, text size (paper millimeters), meters
 /// per paper millimeter and the side its values go to (+1 right, -1 left).
-struct Symbol {
+struct Symbol<'a> {
     at: DVec2,
     size: f64,
+    font: &'a cc_core::TextFont,
     k: f64,
     side: f64,
 }
 
-impl Symbol {
+impl Symbol<'_> {
     /// A point `x`, `y` paper millimeters from the mark's point, `x` toward its values.
     fn p(&self, x: f64, y: f64) -> DVec2 {
         self.at + DVec2::new(x * self.side, y) * self.k
@@ -70,7 +69,7 @@ impl Symbol {
 
     /// Paper width of the longest value.
     fn text_width(&self, lines: &[String]) -> f64 {
-        lines.iter().map(|l| l.chars().count()).max().unwrap_or(0) as f64 * self.size * CHAR_WIDTH
+        crate::text_fonts::widest(lines.iter().map(String::as_str), self.size, self.font)
     }
 
     /// The shelf at height `y` from `x0` to past the values starting at
@@ -81,7 +80,8 @@ impl Symbol {
         let anchor = if self.side > 0.0 { Anchor::LeftBottom } else { Anchor::RightBottom };
         for (i, line) in lines.iter().enumerate().take(2) {
             let baseline = if i == 0 { y + gap } else { y - gap - self.size };
-            d.tag_text(self.p(x1, baseline), line.as_str(), self.size, anchor, 0.0, id);
+            let at = self.p(x1, baseline);
+            d.styled_text(at, line.as_str(), self.size, (anchor, 0.0), id, (None, self.font));
         }
     }
 

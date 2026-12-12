@@ -503,7 +503,7 @@ fn new_type(id: ElementTypeId) -> ElementType {
     ElementType {
         id,
         name: t!("tpl-type-bar-tag"),
-        data: TypeData::BarTag { text_size: cc_core::bar_tag::DEFAULT_TEXT_SIZE },
+        data: TypeData::BarTag { text_size: cc_core::bar_tag::DEFAULT_TEXT_SIZE, font: Default::default() },
         info: Default::default(),
         uid: Default::default(),
     }

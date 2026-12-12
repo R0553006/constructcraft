@@ -2,6 +2,11 @@
 Newest entries at the top. Bump the version on every merge into construct-craft-dev.
 Tag each entry with its area, e.g. [UI], [Export], [Core].
 
+## 1.11.0 – 2026-12-12
+- [Core] Drawing text has a choice of font: text, dimension, tag, level mark, level head, section and elevation mark, grid and bar tag types, schedules, and each text of a title block or detail component keep a font with bold and italic. The default one draws exactly as before, and older files open as they were.
+- [UI] *Font*, *Bold* and *Italic* in Type Properties, the schedule's *Appearance* and the title block editor. The list shows each name in its own font: the bundled ones first, then those installed on the computer. A message names the fonts a project uses and the computer lacks; their text is drawn in Inter and the file keeps their names.
+- [Export] Chosen fonts are embedded in PDFs (only the characters used, and only when the font's license allows it), drawn as shapes in SVG and PNG, and named in DXF. Widths, wrapping and alignment are measured with the font itself.
+
 ## 1.10.0 – 2026-12-12
 - [UI] Shift while dragging a section's end grip holds it on the section's own line, as for walls: the line only gets longer or shorter and the cut keeps its plane.
 
@@ -58,6 +63,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Drawing text has a choice of font. Types that write text (text, dimensions, tags, level marks and heads, section and elevation marks, grids, bar tags), the *Appearance* of a schedule and each text of a title block or detail component have *Font*, *Bold* and *Italic*. The list shows each name in its own font: seven bundled families (Inter, IBM Plex Sans, IBM Plex Sans Condensed, Liberation Sans, Architects Daughter, Source Serif 4 and IBM Plex Mono, all under the SIL Open Font License), then the fonts installed on the computer. The *Default* font draws everything as before. Text in a chosen font is measured, wrapped and aligned by the font's own widths, embedded in PDFs (only the characters used, and only when its license allows), written as outlines in SVG and PNG and named as a text style in DXF. A font the computer lacks is drawn in Inter, with a message, and the file keeps its name. `type_set`, `schedule_set` and `component_sheet_piece_set` take `font`.
 - 3D views highlight the element under the pointer before the click, as plans do: with the Select tool, the element a click would pick is drawn in the selection color and the status bar names it (*Category : Type*). Nothing is highlighted while a button is held to orbit, pan or draw a selection box. Hovering only redraws the highlight over the model, never the whole scene.
 
 ### Changed

@@ -10520,3 +10520,77 @@ fn wall_opening_jambs_are_dragged_in_a_plan() {
     assert!((width - 1.45).abs() < 1e-9 && (offset - 2.275).abs() < 1e-9, "{offset} {width}");
     assert_eq!(harness.state().selection.iter().copied().collect::<Vec<_>>(), vec![hole], "still selected");
 }
+
+/// A text type's font is chosen in Type Properties: the list offers the
+/// default, the bundled fonts and those installed; bold and italic are
+/// there only where the font has them.
+#[test]
+fn a_text_type_takes_a_font() {
+    let mut state = sample_state();
+    let text = state.project().default_type(cc_core::Category::Text).unwrap();
+    state.dialogs.type_editor = Some(text);
+    let font = |s: &AppState| match s.project().element_type(text).map(|t| &t.data) {
+        Some(cc_core::TypeData::Text { font, .. }) => font.clone(),
+        other => panic!("not a text type: {other:?}"),
+    };
+    let mut harness = type_dialog_harness(state);
+    let choose = |harness: &mut Harness<'static, AppState>, shown: &str, name: &str| {
+        let combo = harness
+            .query_all_by_role(Role::ComboBox)
+            .find(|n| n.value().as_deref() == Some(shown) || n.accesskit_node().label().as_deref() == Some(shown));
+        combo.unwrap_or_else(|| panic!("no list showing {shown}")).click();
+        harness.step();
+        harness.step();
+        harness.get_by_label(name).click();
+        harness.run();
+    };
+    let boxes = |harness: &Harness<'static, AppState>| -> Vec<bool> {
+        harness.query_all_by_role(Role::CheckBox).take(2).map(|n| !n.accesskit_node().is_disabled()).collect()
+    };
+    assert!(font(harness.state()).is_default());
+    assert_eq!(boxes(&harness), [false, false], "the default font has no bold or italic");
+    choose(&mut harness, &t!("prop-font-default"), "Source Serif 4");
+    assert_eq!(font(harness.state()).family, "Source Serif 4");
+    assert_eq!(boxes(&harness), [true, true]);
+    harness.query_all_by_role(Role::CheckBox).next().unwrap().click();
+    harness.run();
+    assert!(font(harness.state()).bold);
+    // Only a regular face: bold goes with it.
+    choose(&mut harness, "Source Serif 4", "Architects Daughter");
+    assert_eq!(font(harness.state()), cc_core::TextFont::of("Architects Daughter"));
+    assert_eq!(boxes(&harness), [false, false]);
+}
+
+/// A drawing in a chosen font: the font is loaded for the frame after the
+/// first, also one this computer lacks, and its text stands on its point.
+#[test]
+fn chosen_fonts_are_painted() {
+    let mut d = cc_views::Drawing2D::default();
+    for (i, family) in ["IBM Plex Mono", "No Such Font"].iter().enumerate() {
+        let at = glam::DVec2::new(1.0, 1.0 + i as f64);
+        let font = cc_core::TextFont { bold: true, ..cc_core::TextFont::of(family) };
+        d.styled_text(at, "iiii", 10.0, (cc_views::Anchor::LeftBottom, 0.0), None, (None, &font));
+    }
+    let widths = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let seen = widths.clone();
+    let mut harness = Harness::builder().build_ui(move |ui| {
+        let none = std::collections::BTreeSet::new();
+        let opts = crate::paint::PaintOptions { highlight: &none, px_per_mm: 2.0, mono: None, only: None };
+        let xf = crate::paint::Xf {
+            screen: egui::Pos2::new(0.0, 400.0),
+            origin: glam::DVec2::ZERO,
+            scale: 50.0,
+            turn: glam::DVec2::X,
+        };
+        crate::paint::paint_drawing(ui.painter(), &d, &xf, &opts);
+        let bold = cc_core::TextFont { bold: true, ..cc_core::TextFont::of("IBM Plex Mono") };
+        let id = crate::drawing_fonts::font_id(ui.ctx(), &bold, 20.0);
+        let galley = ui.painter().layout_no_wrap("iiii".into(), id, egui::Color32::BLACK);
+        seen.borrow_mut().push(f64::from(galley.size().x));
+    });
+    harness.run();
+    let bold = cc_core::TextFont { bold: true, ..cc_core::TextFont::of("IBM Plex Mono") };
+    let expected = cc_views::text_fonts::width("iiii", 20.0, &bold);
+    let last = *widths.borrow().last().unwrap();
+    assert!((last - expected).abs() < 1.0, "the screen's width {last}, the drawing's {expected}");
+}

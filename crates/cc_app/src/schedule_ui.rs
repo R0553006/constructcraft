@@ -549,17 +549,17 @@ fn formatting_page(ui: &mut Ui, state: &mut AppState, view: ViewId, category: Ca
 /// How the table looks on sheets and exports: its rules, title and header rows and text sizes.
 fn appearance_page(ui: &mut Ui, state: &mut AppState, view: ViewId, def: &ScheduleDef) {
     use cc_core::schedule::{MAX_SCHEDULE_TEXT_SIZE, MIN_SCHEDULE_TEXT_SIZE};
-    let look = def.appearance;
-    let mut new = look;
+    let look = &def.appearance;
+    let mut new = look.clone();
     ui.checkbox(&mut new.grid_lines, t!("schedule-grid-lines"));
     ui.checkbox(&mut new.outline, t!("schedule-outline"));
     ui.checkbox(&mut new.show_title, t!("schedule-show-title"));
     ui.checkbox(&mut new.show_headers, t!("schedule-show-headers"));
-    if new != look {
+    if new != *look {
         update(state, view, |d| d.appearance = new);
     }
     ui.add_space(8.0);
-    let mut sizes = look;
+    let mut sizes = look.clone();
     let mut done = false;
     egui::Grid::new("schedule-appearance").num_columns(2).spacing([14.0, 8.0]).show(ui, |ui| {
         let range = MIN_SCHEDULE_TEXT_SIZE..=MAX_SCHEDULE_TEXT_SIZE;
@@ -573,8 +573,9 @@ fn appearance_page(ui: &mut Ui, state: &mut AppState, view: ViewId, def: &Schedu
             done |= r.drag_stopped() || r.lost_focus();
             ui.end_row();
         }
+        done |= crate::drawing_fonts::font_grid_rows(ui, "schedule-font", &mut sizes.font);
     });
-    if sizes != look {
+    if sizes != *look {
         update_merged(state, view, 0xa99e, |d| d.appearance = sizes);
     }
     if done {

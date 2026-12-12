@@ -109,6 +109,7 @@ mod structure_stress;
 mod sun;
 mod sweep_curves;
 mod tags;
+mod text_fonts;
 mod textures_paint;
 mod tie_hooks;
 mod title_block_migration;

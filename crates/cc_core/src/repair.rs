@@ -213,11 +213,13 @@ impl Project {
                 TypeData::Dimension { text_size, style } => {
                     repairs += usize::from(fix_positive(text_size, 2.5)) + style.repair()
                 }
-                TypeData::Text { size, .. } => repairs += usize::from(fix_positive(size, 2.5)),
-                TypeData::LevelMark { text_size, datum, .. } => {
-                    repairs += crate::level_mark::repair_type(text_size, datum)
+                TypeData::Text { size, font, .. } => repairs += usize::from(fix_positive(size, 2.5)) + font.repair(),
+                TypeData::LevelMark { text_size, datum, font, .. } => {
+                    repairs += crate::level_mark::repair_type(text_size, datum) + font.repair()
                 }
-                TypeData::BarTag { text_size } => repairs += crate::bar_tag::repair_type(text_size),
+                TypeData::BarTag { text_size, font } => {
+                    repairs += crate::bar_tag::repair_type(text_size) + font.repair()
+                }
                 TypeData::Tag { style, .. } => repairs += style.repair(),
                 TypeData::Pile { section, .. } => repairs += usize::from(section.repair()),
                 TypeData::Room {}

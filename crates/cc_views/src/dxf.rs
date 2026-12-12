@@ -9,6 +9,7 @@
 
 use crate::linework::{Linework, Polyline};
 use crate::{Anchor, Drawing2D, LineStyle, Prim};
+use cc_core::TextFont;
 use glam::DVec2;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -68,6 +69,40 @@ pub fn layer_name(name: &str) -> String {
         .take(31)
         .collect();
     if s.is_empty() { "0".to_string() } else { s }
+}
+
+/// The text styles of the chosen fonts, by font. Their names start with a
+/// number, as two fonts' names may read the same once sanitized.
+fn text_styles<'a>(prims: impl Iterator<Item = &'a Prim>) -> TextStyles<'a> {
+    let mut styles: TextStyles = prims
+        .filter_map(|p| match p {
+            Prim::Text { font: Some(font), .. } => Some((font.as_ref(), String::new())),
+            _ => None,
+        })
+        .collect();
+    for (i, (font, name)) in styles.iter_mut().enumerate() {
+        let style = format!("{}{}", if font.bold { "B" } else { "" }, if font.italic { "I" } else { "" });
+        *name = layer_name(&format!("CC_{}{style}_{}", i + 1, font.family));
+    }
+    styles
+}
+
+/// A text style of the font `font`: its file, and its family and style for
+/// the programs that look for those.
+fn font_style(w: &mut Writer, font: &TextFont, name: &str) {
+    w.pair(0, "STYLE");
+    w.pair(2, name);
+    w.pair(70, 0);
+    w.pair(40, "0.0");
+    w.pair(41, "1.0");
+    w.pair(50, "0.0");
+    w.pair(71, 0);
+    w.pair(42, "2.5");
+    w.pair(3, text_value(&crate::text_fonts::file_name(font)));
+    w.pair(4, "");
+    w.pair(1001, "ACAD");
+    w.pair(1000, text_value(&font.family));
+    w.pair(1071, if font.bold { 0x0200_0000 } else { 0 } | if font.italic { 0x0100_0000 } else { 0 });
 }
 
 /// The corners of a picture's parallelogram, in order round it.
@@ -228,6 +263,12 @@ enum Entity<'a> {
     Run(&'a Polyline),
 }
 
+/// The name of the line type of a dash pattern.
+type DashName<'a> = &'a dyn Fn(&[f64]) -> String;
+
+/// The text styles' names, by font.
+type TextStyles<'a> = BTreeMap<&'a TextFont, String>;
+
 fn write_dxf(entities: &[Entity<'_>], scale: DxfScale, layer: &dyn Fn(&Prim) -> String, blocks: &DxfBlocks) -> Vec<u8> {
     let unit = if scale.unit.is_finite() && scale.unit > 0.0 { scale.unit } else { 1.0 };
     let paper = if scale.paper.is_finite() && scale.paper > 0.0 { scale.paper } else { 1.0 };
@@ -291,6 +332,11 @@ fn write_dxf(entities: &[Entity<'_>], scale: DxfScale, layer: &dyn Fn(&Prim) -> 
     if !(lo.is_finite() && hi.is_finite()) {
         (lo, hi) = (DVec2::ZERO, DVec2::ZERO);
     }
+    let own_prims = entities.iter().filter_map(|e| match e {
+        Entity::Prim(prim) => Some(*prim),
+        Entity::Run(_) => None,
+    });
+    let styles = text_styles(own_prims.chain(blocks.blocks.iter().flat_map(|b| b.prims.iter())));
     let mut w = Writer { out: String::new() };
     // Header: version, code page, units (millimeters) and extents.
     w.pair(0, "SECTION");
@@ -350,7 +396,7 @@ fn write_dxf(entities: &[Entity<'_>], scale: DxfScale, layer: &dyn Fn(&Prim) -> 
     w.pair(0, "ENDTAB");
     w.pair(0, "TABLE");
     w.pair(2, "STYLE");
-    w.pair(70, 1);
+    w.pair(70, styles.len() + 1);
     w.pair(0, "STYLE");
     w.pair(2, "STANDARD");
     w.pair(70, 0);
@@ -361,7 +407,20 @@ fn write_dxf(entities: &[Entity<'_>], scale: DxfScale, layer: &dyn Fn(&Prim) -> 
     w.pair(42, "2.5");
     w.pair(3, "txt");
     w.pair(4, "");
+    for (font, name) in &styles {
+        font_style(&mut w, font, name);
+    }
     w.pair(0, "ENDTAB");
+    if !styles.is_empty() {
+        // The program the styles' font names are for.
+        w.pair(0, "TABLE");
+        w.pair(2, "APPID");
+        w.pair(70, 1);
+        w.pair(0, "APPID");
+        w.pair(2, "ACAD");
+        w.pair(70, 0);
+        w.pair(0, "ENDTAB");
+    }
     w.pair(0, "ENDSEC");
     w.pair(0, "SECTION");
     w.pair(2, "BLOCKS");
@@ -374,7 +433,7 @@ fn write_dxf(entities: &[Entity<'_>], scale: DxfScale, layer: &dyn Fn(&Prim) -> 
         w.point(10, DVec2::ZERO);
         w.pair(3, &name);
         for prim in &b.prims {
-            entity(&mut w, prim, "0", unit, paper, &dash_name);
+            entity(&mut w, prim, "0", unit, paper, (&dash_name, &styles));
         }
         for i in &b.inserts {
             insert(&mut w, i, unit);
@@ -388,7 +447,7 @@ fn write_dxf(entities: &[Entity<'_>], scale: DxfScale, layer: &dyn Fn(&Prim) -> 
     w.pair(2, "ENTITIES");
     for e in entities {
         match e {
-            Entity::Prim(prim) => entity(&mut w, prim, &layer_name(&layer(prim)), unit, paper, &dash_name),
+            Entity::Prim(prim) => entity(&mut w, prim, &layer_name(&layer(prim)), unit, paper, (&dash_name, &styles)),
             Entity::Run(run) => polyline(&mut w, run, unit, &dash_name),
         }
     }
@@ -455,7 +514,14 @@ fn insert(w: &mut Writer, i: &DxfInsert, unit: f64) {
 }
 
 /// One primitive as entities on `layer`.
-fn entity(w: &mut Writer, prim: &Prim, layer: &str, unit: f64, paper: f64, dash_name: &dyn Fn(&[f64]) -> String) {
+fn entity(
+    w: &mut Writer,
+    prim: &Prim,
+    layer: &str,
+    unit: f64,
+    paper: f64,
+    (dash_name, styles): (DashName, &TextStyles),
+) {
     let at = |p: DVec2| p * unit;
     let layer = layer.to_string();
     match prim {
@@ -509,7 +575,7 @@ fn entity(w: &mut Writer, prim: &Prim, layer: &str, unit: f64, paper: f64, dash_
                 w.point(11, corners[(i + 1) % 4]);
             }
         }
-        Prim::Text { pos, text, size, anchor, angle, color, .. } => {
+        Prim::Text { pos, text, size, anchor, angle, color, font, .. } => {
             let value = text_value(text);
             let p = at(*pos);
             if value.trim().is_empty() || !p.is_finite() || !(size.is_finite() && *size > 0.0) {
@@ -531,6 +597,9 @@ fn entity(w: &mut Writer, prim: &Prim, layer: &str, unit: f64, paper: f64, dash_
             let angle = if angle.is_finite() { angle.to_degrees() } else { 0.0 };
             if angle.abs() > 1e-9 {
                 w.pair(50, num(angle));
+            }
+            if let Some(style) = font.as_deref().and_then(|font| styles.get(font)) {
+                w.pair(7, style);
             }
             w.pair(72, h);
             w.point(11, p);
@@ -569,6 +638,7 @@ mod tests {
             angle: std::f64::consts::FRAC_PI_2,
             element: None,
             color: None,
+            font: None,
         });
         let dxf = to_dxf(&d, DxfScale::model(50), &|p| match p {
             Prim::Fill { .. } => "Wall".into(),
@@ -613,6 +683,26 @@ mod tests {
         let p = pairs(&to_dxf(&d, DxfScale::PAPER, &|p| default_layer(p).into()));
         assert_eq!(p.iter().filter(|(c, v)| *c == 0 && v == "LINE").count(), 4);
         assert_eq!(layer_name("Sala de estar/1"), "SALA_DE_ESTAR_1");
+    }
+
+    /// The chosen fonts are text styles that name them; without one the
+    /// file is as it always was.
+    #[test]
+    fn chosen_fonts_are_text_styles() {
+        let mut d = Drawing2D::default();
+        d.text(DVec2::ZERO, "Plain", 2.5);
+        let plain = pairs(&to_dxf(&d, DxfScale::PAPER, &|p| default_layer(p).into()));
+        assert!(!plain.iter().any(|(c, v)| *c == 7 || v == "APPID"));
+        let font = TextFont { bold: true, ..TextFont::of("Source Serif 4") };
+        d.styled_text(DVec2::ZERO, "Serif", 2.5, (Anchor::Center, 0.0), None, (None, &font));
+        let p = pairs(&to_dxf(&d, DxfScale::PAPER, &|p| default_layer(p).into()));
+        let name = p.iter().find(|(c, _)| *c == 7).map(|(_, v)| v.clone()).unwrap();
+        assert_eq!(name, "CC_1B_SOURCE_SERIF_4");
+        let style = p.iter().position(|(c, v)| *c == 2 && *v == name).unwrap();
+        assert_eq!(p[style - 1], (0, "STYLE".into()));
+        assert!(p[style..].contains(&(3, "SourceSerif4-Bold.ttf".into())));
+        assert!(p[style..].contains(&(1000, "Source Serif 4".into())));
+        assert_eq!(p.iter().filter(|(c, _)| *c == 7).count(), 1, "only the text with a font");
     }
 
     #[test]
@@ -667,6 +757,7 @@ mod tests {
                 angle: 0.0,
                 element: None,
                 color: None,
+                font: None,
             }],
             lines: vec![
                 run(square, true, LineStyle::Projection),

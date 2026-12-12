@@ -350,8 +350,9 @@ pub fn paint_drawing(painter: &Painter, d: &Drawing2D, xf: &Xf, opts: &PaintOpti
             Drawn::Nothing => {}
             Drawn::Shapes => painter.extend(out.drain(..)),
             Drawn::Text { at, px } => {
-                if let Prim::Text { text, anchor, angle, color, .. } = prim {
-                    paint_text(painter, at, text, px, (*anchor, (*angle + xf.angle()) as f32), *color);
+                if let Prim::Text { text, anchor, angle, color, font, .. } = prim {
+                    let place = (*anchor, (*angle + xf.angle()) as f32);
+                    paint_text(painter, at, text, px, place, (*color, font.as_deref()));
                 }
             }
         };
@@ -596,25 +597,35 @@ fn image_shapes(
     }
 }
 
-/// Text anchored at `pos` and rotated by `angle` (radians, counter-clockwise on the drawing).
-/// Paint `text` at `pos`, `px` points high, in its own `color` (`None`: the ink).
+/// Paint `text` at `pos`, `px` points high, rotated by `angle` (radians,
+/// counter-clockwise on the drawing), in its own `color` (`None`: the ink)
+/// and `font` (`None`: the interface's).
 pub(crate) fn paint_text(
     painter: &Painter,
     pos: Pos2,
     text: &str,
     px: f32,
     (anchor, angle): (cc_views::Anchor, f32),
-    color: Option<[u8; 3]>,
+    (color, font): (Option<[u8; 3]>, Option<&cc_core::TextFont>),
 ) {
     let ink = color.map_or(Color32::from_gray(20), |[r, g, b]| Color32::from_rgb(r, g, b));
-    let galley = painter.layout_no_wrap(text.to_string(), egui::FontId::proportional(px), ink);
+    let id =
+        font.map_or_else(|| egui::FontId::proportional(px), |f| crate::drawing_fonts::font_id(painter.ctx(), f, px));
+    let galley = painter.layout_no_wrap(text.to_string(), id, ink);
     let size = galley.size();
-    let local = match anchor {
+    let mut local = match anchor {
         cc_views::Anchor::LeftBottom => egui::vec2(0.0, -size.y),
         cc_views::Anchor::CenterBottom => egui::vec2(-size.x / 2.0, -size.y),
         cc_views::Anchor::RightBottom => egui::vec2(-size.x, -size.y),
         cc_views::Anchor::Center => egui::vec2(-size.x / 2.0, -size.y / 2.0),
     };
+    // Fonts leave different room over and under their letters: a chosen one
+    // stands on its baseline, where the exports put it.
+    if font.is_some()
+        && let Some((row, glyph)) = galley.rows.first().and_then(|row| Some((row, row.glyphs.first()?)))
+    {
+        local.y = -(cc_views::text_fonts::baseline(anchor) as f32) * px - row.pos.y - glyph.pos.y;
+    }
     // Screen Y points down, so drawing rotations are negated.
     let rot = egui::emath::Rot2::from_angle(-angle);
     let top_left = pos + rot * local;

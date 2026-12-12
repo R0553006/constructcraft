@@ -269,6 +269,9 @@ pub struct TagStyle {
     /// Color of the text.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text_color: Option<[u8; 3]>,
+    /// The font of the texts.
+    #[serde(skip_serializing_if = "crate::TextFont::is_default")]
+    pub font: crate::TextFont,
     /// An opaque white box under the text.
     pub fill: bool,
     pub leader: LeaderMode,
@@ -294,6 +297,7 @@ impl Default for TagStyle {
             pen: None,
             color: None,
             text_color: None,
+            font: Default::default(),
             fill: false,
             leader: LeaderMode::Auto,
             leader_end: LeaderSymbol::None,
@@ -337,7 +341,7 @@ impl TagStyle {
             self.pen = None;
             n += 1;
         }
-        n
+        n + self.font.repair()
     }
 }
 

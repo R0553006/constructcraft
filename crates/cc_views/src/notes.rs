@@ -1,15 +1,15 @@
 //! Text notes and their leaders. Sizes are paper millimeters converted with
-//! the view scale, like the other annotations; text widths are estimated
-//! from the character count (the same estimate wraps multiline text, places
-//! leaders and makes the text clickable).
+//! the view scale, like the other annotations. Text widths are the chosen
+//! font's or, with the default one, estimated from the character count (the
+//! same widths wrap multiline text, place leaders and make it clickable).
 
 use crate::drawing::Anchor;
+use crate::text_fonts::{self, CHAR_WIDTH};
 use crate::{Drawing2D, LineStyle};
-use cc_core::{ElementId, ElementKind, Leader, LeaderSymbol, Project, TextNote, TypeData, ViewId};
+use cc_core::{ElementId, ElementKind, Leader, LeaderSymbol, Project, TextFont, TextNote, TypeData, ViewId};
 use glam::DVec2;
 
-/// Average character width and line height, as fractions of the text size.
-const CHAR_WIDTH: f64 = 0.6;
+/// Line height, as a fraction of the text size.
 const LINE_HEIGHT: f64 = 1.6;
 /// Fill of leader symbols.
 const SYMBOL_FILL: [u8; 4] = [40, 40, 40, 255];
@@ -18,7 +18,10 @@ const PICK_AREA: [u8; 4] = [255, 255, 255, 1];
 
 /// Lines of `text`: explicit line breaks, and words wrapped to `width`
 /// paper millimeters when given (a word longer than the width is split).
-pub fn wrap(text: &str, size: f64, width: Option<f64>) -> Vec<String> {
+pub fn wrap(text: &str, size: f64, width: Option<f64>, font: &TextFont) -> Vec<String> {
+    if let Some(width) = width.filter(|_| !font.is_default()) {
+        return text.split('\n').flat_map(|paragraph| wrap_measured(paragraph, size, width, font)).collect();
+    }
     let per_line = width.map(|w| ((w / (size * CHAR_WIDTH)).floor() as usize).max(1));
     let mut out = Vec::new();
     for paragraph in text.split('\n') {
@@ -51,6 +54,34 @@ pub fn wrap(text: &str, size: f64, width: Option<f64>) -> Vec<String> {
     out
 }
 
+/// One paragraph's words wrapped to `width` as `font` sets them.
+fn wrap_measured(paragraph: &str, size: f64, width: f64, font: &TextFont) -> Vec<String> {
+    // A hair over, so that a text as wide as its box stays on one line.
+    let fits = |text: &str| text_fonts::width(text, size, font) <= width + 1e-6;
+    let mut out = Vec::new();
+    let mut line = String::new();
+    for word in paragraph.split_whitespace() {
+        let joined = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
+        if fits(&joined) {
+            line = joined;
+            continue;
+        }
+        if !line.is_empty() {
+            out.push(std::mem::take(&mut line));
+        }
+        // Split a word that does not fit on a line of its own.
+        for c in word.chars() {
+            line.push(c);
+            if line.chars().nth(1).is_some() && !fits(&line) {
+                line.pop();
+                out.push(std::mem::replace(&mut line, c.to_string()));
+            }
+        }
+    }
+    out.push(line);
+    out
+}
+
 /// Where a note's text goes, in its view's drawing coordinates.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TextLayout {
@@ -74,12 +105,12 @@ impl TextLayout {
     }
 }
 
-/// Layout of `note` with text of `size` paper millimeters at `scale`.
-pub fn text_layout(note: &TextNote, size: f64, scale: u32) -> TextLayout {
+/// Layout of `note` with text of `size` paper millimeters in `font` at `scale`.
+pub fn text_layout(note: &TextNote, (size, font): (f64, &TextFont), scale: u32) -> TextLayout {
     let k = scale as f64 / 1000.0;
-    let lines = wrap(&note.text, size, note.width);
-    let longest = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0) as f64;
-    let width = note.width.unwrap_or(longest * size * CHAR_WIDTH).max(size * CHAR_WIDTH);
+    let lines = wrap(&note.text, size, note.width, font);
+    let longest = || text_fonts::widest(lines.iter().map(String::as_str), size, font);
+    let width = note.width.unwrap_or_else(longest).max(size * CHAR_WIDTH);
     let height = lines.len().max(1) as f64 * size * LINE_HEIGHT;
     let angle = note.rotation_deg.to_radians();
     let rot = DVec2::from_angle(angle);
@@ -195,22 +226,36 @@ pub fn symbol_at(
     }
 }
 
-/// Draw a note: its text (in `color`, its type's; `None`: the annotation
-/// ink), a clickable area and its leaders.
-pub fn draw_note(
-    d: &mut Drawing2D,
-    note: &TextNote,
-    (size, color): (f64, Option<[u8; 3]>),
-    scale: u32,
-    id: Option<ElementId>,
-) {
-    let layout = text_layout(note, size, scale);
+/// How a note's text is written: its size (paper millimeters), its color
+/// (`None`: the annotation ink) and its font.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NoteStyle {
+    pub size: f64,
+    pub color: Option<[u8; 3]>,
+    pub font: TextFont,
+}
+
+impl NoteStyle {
+    /// What the type `type_id` says.
+    pub fn of(project: &Project, type_id: cc_core::ElementTypeId) -> Self {
+        match project.element_type(type_id).map(|t| &t.data) {
+            Some(TypeData::Text { size, color, font, .. }) => Self { size: *size, color: *color, font: font.clone() },
+            _ => Self { size: 2.5, color: None, font: TextFont::default() },
+        }
+    }
+}
+
+/// Draw a note: its text, a clickable area and its leaders.
+pub fn draw_note(d: &mut Drawing2D, note: &TextNote, style: &NoteStyle, scale: u32, id: Option<ElementId>) {
+    let size = style.size;
+    let layout = text_layout(note, (size, &style.font), scale);
     if let Some(id) = id {
         d.fill(layout.outline.to_vec(), PICK_AREA, Some(id));
     }
     for (pos, line) in &layout.lines {
         if !line.is_empty() {
-            d.colored_text(*pos, line.clone(), size, (Anchor::LeftBottom, layout.angle), id, color);
+            let look = (style.color, &style.font);
+            d.styled_text(*pos, line.clone(), size, (Anchor::LeftBottom, layout.angle), id, look);
         }
     }
     for leader in &note.leaders {
@@ -222,28 +267,12 @@ pub fn draw_note(
     }
 }
 
-/// Text size of a note's type (paper millimeters).
-pub fn note_size(project: &Project, type_id: cc_core::ElementTypeId) -> f64 {
-    match project.element_type(type_id).map(|t| &t.data) {
-        Some(TypeData::Text { size, .. }) => *size,
-        _ => 2.5,
-    }
-}
-
-/// Text color of a note's type (`None`: the annotation ink).
-pub fn note_color(project: &Project, type_id: cc_core::ElementTypeId) -> Option<[u8; 3]> {
-    match project.element_type(type_id).map(|t| &t.data) {
-        Some(TypeData::Text { color, .. }) => *color,
-        _ => None,
-    }
-}
-
 /// The text notes placed in `view`.
 pub fn notes(d: &mut Drawing2D, project: &Project, view: ViewId, scale: u32) {
     for e in project.elements.values() {
         let ElementKind::Text(note) = &e.kind else { continue };
         if note.view == view {
-            draw_note(d, note, (note_size(project, e.type_id), note_color(project, e.type_id)), scale, Some(e.id));
+            draw_note(d, note, &NoteStyle::of(project, e.type_id), scale, Some(e.id));
         }
     }
 }
@@ -265,30 +294,57 @@ mod tests {
 
     #[test]
     fn single_line_text_breaks_only_at_line_breaks() {
-        assert_eq!(wrap("Concrete wall, see detail 3", 2.5, None), ["Concrete wall, see detail 3"]);
-        assert_eq!(wrap("one\ntwo", 2.5, None), ["one", "two"]);
+        assert_eq!(
+            wrap("Concrete wall, see detail 3", 2.5, None, &TextFont::default()),
+            ["Concrete wall, see detail 3"]
+        );
+        assert_eq!(wrap("one\ntwo", 2.5, None, &TextFont::default()), ["one", "two"]);
     }
 
     #[test]
     fn multiline_text_wraps_words_to_its_width() {
         // 15 mm at 2.5 mm text: 10 characters per line.
-        assert_eq!(wrap("finish with mortar and paint", 2.5, Some(15.0)), ["finish", "with", "mortar and", "paint"]);
-        assert_eq!(wrap("abcdefghijklmnopqrstu", 2.5, Some(15.0)), ["abcdefghij", "klmnopqrst", "u"]);
-        assert_eq!(wrap("a\n\nb", 2.5, Some(15.0)), ["a", "", "b"]);
+        assert_eq!(
+            wrap("finish with mortar and paint", 2.5, Some(15.0), &TextFont::default()),
+            ["finish", "with", "mortar and", "paint"]
+        );
+        assert_eq!(
+            wrap("abcdefghijklmnopqrstu", 2.5, Some(15.0), &TextFont::default()),
+            ["abcdefghij", "klmnopqrst", "u"]
+        );
+        assert_eq!(wrap("a\n\nb", 2.5, Some(15.0), &TextFont::default()), ["a", "", "b"]);
+    }
+
+    /// With a chosen font lines break where its own letters fill the width.
+    #[test]
+    fn a_chosen_font_wraps_by_its_own_widths() {
+        let inter = TextFont::of("Inter");
+        let text = "illicit little lilies fill it WWWWWWWWWWWWWWWWWWWW";
+        let lines = wrap(text, 2.5, Some(15.0), &inter);
+        for line in &lines {
+            assert!(text_fonts::width(line, 2.5, &inter) <= 15.0 + 1e-6, "{line}");
+        }
+        assert_eq!(lines.concat().replace(' ', ""), text.replace(' ', ""));
+        // Narrow letters: more than the 10 characters of the estimate on a line.
+        assert!(lines[0].chars().count() > 10, "{lines:?}");
+        assert_eq!(wrap("a\n\nb", 2.5, Some(15.0), &inter), ["a", "", "b"]);
+        // The box of a note is as wide as its text.
+        let l = text_layout(&note("WWW", None), (2.5, &inter), 100);
+        assert!((l.outline[1].x - 10.0 - text_fonts::width("WWW", 2.5, &inter) * 0.1).abs() < 1e-9);
     }
 
     #[test]
     fn layout_scales_rotates_and_attaches_leaders() {
         // At 1:100, 1 paper mm is 0.1 m.
         let n = note("abc", None);
-        let l = text_layout(&n, 2.5, 100);
+        let l = text_layout(&n, (2.5, &TextFont::default()), 100);
         assert_eq!(l.outline[0], n.position);
         assert!((l.outline[1].x - (10.0 + 3.0 * 2.5 * 0.6 * 0.1)).abs() < 1e-12);
         assert!(l.lines[0].0.y < 5.0, "the first baseline is below the insertion point");
         // A leader to the left attaches on the left.
         assert!(l.attach(DVec2::new(0.0, 5.0)).x < 10.0);
         assert!(l.attach(DVec2::new(20.0, 5.0)).x > 10.0);
-        let turned = text_layout(&TextNote { rotation_deg: 90.0, ..n }, 2.5, 100);
+        let turned = text_layout(&TextNote { rotation_deg: 90.0, ..n }, (2.5, &TextFont::default()), 100);
         assert!((turned.outline[1].x - 10.0).abs() < 1e-12 && turned.outline[1].y > 5.0, "{:?}", turned.outline);
     }
 
@@ -300,7 +356,8 @@ mod tests {
             Leader { end: DVec2::new(20.0, 0.0), elbow: Some(DVec2::new(18.0, 5.0)), symbol: LeaderSymbol::Circle },
         ];
         let mut d = Drawing2D::default();
-        draw_note(&mut d, &n, (2.5, None), 50, Some(ElementId(7)));
+        let style = NoteStyle { size: 2.5, color: None, font: TextFont::default() };
+        draw_note(&mut d, &n, &style, 50, Some(ElementId(7)));
         let lines = d.prims.iter().filter(|p| matches!(p, crate::Prim::Line { .. })).count();
         // 1 segment + 2 segments + 24 for the circle.
         assert_eq!(lines, 1 + 2 + 24);

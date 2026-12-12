@@ -79,6 +79,7 @@ pub fn default_type(name: &dyn Fn(&str) -> String) -> crate::TypeData {
         datum: 0.0,
         finished_suffix: name("tpl-level-mark-finished"),
         raw_suffix: name("tpl-level-mark-raw"),
+        font: Default::default(),
     }
 }
 

@@ -77,6 +77,7 @@ pub fn show(ctx: &Context, state: &mut AppState) {
     crate::new_project_dialog::show(ctx, state);
     confirm(ctx, state);
     error(ctx, state);
+    fonts(ctx, state);
     about(ctx, state);
     update_report(ctx, state);
     update_install(ctx, state);
@@ -402,6 +403,23 @@ fn error(ctx: &Context, state: &mut AppState) {
     );
     if response.clicked.is_some() || response.dismissed {
         state.dialogs.error = None;
+    }
+}
+
+/// The message about fonts this computer lacks, or a PDF could not include.
+fn fonts(ctx: &Context, state: &mut AppState) {
+    let Some(msg) = state.dialogs.fonts.clone() else { return };
+    let response = Dialog::new("fonts", t!("dlg-fonts")).kind(Kind::Warning).width(400.0).show(
+        ctx,
+        |ui| {
+            ui.label(msg);
+        },
+        |f| {
+            f.primary(t!("action-ok"));
+        },
+    );
+    if response.clicked.is_some() || response.dismissed {
+        state.dialogs.fonts = None;
     }
 }
 

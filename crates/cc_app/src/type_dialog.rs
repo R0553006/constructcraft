@@ -552,6 +552,7 @@ fn parameters(ui: &mut Ui, state: &mut AppState, ty: &ElementType) {
     crate::level_mark_ui::type_rows(ui, state, tid, &ty.data);
     crate::dim_type_ui::type_sections(ui, state, ty);
     crate::dim_type_ui::text_type_sections(ui, state, ty);
+    crate::dim_type_ui::bar_tag_type_sections(ui, state, ty);
     crate::tag_type_ui::type_sections(ui, state, ty);
 
     if let TypeData::Pad { cut_slope, fill_slope } = ty.data {

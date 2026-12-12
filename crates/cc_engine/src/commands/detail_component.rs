@@ -198,6 +198,7 @@ fn pieces_of(p: &Project, view: ViewId, ids: &[ElementId], origin: DVec2) -> Res
                         size: num(size),
                         anchor: TextAnchor::Left,
                         rotation: if note.rotation_deg == 0.0 { String::new() } else { num(note.rotation_deg) },
+                        font: Default::default(),
                     },
                 );
                 for l in &note.leaders {
@@ -533,6 +534,7 @@ fn prim_pieces(prim: &cc_core::CadPrim, f: f64, color: [u8; 3], out: &mut Vec<Sh
                 size: num(size),
                 anchor,
                 rotation: if deg.abs() < 1e-12 { String::new() } else { num(deg) },
+                font: Default::default(),
             });
         }
     }

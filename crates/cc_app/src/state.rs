@@ -73,6 +73,8 @@ pub struct Dialogs {
     /// The New Project dialog, with the template picked in it.
     pub new_project: Option<cc_core::MeasurementSystem>,
     pub error: Option<String>,
+    /// A message to read about the project's fonts.
+    pub fonts: Option<String>,
     pub about: bool,
     /// Plumbing systems and electrical circuits.
     pub systems: bool,

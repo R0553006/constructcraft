@@ -545,13 +545,14 @@ pub fn central(ui: &mut Ui, state: &mut AppState) {
     }
 }
 
-/// A text's extents (millimeters), estimated: 0.6 × its height per
-/// character and 1.5 × its height per line, from its anchor, turned.
+/// A text's extents (millimeters): as wide as its font sets it (estimated
+/// for the default one) and 1.5 × its height per line, from its anchor, turned.
 pub fn text_box(t: &SheetText) -> (DVec2, DVec2) {
     let lines: Vec<&str> = t.text.lines().collect();
     let n = lines.len().max(1) as f64;
-    let chars = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0).max(1) as f64;
-    let (w, h) = (chars * 0.6 * t.size, t.size * (1.0 + 1.5 * (n - 1.0)));
+    let w = cc_views::text_fonts::widest(lines.iter().copied(), t.size, &t.font)
+        .max(t.size * cc_views::text_fonts::CHAR_WIDTH);
+    let h = t.size * (1.0 + 1.5 * (n - 1.0));
     let below = h - t.size;
     let (x0, y0) = match t.anchor {
         TextAnchor::Left => (0.0, -below),
@@ -768,8 +769,14 @@ fn piece_props(ui: &mut Ui, state: &mut AppState, def: &ComponentDef, index: usi
             }
         }
     }
-    if let SheetShape::Text { x, y, text, size, anchor, rotation } = &item.shape {
+    if let SheetShape::Text { x, y, text, size, anchor, rotation, font } = &item.shape {
         text_props(ui, state, def, index, [x, y, size, rotation], text, *anchor);
+        let (mut new, mut edits) = (font.clone(), crate::dim_type_ui::Edits::default());
+        crate::drawing_fonts::font_rows(ui, &mut edits, ("tb-font", index), &mut new);
+        if edits.changed {
+            let font = serde_json::json!({ "family": new.family, "bold": new.bold, "italic": new.italic });
+            patch(state, index, None, serde_json::json!({ "Text": { "font": font } }));
+        }
     }
     // A picture's place and size (its bytes are never patched).
     if let SheetShape::Image { x, y, width, height, .. } = &item.shape {
@@ -2121,6 +2128,7 @@ mod tests {
                 size: 5.0,
                 anchor: TextAnchor::Right,
                 rotation_deg: 0.0,
+                font: Default::default(),
             }],
             ..Default::default()
         };

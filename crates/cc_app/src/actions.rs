@@ -433,6 +433,7 @@ fn opened(
             } else {
                 t!("msg-opened", "path" => path.display())
             };
+            state.dialogs.fonts = crate::drawing_fonts::missing_message(state.project());
             crate::home::push_recent(&mut state.recent, &path, state.prefs.recent_count);
             if crate::thumbnails::project_file(&path).is_some_and(|f| !f.exists()) {
                 state.thumbnail_jobs.push(crate::thumbnails::Job::Project(path));
@@ -722,7 +723,14 @@ pub fn export_sheet(state: &mut AppState, format: SheetFormat) {
     };
     let command = io::SheetExport { sheet: Ref::Id(id.0), path: path.clone(), format: Some(format.to_string()) };
     match state.session.run(command) {
-        Ok(_) => state.message = t!("msg-exported", "path" => path.display()),
+        Ok(out) => {
+            state.message = t!("msg-exported", "path" => path.display());
+            let names: Vec<&str> =
+                out["fonts_not_embedded"].as_array().into_iter().flatten().filter_map(|v| v.as_str()).collect();
+            if !names.is_empty() {
+                state.dialogs.fonts = Some(t!("msg-fonts-refused", "fonts" => names.join(", ")));
+            }
+        }
         Err(e) => state.dialogs.error = Some(t!("msg-export-failed", "error" => e.message)),
     }
 }
