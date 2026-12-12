@@ -188,7 +188,7 @@ The project browser lists the groups under **Groups**, by name with how many ele
 
 ## Selecting in 3D views
 
-With the Select tool, a click picks the element under the pointer (Ctrl adds or removes it). Shift+drag draws a selection box, as in plans: dragged to the right it is a window and takes the elements wholly inside it; dragged to the left it is a crossing and also takes those it touches. Elements behind others count too; hidden ones do not. Ctrl keeps the current selection and adds to it. With *Dragging in 3D views selects* on in *Preferences → Drawing & navigation*, a plain left drag draws the box and Shift+drag orbits instead.
+With the Select tool, a click picks the element under the pointer (Ctrl adds or removes it). As in plans, the element under the pointer is highlighted before the click and the status bar names it (*Category : Type*); nothing is highlighted while a button is held to orbit, pan or draw a box. Shift+drag draws a selection box, as in plans: dragged to the right it is a window and takes the elements wholly inside it; dragged to the left it is a crossing and also takes those it touches. Elements behind others count too; hidden ones do not. Ctrl keeps the current selection and adds to it. With *Dragging in 3D views selects* on in *Preferences → Drawing & navigation*, a plain left drag draws the box and Shift+drag orbits instead.
 
 ## Modifying in 3D views
 
