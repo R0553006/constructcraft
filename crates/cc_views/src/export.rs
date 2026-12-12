@@ -11,20 +11,16 @@ use std::fmt::Write as _;
 
 const TEXT_GRAY: u8 = 20;
 
-/// Baseline offset (in text heights) from the anchor point, and the
-/// horizontal fraction of the text width left of it.
+/// How far under the baseline the anchor point is (in text heights; negative:
+/// over it), as the views show the text, and the horizontal fraction of the
+/// text's width left of the point.
 fn anchor_offsets(anchor: Anchor) -> (f64, f64) {
-    match anchor {
-        Anchor::LeftBottom => (0.28, 0.0),
-        Anchor::CenterBottom => (0.28, 0.5),
-        Anchor::RightBottom => (0.28, 1.0),
-        Anchor::Center => (-0.35, 0.5),
-    }
-}
-
-/// [`anchor_offsets`] for text in a chosen font: where the views show it.
-fn chosen_offsets(anchor: Anchor) -> (f64, f64) {
-    (-crate::text_fonts::baseline(anchor), anchor_offsets(anchor).1)
+    let left = match anchor {
+        Anchor::LeftBottom => 0.0,
+        Anchor::CenterBottom | Anchor::Center => 0.5,
+        Anchor::RightBottom => 1.0,
+    };
+    (-crate::text_fonts::baseline(anchor), left)
 }
 
 fn num(v: f64) -> String {
@@ -115,23 +111,22 @@ fn svg(drawing: &Drawing2D, paper: DVec2, fonts: &[skrifa::FontRef]) -> String {
                 // A chosen font may not be where the file is read: its text is outlines too.
                 let own = font.as_ref().map(|font| crate::text_fonts::faces_for(text, font));
                 if own.is_some() || !fonts.is_empty() {
-                    let place = |offsets| (*pos, *size, offsets, *angle);
+                    let place = (*pos, *size, anchor_offsets(*anchor), *angle);
                     let d = match &own {
-                        Some(own) => {
-                            let place = place(chosen_offsets(*anchor));
-                            glyph_path(own, &Default::default(), text, place, &page, PathFormat::Svg)
-                        }
-                        None => {
-                            glyph_path(fonts, &shapers, text, place(anchor_offsets(*anchor)), &page, PathFormat::Svg)
-                        }
+                        Some(own) => glyph_path(own, &Default::default(), text, place, &page, PathFormat::Svg),
+                        None => glyph_path(fonts, &shapers, text, place, &page, PathFormat::Svg),
                     };
                     if !d.is_empty() {
                         let _ = writeln!(s, r#"<path d="{d}" fill="{fill}" stroke="none"/>"#);
                     }
                     continue;
                 }
-                let (base, frac) = anchor_offsets(*anchor);
-                let text_anchor = if frac == 0.0 { "start" } else { "middle" };
+                let (base, _) = anchor_offsets(*anchor);
+                let text_anchor = match anchor {
+                    Anchor::LeftBottom => "start",
+                    Anchor::CenterBottom | Anchor::Center => "middle",
+                    Anchor::RightBottom => "end",
+                };
                 // Offset the baseline in the text's own (rotated) frame.
                 let up = DVec2::new(-angle.sin(), angle.cos());
                 let p = *pos - up * (base * size);
@@ -296,7 +291,7 @@ pub fn to_pdf(drawing: &Drawing2D, paper: DVec2) -> Vec<u8> {
                     && pdf_use(font) == PdfUse::Outlines
                 {
                     let faces = crate::text_fonts::faces_for(text, font);
-                    let place = (*pos, *size, chosen_offsets(*anchor), *angle);
+                    let place = (*pos, *size, anchor_offsets(*anchor), *angle);
                     let path = glyph_path(&faces, &Default::default(), text, place, &|p| p, PathFormat::Pdf);
                     if !path.is_empty() {
                         let _ = writeln!(Utf8(&mut content), "q {ink} {path}f Q");
@@ -329,7 +324,7 @@ pub fn to_pdf(drawing: &Drawing2D, paper: DVec2) -> Vec<u8> {
                         (vec![("F1".to_string(), show)], helvetica_width(&bytes))
                     }
                 };
-                let (base, frac) = if font.is_some() { chosen_offsets(*anchor) } else { anchor_offsets(*anchor) };
+                let (base, frac) = anchor_offsets(*anchor);
                 let width = ems * size;
                 let (sin, cos) = angle.sin_cos();
                 let along = DVec2::new(cos, sin);
@@ -1600,6 +1595,35 @@ endstream",
         // The right end of the text is at its point.
         let (_, hi) = outline_box(&to_svg(&chosen("Hall", &serif, Anchor::RightBottom), paper));
         assert!((hi.x - 50.0).abs() < 1.0 && hi.y < 50.0, "{hi}");
+    }
+
+    /// Text in the default font stands where the views show it: over its
+    /// point, or centered on it, in the PDF, the SVG and the PNG's outlines.
+    #[test]
+    fn default_text_stands_on_its_point() {
+        let paper = DVec2::splat(100.0);
+        let inter = skrifa::FontRef::new(INTER).unwrap();
+        for (anchor, baseline, side) in [
+            (Anchor::LeftBottom, 52.8, "start"),
+            (Anchor::CenterBottom, 52.8, "middle"),
+            (Anchor::RightBottom, 52.8, "end"),
+            (Anchor::Center, 46.5, "middle"),
+        ] {
+            let mut d = Drawing2D::default();
+            d.text_at(DVec2::splat(50.0), "HALL", 10.0, anchor, 0.0);
+            // SVG's y runs down the page, PDF's up.
+            let svg = to_svg(&d, paper);
+            let at = format!(r#"y="{}""#, num(100.0 - baseline));
+            assert!(svg.contains(&at) && svg.contains(&format!(r#"text-anchor="{side}""#)), "{anchor:?}: {svg}");
+            let pdf = to_pdf(&d, paper);
+            let pdf = String::from_utf8_lossy(&pdf);
+            assert!(pdf.contains(&format!(" {} Tm ", num(baseline))), "{anchor:?}: {pdf}");
+            let (lo, hi) = outline_box(&super::svg(&d, paper, std::slice::from_ref(&inter)));
+            assert!((hi.y - (100.0 - baseline)).abs() < 0.2, "{anchor:?}: {lo} {hi}");
+            if anchor == Anchor::Center {
+                assert!(((lo.y + hi.y) / 2.0 - 50.0).abs() < 0.3, "{lo} {hi}");
+            }
+        }
     }
 
     /// Two chosen fonts and the default one in one PDF keep apart.

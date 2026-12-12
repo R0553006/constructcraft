@@ -2,6 +2,9 @@
 Newest entries at the top. Bump the version on every merge into construct-craft-dev.
 Tag each entry with its area, e.g. [UI], [Export], [Core].
 
+## 1.11.1 – 2026-12-12
+- [Export] Text in the default font stands at the same height in PDF, SVG and PNG exports as on screen: centered text was too high, and text standing on its point ran down over it. Right-aligned text of SVG exports ends at its point.
+
 ## 1.11.0 – 2026-12-12
 - [Core] Drawing text has a choice of font: text, dimension, tag, level mark, level head, section and elevation mark, grid and bar tag types, schedules, and each text of a title block or detail component keep a font with bold and italic. The default one draws exactly as before, and older files open as they were.
 - [UI] *Font*, *Bold* and *Italic* in Type Properties, the schedule's *Appearance* and the title block editor. The list shows each name in its own font: the bundled ones first, then those installed on the computer. A message names the fonts a project uses and the computer lacks; their text is drawn in Inter and the file keeps their names.
@@ -71,6 +74,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Crop and visibility labels have names of their own: *Clip to Crop*, *Show Crop Outline*, *Annotation Margin* (with its four sides), *Edit Crop Shape*, *Reset Crop Shape*, *Depth Limit* and *Depth Limit Distance* (an elevation's far clip), and *Show in View* for elements hidden in a view, in every language. Commands and files are unchanged.
 - Dragging the end grip of a wall moves that wall alone; hold **Alt** to take the walls joined at that end along, as every drag did before. A small label says so when the pointer rests on such a grip for 1.5 seconds, and the preview shows the joined walls while Alt is held. `element_move_end` still takes the joined walls along unless `joined` is false.
 - **Shift** while dragging the end grip of a section mark holds the end on the section's own line, at whatever angle it runs, as it does for walls: the line only gets longer or shorter and the cut keeps its plane. It used to lock the line horizontal or vertical.
+
+### Fixed
+
+- Text in PDF, SVG and PNG exports stands where the views show it: centered text was drawn above its point, text standing on its point ran down over it, and right-aligned text was centered in SVG.
 
 ## [0.17.0] - 2026-12-11
 
