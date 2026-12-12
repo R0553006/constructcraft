@@ -4346,6 +4346,7 @@ qat-move-right = Перемістити праворуч
 qat-empty = Клацніть правою кнопкою кнопку стрічки, щоб додати її сюди.
 backstage-back = Назад
 status-preselect-tab = { $label } · Tab для перемикання (1 з { $count })
+tip-drag-joined = ALT — перетягнути й з’єднані
 selection-filter-hint = Фільтрувати виділення за категорією
 selection-filter-title = Фільтр виділення
 selection-filter-only = Лише

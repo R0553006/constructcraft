@@ -8276,6 +8276,68 @@ fn spline_wall(state: &mut AppState) -> cc_core::ElementId {
     cc_core::ElementId(state.session.execute("wall_create", args).unwrap()["id"].as_u64().unwrap())
 }
 
+/// Dragging an end grip moves the selected wall alone; with Alt the wall
+/// joined there goes along. Over the grip a label says so.
+#[test]
+fn an_end_grip_moves_joined_walls_only_with_alt() {
+    let alt = egui::Modifiers::ALT;
+    for (held, follows) in [(egui::Modifiers::NONE, false), (alt, true)] {
+        let mut state = spline_state();
+        let at = |x: f64, y: f64| (SPLINE_ORIGIN + glam::DVec2::new(x, y)).to_array();
+        let mut wall = |a: [f64; 2], b: [f64; 2]| {
+            let made = state.session.execute("wall_create", serde_json::json!({"start": a, "end": b})).unwrap();
+            cc_core::ElementId(made["id"].as_u64().unwrap())
+        };
+        let (picked, joined) = (wall(at(-2.0, 0.0), at(0.0, 0.0)), wall(at(0.0, 0.0), at(0.0, 1.5)));
+        state.set_tool(crate::tools::Tool::Select);
+        state.selection = [picked].into_iter().collect();
+        let mut h = spline_canvas(state, egui::Theme::Light);
+        let line = |h: &Harness<'static, AppState>, id| {
+            let (a, b) = h.state().project().element(id).and_then(cc_core::wall_ops::line_of).unwrap();
+            (a - SPLINE_ORIGIN, b - SPLINE_ORIGIN)
+        };
+        let labelled = |h: &Harness<'static, AppState>| {
+            let tip = crate::i18n::tr("tip-drag-joined");
+            h.output().shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == tip))
+        };
+        // The label waits until the pointer has rested on the grip for 1.5 s.
+        let rest = |h: &mut Harness<'static, AppState>, seconds: f64| {
+            let until = h.ctx.input(|i| i.time) + seconds;
+            while h.ctx.input(|i| i.time) < until {
+                h.step();
+            }
+        };
+        h.input_mut().events.push(egui::Event::PointerMoved(spline_screen([0.0, 0.0])));
+        rest(&mut h, 1.0);
+        assert!(!labelled(&h), "not yet");
+        rest(&mut h, 1.0);
+        assert!(labelled(&h), "the label over the joined end");
+        spline_hover(&mut h, [-2.0, 0.0]);
+        rest(&mut h, 2.0);
+        assert!(!labelled(&h), "none over the free end");
+        h.input_mut().events.push(egui::Event::PointerMoved(spline_screen([0.0, 0.0])));
+        rest(&mut h, 1.0);
+        assert!(!labelled(&h), "coming back starts over");
+
+        h.input_mut().events.push(egui::Event::ModifiersChanged(held));
+        let depth = h.state().session.doc.undo_depth();
+        let from = spline_screen([0.0, 0.0]);
+        spline_press(&mut h, from, true);
+        for k in 1..=4 {
+            h.input_mut().events.push(egui::Event::PointerMoved(from + egui::vec2(20.0 * k as f32, 0.0)));
+            h.run();
+        }
+        spline_press(&mut h, from + egui::vec2(80.0, 0.0), false);
+        assert_eq!(h.state().session.doc.undo_depth(), depth + 1);
+        let end = line(&h, picked).1;
+        assert!(end.x > 0.5 && end.y.abs() < 1e-6, "the selected wall is longer: {end}");
+        let (start, far) = line(&h, joined);
+        let expected = if follows { end } else { glam::DVec2::ZERO };
+        assert!(start.distance(expected) < 1e-6, "Alt {follows}: {start}");
+        assert!(far.distance(glam::DVec2::new(0.0, 1.5)) < 1e-6, "{far}");
+    }
+}
+
 /// The Select tool shows a grip on each point a selected spline wall passes
 /// through; dragging one moves it with its handles, in one undo step.
 #[test]

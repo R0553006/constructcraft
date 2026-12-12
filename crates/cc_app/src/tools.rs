@@ -4645,6 +4645,32 @@ fn tag_angle(center: DVec2, p: DVec2, shift: bool) -> f64 {
     ((deg / step).round() * step).rem_euclid(360.0)
 }
 
+/// Seconds the pointer rests on an end grip before its label shows.
+const GRIP_TIP_DELAY: f64 = 1.5;
+
+/// Whether the pointer has been on the end grip `grip` (the element, its
+/// start) for [`GRIP_TIP_DELAY`]; leaving it or moving to another starts over.
+fn rested_on_grip(ui: &Ui, grip: Option<(ElementId, bool)>) -> bool {
+    let key = egui::Id::new("end_grip_hovered_since");
+    let Some(grip) = grip else {
+        ui.data_mut(|d| d.remove::<((ElementId, bool), f64)>(key));
+        return false;
+    };
+    let now = ui.input(|i| i.time);
+    let since = match ui.data(|d| d.get_temp::<((ElementId, bool), f64)>(key)) {
+        Some((g, since)) if g == grip => since,
+        _ => {
+            ui.data_mut(|d| d.insert_temp(key, (grip, now)));
+            now
+        }
+    };
+    let left = GRIP_TIP_DELAY - (now - since);
+    if left > 0.0 {
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(left));
+    }
+    left <= 0.0
+}
+
 /// Whether `pos` (screen) is on an end grip of a selected element.
 fn near_grip(state: &AppState, xf: &Xf, pos: Pos2) -> bool {
     state.selection.iter().take(50).filter_map(|id| state.project().element(*id)).any(|e| {
@@ -5069,8 +5095,14 @@ fn select(
         let c = xf.to_screen(arc.point(arc.length() * 0.5));
         painter.circle(c, 4.5, Color32::WHITE, Stroke::new(1.5, HIGHLIGHT));
     }
-    if let Some((_, _, at, other)) = resp.hover_pos().and_then(grip_at) {
+    let hovered_grip = resp.hover_pos().and_then(grip_at);
+    let rested = rested_on_grip(ui, hovered_grip.map(|(id, at_start, ..)| (id, at_start)));
+    if let Some((id, _, at, other)) = hovered_grip {
         ui.ctx().set_cursor_icon(resize_cursor(xf.to_screen(other) - xf.to_screen(at)));
+        // Where walls are joined, once the pointer rests there: the key that takes them along.
+        if rested && !cc_core::wall_ops::connected_ends(state.project(), id, at).is_empty() {
+            label(painter, xf.to_screen(at), t!("tip-drag-joined"));
+        }
     } else if let Some((.., arc)) = resp.hover_pos().and_then(bend_at) {
         // The handle moves the arc's middle toward or away from its center.
         let mid = arc.point(arc.length() * 0.5);
@@ -5123,7 +5155,8 @@ fn select(
         (d / step).round() * step
     };
 
-    // Dragging an end handle: the end snaps like a drawing point.
+    // Dragging an end handle: the end snaps like a drawing point. It moves
+    // the element alone; with Alt, the walls joined there go along.
     if let (Some(Drag::Grip { id, at_start, fixed }), Some(raw)) = (state.interaction.drag.clone(), raw) {
         ui.ctx().set_cursor_icon(resize_cursor(xf.to_screen(raw) - xf.to_screen(fixed)));
         let level = state.project().element(id).map(|e| e.level);
@@ -5138,6 +5171,7 @@ fn select(
             .and_then(|d| d.try_normalize());
         let s = snap_at(state, level, raw, Some(fixed), &[], xf.scale, shift && line.is_none());
         // A grid's end lines up with the ends of the other grids.
+        let alt = ui.input(|i| i.modifiers.alt);
         let is_grid = state.project().element(id).is_some_and(|e| e.category() == Category::Grid);
         let s = if is_grid { align_grid_end(state.project(), Some(id), Some(fixed), raw, s, xf.scale) } else { s };
         let s = match line {
@@ -5166,6 +5200,25 @@ fn select(
         if spline.is_none() {
             temp_dimension(painter, xf, fixed, s.point, None, None, 0.0);
         }
+        // The joined walls as they will follow.
+        if alt {
+            let ends = state.project().element(id).and_then(cc_core::wall_ops::line_of);
+            let from = ends.map(|(a, b)| if at_start { a } else { b });
+            let joined = from.map(|p| cc_core::wall_ops::connected_ends(state.project(), id, p)).unwrap_or_default();
+            for (other, other_start) in joined {
+                let Some(e) = state.project().element(other) else { continue };
+                let Some((a, b)) = cc_core::wall_ops::line_of(e) else { continue };
+                let far = if other_start { b } else { a };
+                match e.as_wall().map_or(0.0, |w| w.bulge) {
+                    0.0 => {
+                        let ends = [xf.to_screen(far), xf.to_screen(s.point)];
+                        painter.line_segment(ends, Stroke::new(1.5, PREVIEW));
+                    }
+                    bulge if other_start => arc_preview(painter, xf, s.point, far, bulge, 0.0, 0.0),
+                    bulge => arc_preview(painter, xf, far, s.point, bulge, 0.0, 0.0),
+                }
+            }
+        }
         if resp.drag_stopped() {
             state.interaction.drag = None;
             if let Some(Err(e)) = spline {
@@ -5173,7 +5226,8 @@ fn select(
                 return;
             }
             let end = if at_start { "start" } else { "end" };
-            let command = modify_cmd::ElementMoveEnd { id: id.0, end: end.into(), point: s.point.to_array() };
+            let command =
+                modify_cmd::ElementMoveEnd { id: id.0, end: end.into(), point: s.point.to_array(), joined: alt };
             crate::actions::run_command(state, command);
         }
         return;

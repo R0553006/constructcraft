@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Dragging the end grip of a wall moves that wall alone; hold **Alt** to take the walls joined at that end along, as every drag did before. A small label says so when the pointer rests on such a grip for 1.5 seconds, and the preview shows the joined walls while Alt is held. `element_move_end` still takes the joined walls along unless `joined` is false.
+
 ## [0.17.0] - 2026-12-11
 
 ### Added

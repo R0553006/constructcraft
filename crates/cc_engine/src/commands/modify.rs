@@ -1320,7 +1320,8 @@ fn insertion_point(s: &mut Session, id: ElementId) -> Result<DVec2> {
     Ok(DVec2::new(lo.x + hi.x, lo.y + hi.y) * 0.5)
 }
 
-/// Move one end of a wall, beam or grid (joined wall ends follow).
+/// Move one end of a wall, beam or grid. The ends of walls joined there
+/// follow, unless `joined` is false.
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ElementMoveEnd {
@@ -1330,6 +1331,9 @@ pub struct ElementMoveEnd {
     pub end: String,
     /// New position of that end.
     pub point: Point,
+    /// Whether the ends of walls joined with that end move with it (default true).
+    #[serde(default = "yes")]
+    pub joined: bool,
 }
 
 impl Command for ElementMoveEnd {
@@ -1340,7 +1344,10 @@ impl Command for ElementMoveEnd {
         not_pinned(s.project(), id)?;
         let start = at_start(&self.end)?;
         let to = point(self.point)?;
-        edit(s, t!("tx-modify"), |e| Ok(e.move_endpoint(id, start, to)?))?;
+        let joined = self.joined;
+        edit(s, t!("tx-modify"), |e| {
+            Ok(if joined { e.move_endpoint(id, start, to) } else { e.move_endpoint_alone(id, start, to) }?)
+        })?;
         Ok(super::created(s, id))
     }
 }

@@ -4345,6 +4345,7 @@ qat-move-right = Nach rechts
 qat-empty = Klicken Sie mit der rechten Maustaste auf eine Schaltfläche der Multifunktionsleiste, um sie hier hinzuzufügen.
 backstage-back = Zurück
 status-preselect-tab = { $label } · Tab zum Wechseln (1 von { $count })
+tip-drag-joined = ALT: Verbundene mitziehen
 selection-filter-hint = Auswahl nach Kategorie filtern
 selection-filter-title = Auswahl filtern
 selection-filter-only = Nur

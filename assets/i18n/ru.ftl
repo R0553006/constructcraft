@@ -4345,6 +4345,7 @@ qat-move-right = Сдвинуть вправо
 qat-empty = Щёлкните кнопку ленты правой кнопкой мыши, чтобы добавить её сюда.
 backstage-back = Назад
 status-preselect-tab = { $label } · Tab — следующий элемент (1 из { $count })
+tip-drag-joined = ALT — перетащить и соединённые
 selection-filter-hint = Отфильтровать выбранные элементы по категориям
 selection-filter-title = Фильтр выбора
 selection-filter-only = Только

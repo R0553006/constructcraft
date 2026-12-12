@@ -4345,6 +4345,7 @@ qat-move-right = Move right
 qat-empty = Right-click a ribbon button to add it here.
 backstage-back = Back
 status-preselect-tab = { $label } · Tab to cycle (1 of { $count })
+tip-drag-joined = ALT to also drag joined
 selection-filter-hint = Filter the selection by category
 selection-filter-title = Filter Selection
 selection-filter-only = Only
