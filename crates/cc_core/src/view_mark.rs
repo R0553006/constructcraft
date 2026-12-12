@@ -165,6 +165,9 @@ pub struct MarkStyle {
     /// Color of the arrow (`None`: the color).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub arrow_color: Option<[u8; 3]>,
+    /// The font of the texts.
+    #[serde(skip_serializing_if = "crate::TextFont::is_default")]
+    pub font: crate::TextFont,
 }
 
 impl Default for MarkStyle {
@@ -183,6 +186,7 @@ impl Default for MarkStyle {
             line_style: None,
             color: None,
             arrow_color: None,
+            font: Default::default(),
         }
     }
 }
@@ -211,7 +215,7 @@ impl MarkStyle {
             self.line_weight = 0.7;
             n += 1;
         }
-        n
+        n + self.font.repair()
     }
 
     /// The pen of a section line: weight (paper mm), color (`None`: the

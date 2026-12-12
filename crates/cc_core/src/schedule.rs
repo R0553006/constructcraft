@@ -658,7 +658,7 @@ impl ColumnFormat {
 
 /// How a schedule looks on paper (sheets and exports): its rules, its title
 /// and headers, and the sizes of its texts in millimeters.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ScheduleAppearance {
     /// Rules between rows and columns.
@@ -672,6 +672,9 @@ pub struct ScheduleAppearance {
     pub title_size: f64,
     pub header_size: f64,
     pub text_size: f64,
+    /// The font of the texts.
+    #[serde(skip_serializing_if = "crate::TextFont::is_default")]
+    pub font: crate::TextFont,
 }
 
 impl Default for ScheduleAppearance {
@@ -684,6 +687,7 @@ impl Default for ScheduleAppearance {
             title_size: 3.0,
             header_size: 2.2,
             text_size: 2.2,
+            font: Default::default(),
         }
     }
 }
@@ -712,7 +716,7 @@ impl ScheduleAppearance {
                 n += 1;
             }
         }
-        n
+        n + self.font.repair()
     }
 }
 

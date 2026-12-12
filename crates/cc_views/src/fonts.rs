@@ -84,7 +84,7 @@ fn load_covering(candidates: &[(PathBuf, u32)], probes: &[char]) -> Vec<FontFile
     out
 }
 
-fn load(path: &Path, index: u32) -> Option<FontFile> {
+pub(crate) fn load(path: &Path, index: u32) -> Option<FontFile> {
     if std::fs::metadata(path).ok()?.len() > MAX_FONT_BYTES {
         return None;
     }

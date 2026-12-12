@@ -158,6 +158,13 @@ pub(crate) fn type_out(s: &Session, id: ElementTypeId) -> Value {
 /// null or left out: up to the wall's top). Floors and roofs take neither.
 /// A text type takes `size` (paper mm), `symbol` (of new leaders) and `color`
 /// (`[r, g, b]`, 0–255; null: the annotation ink), and its notes follow.
+/// Every type that writes text takes `font`, `{"family": "Arial", "bold":
+/// true, "italic": false}`: the family by the name programs list it by
+/// (bundled: `Inter`, `IBM Plex Sans`, `IBM Plex Sans Condensed`, `Liberation
+/// Sans`, `Architects Daughter`, `Source Serif 4`, `IBM Plex Mono`; else one
+/// installed); `{"family": ""}` goes back to the default font, which has no
+/// bold or italic. It is in `params` of text, level mark and bar tag types
+/// and in `style` of dimension, tag, grid, view mark and level head types.
 /// A dimension type's `style` takes `color` (its lines and marks) and
 /// `text_color` (its text), each `[r, g, b]` or null for the annotation ink.
 /// A view mark type's `style` takes what `view_mark_type_create` does, its

@@ -14,8 +14,6 @@ use cc_geom::bar_marks::BarMarks;
 use glam::DVec2;
 use std::collections::BTreeSet;
 
-/// Average character width, as a fraction of the text size (as text notes).
-const CHAR_WIDTH: f64 = 0.6;
 /// Nearly invisible fill that makes the text clickable.
 const PICK_AREA: [u8; 4] = [255, 255, 255, 1];
 /// Fill of leader dots.
@@ -184,16 +182,17 @@ pub fn bar_tags(d: &mut Drawing2D, project: &Project, geom: &ModelGeometry, view
             crate::rebar_view::draw_set(d, set, range, k, tag.set);
         }
         let Some(line) = text(project, geom, &marks, tag) else { continue };
-        let size = match project.element_type(type_id).map(|t| &t.data) {
-            Some(TypeData::BarTag { text_size }) => *text_size,
-            _ => DEFAULT_TEXT_SIZE,
+        let plain = cc_core::TextFont::default();
+        let (size, font) = match project.element_type(type_id).map(|t| &t.data) {
+            Some(TypeData::BarTag { text_size, font }) => (*text_size, font),
+            _ => (DEFAULT_TEXT_SIZE, &plain),
         };
         let angle = tag.rotation_deg.to_radians();
         let (u, v) = (DVec2::from_angle(angle), DVec2::from_angle(angle).perp());
-        let (w, h) = (line.chars().count() as f64 * size * CHAR_WIDTH * k, size * k);
+        let (w, h) = (crate::text_fonts::width(&line, size, font) * k, size * k);
         let at = tag.position;
         d.fill(vec![at, at + u * w, at + u * w + v * h, at + v * h], PICK_AREA, Some(id));
-        d.tag_text(at, line, size, Anchor::LeftBottom, angle, Some(id));
+        d.styled_text(at, line, size, (Anchor::LeftBottom, angle), Some(id), (None, font));
         if let Some(end) = tag.leader {
             // From the nearer end of the text's baseline.
             let from = if end.distance(at) <= end.distance(at + u * w) { at } else { at + u * w };

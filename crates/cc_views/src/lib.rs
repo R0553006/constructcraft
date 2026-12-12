@@ -45,6 +45,7 @@ mod sheet;
 pub mod sheet_fields;
 pub mod sun_path;
 pub mod tag;
+pub mod text_fonts;
 mod topography;
 
 pub use annotate::{
