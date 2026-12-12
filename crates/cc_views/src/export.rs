@@ -22,6 +22,11 @@ fn anchor_offsets(anchor: Anchor) -> (f64, f64) {
     }
 }
 
+/// [`anchor_offsets`] for text in a chosen font: where the views show it.
+fn chosen_offsets(anchor: Anchor) -> (f64, f64) {
+    (-crate::text_fonts::baseline(anchor), anchor_offsets(anchor).1)
+}
+
 fn num(v: f64) -> String {
     let v = if v.is_finite() { v } else { 0.0 };
     let s = format!("{v:.3}");
@@ -53,6 +58,7 @@ pub fn to_svg(drawing: &Drawing2D, paper: DVec2) -> String {
 fn svg(drawing: &Drawing2D, paper: DVec2, fonts: &[skrifa::FontRef]) -> String {
     let shapers = crate::shaping::Shapers::default();
     let (w, h) = (paper.x, paper.y);
+    let page = |p: DVec2| DVec2::new(p.x, h - p.y);
     let y = |v: f64| num(h - v);
     let mut s = String::new();
     let _ = writeln!(s, r#"<?xml version="1.0" encoding="UTF-8"?>"#);
@@ -100,14 +106,25 @@ fn svg(drawing: &Drawing2D, paper: DVec2, fonts: &[skrifa::FontRef]) -> String {
                     points.join(" ")
                 );
             }
-            Prim::Text { pos, text, size, anchor, angle, color, .. } => {
+            Prim::Text { pos, text, size, anchor, angle, color, font, .. } => {
                 if text.trim().is_empty() {
                     continue;
                 }
                 let [cr, cg, cb] = color.unwrap_or([TEXT_GRAY; 3]);
                 let fill = format!("rgb({cr},{cg},{cb})");
-                if !fonts.is_empty() {
-                    let d = glyph_path(fonts, &shapers, text, *pos, *size, *anchor, *angle, h);
+                // A chosen font may not be where the file is read: its text is outlines too.
+                let own = font.as_ref().map(|font| crate::text_fonts::faces_for(text, font));
+                if own.is_some() || !fonts.is_empty() {
+                    let place = |offsets| (*pos, *size, offsets, *angle);
+                    let d = match &own {
+                        Some(own) => {
+                            let place = place(chosen_offsets(*anchor));
+                            glyph_path(own, &Default::default(), text, place, &page, PathFormat::Svg)
+                        }
+                        None => {
+                            glyph_path(fonts, &shapers, text, place(anchor_offsets(*anchor)), &page, PathFormat::Svg)
+                        }
+                    };
                     if !d.is_empty() {
                         let _ = writeln!(s, r#"<path d="{d}" fill="{fill}" stroke="none"/>"#);
                     }
@@ -224,6 +241,8 @@ pub fn to_pdf(drawing: &Drawing2D, paper: DVec2) -> Vec<u8> {
     let mut content: Vec<u8> = Vec::new();
     // Faces are embedded only if a line uses them.
     let mut unicode = PdfUnicodeFont::new();
+    // The chosen fonts, each with its own faces, in the order they come.
+    let mut chosen: Vec<(&cc_core::TextFont, Option<PdfUnicodeFont>)> = Vec::new();
     // Work in millimeters with the origin at the bottom-left corner.
     let _ = writeln!(Utf8(&mut content), "{} 0 0 {} 0 0 cm 1 J 1 j", num(PT_PER_MM), num(PT_PER_MM));
     for prim in &drawing.prims {
@@ -264,35 +283,61 @@ pub fn to_pdf(drawing: &Drawing2D, paper: DVec2) -> Vec<u8> {
                 }
                 let _ = writeln!(Utf8(&mut content), "q {gs}{} rg {path}h f Q", rgb([r, g, b]));
             }
-            Prim::Text { pos, text, size, anchor, angle, color, .. } => {
+            Prim::Text { pos, text, size, anchor, angle, color, font, .. } => {
                 if text.trim().is_empty() {
                     continue;
                 }
-                // Runs of strings, each in its font (`F1` Helvetica, `F2` on the embedded faces).
-                let embedded =
-                    unicode.as_mut().and_then(|font| font.needs_embedding(text).then(|| font.encode(text, *size)));
-                let (runs, ems) = match embedded {
-                    Some((runs, ems)) => (runs.into_iter().map(|(face, codes)| (face + 2, codes)).collect(), ems),
+                let ink = match color {
+                    Some(c) => format!("{} rg", rgb(*c)),
+                    None => format!("{} g", num(TEXT_GRAY as f64 / 255.0)),
+                };
+                let font = font.as_deref();
+                if let Some(font) = font
+                    && pdf_use(font) == PdfUse::Outlines
+                {
+                    let faces = crate::text_fonts::faces_for(text, font);
+                    let place = (*pos, *size, chosen_offsets(*anchor), *angle);
+                    let path = glyph_path(&faces, &Default::default(), text, place, &|p| p, PathFormat::Pdf);
+                    if !path.is_empty() {
+                        let _ = writeln!(Utf8(&mut content), "q {ink} {path}f Q");
+                    }
+                    continue;
+                }
+                // Runs of strings, each in its font (`F1` Helvetica, `F2` on the embedded faces;
+                // `C0F2` on those of the first chosen font, and so on).
+                let embedded = match font {
+                    Some(font) => {
+                        let i = chosen.iter().position(|(f, _)| *f == font).unwrap_or_else(|| {
+                            chosen.push((font, PdfUnicodeFont::of(font)));
+                            chosen.len() - 1
+                        });
+                        let set = chosen.get_mut(i).and_then(|(_, set)| set.as_mut());
+                        set.map(|set| (format!("C{i}"), set.encode(text, *size)))
+                    }
+                    None => unicode
+                        .as_mut()
+                        .and_then(|font| font.needs_embedding(text).then(|| (String::new(), font.encode(text, *size)))),
+                };
+                let (runs, ems): (Vec<(String, Vec<u8>)>, f64) = match embedded {
+                    Some((set, (runs, ems))) => {
+                        (runs.into_iter().map(|(face, codes)| (format!("{set}F{}", face + 2), codes)).collect(), ems)
+                    }
                     None => {
                         let bytes: Vec<u8> = text.chars().map(|c| win_ansi(c).unwrap_or(b'?')).collect();
                         let mut show = pdf_string(&bytes);
                         show.extend(b" Tj ");
-                        (vec![(1, show)], helvetica_width(&bytes))
+                        (vec![("F1".to_string(), show)], helvetica_width(&bytes))
                     }
                 };
-                let (base, frac) = anchor_offsets(*anchor);
+                let (base, frac) = if font.is_some() { chosen_offsets(*anchor) } else { anchor_offsets(*anchor) };
                 let width = ems * size;
                 let (sin, cos) = angle.sin_cos();
                 let along = DVec2::new(cos, sin);
                 let up = DVec2::new(-sin, cos);
                 let p = *pos - along * (width * frac) - up * (base * size);
-                let ink = match color {
-                    Some(c) => format!("{} rg", rgb(*c)),
-                    None => format!("{} g", num(TEXT_GRAY as f64 / 255.0)),
-                };
                 let _ = write!(Utf8(&mut content), "BT {ink} ");
                 for (i, (font, bytes)) in runs.into_iter().enumerate() {
-                    let _ = write!(Utf8(&mut content), "/F{font} {} Tf ", num(*size));
+                    let _ = write!(Utf8(&mut content), "/{font} {} Tf ", num(*size));
                     // Each later run starts where the previous one's advance ends.
                     if i == 0 {
                         let _ = write!(
@@ -347,8 +392,14 @@ pub fn to_pdf(drawing: &Drawing2D, paper: DVec2) -> Vec<u8> {
     // The embedded faces follow, six objects each.
     let picture_object = |i: usize| 6 + 2 * i;
     let xobjects: String = (0..pictures.len()).map(|i| format!("/Im{i} {} 0 R ", picture_object(i))).collect();
-    let (font_resource, font_objects) =
-        unicode.map(|font| font.objects(picture_object(pictures.len()))).unwrap_or_default();
+    let (mut font_resource, mut font_objects) = (String::new(), Vec::new());
+    let sets = chosen.into_iter().enumerate().map(|(i, (_, set))| (format!("C{i}"), set));
+    for (prefix, set) in std::iter::once((String::new(), unicode)).chain(sets) {
+        let Some(set) = set else { continue };
+        let (resource, objects) = set.objects(picture_object(pictures.len()) + font_objects.len(), &prefix);
+        font_resource.push_str(&resource);
+        font_objects.extend(objects);
+    }
     let mut objects: Vec<Vec<u8>> = vec![
         b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
@@ -417,6 +468,31 @@ impl std::fmt::Write for Utf8<'_> {
         self.0.extend_from_slice(s.as_bytes());
         Ok(())
     }
+}
+
+/// `text` in `fonts` as an image `height` pixels high: white, with the
+/// letters in its alpha. `None` when it would be empty.
+pub(crate) fn line_image(text: &str, fonts: &[skrifa::FontRef], height: u32) -> Option<crate::raster::Rgba> {
+    use resvg::{tiny_skia, usvg};
+    const MAX_SIDE: f64 = 4096.0;
+    let h = f64::from(height);
+    let size = h * 0.7;
+    // Room on the left for letters that lean out of their box.
+    let place = (DVec2::new(h * 0.15, h * 0.5 - size * 0.35), size, (0.0, 0.0), 0.0);
+    let d = glyph_path(fonts, &Default::default(), text, place, &|p| DVec2::new(p.x, h - p.y), PathFormat::Svg);
+    let mut xs = d
+        .split(|c: char| c.is_ascii_alphabetic())
+        .flat_map(|part| part.split_whitespace().step_by(2).filter_map(|v| v.parse::<f64>().ok()));
+    let first = xs.next()?;
+    let width = (xs.fold(first, f64::max) + h * 0.15).ceil().clamp(1.0, MAX_SIDE);
+    let source = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{h}"><path d="{d}" fill="white"/></svg>"#
+    );
+    let tree = usvg::Tree::from_str(&source, &usvg::Options::default()).ok()?;
+    let mut pixmap = tiny_skia::Pixmap::new(width as u32, height)?;
+    resvg::render(&tree, tiny_skia::Transform::identity(), &mut pixmap.as_mut());
+    let pixels = pixmap.data().as_chunks::<4>().0.iter().flat_map(|p| [255, 255, 255, p[3]]).collect();
+    Some(crate::raster::Rgba { width: width as u32, height, pixels })
 }
 
 /// The largest raster export, in pixels (about 20000 x 5000, or an A0
@@ -576,6 +652,18 @@ impl PdfUnicodeFont {
         })
     }
 
+    /// The faces of a chosen font: its own (when its license lets a PDF
+    /// embed it), then Inter in the same style.
+    fn of(font: &cc_core::TextFont) -> Option<Self> {
+        let own = crate::text_fonts::face(font).filter(|face| embeddable(&face.font));
+        let faces: Vec<PdfFace> = own
+            .into_iter()
+            .chain(crate::text_fonts::stand_in(font))
+            .map(|face| PdfFace::new(face.font.clone()))
+            .collect();
+        (!faces.is_empty()).then(|| Self { faces, fallbacks: false, shapers: Default::default() })
+    }
+
     /// The face (index) and glyph of `c`, from the first face that has it.
     fn glyph(&mut self, c: char) -> Option<(usize, skrifa::GlyphId)> {
         let find = |faces: &[PdfFace]| faces.iter().enumerate().find_map(|(i, f)| f.charmap.map(c).map(|g| (i, g)));
@@ -671,14 +759,14 @@ impl PdfUnicodeFont {
         (runs, width / 1000.0)
     }
 
-    /// The font resources (`/F2` for Inter, then `/F3`...) of the faces in use
-    /// with their objects, numbered from `first`.
-    fn objects(self, first: usize) -> (String, Vec<Vec<u8>>) {
+    /// The font resources (`/F2` for the first face, then `/F3`..., each after
+    /// `prefix`) of the faces in use with their objects, numbered from `first`.
+    fn objects(self, first: usize, prefix: &str) -> (String, Vec<Vec<u8>>) {
         let mut resources = String::new();
         let mut objects = Vec::new();
         for (i, face) in self.faces.into_iter().enumerate().filter(|(_, face)| !face.glyphs.is_empty()) {
             let number = first + objects.len();
-            let _ = write!(resources, " /F{} {number} 0 R", i + 2);
+            let _ = write!(resources, " /{prefix}F{} {number} 0 R", i + 2);
             objects.extend(face.objects(number, i));
         }
         (resources, objects)
@@ -688,10 +776,53 @@ impl PdfUnicodeFont {
 /// Whether `font` has TrueType outlines (what `subset` writes) and its
 /// license allows embedding a subset (OS/2 `fsType`: not restricted, not
 /// bitmap-only, subsetting allowed).
-fn embeddable(font: &skrifa::FontRef) -> bool {
-    let table = |tag: &[u8; 4]| font.table_data(skrifa::Tag::new(tag)).map(|d| d.as_bytes());
-    let fs_type = table(b"OS/2").and_then(|t| Some(u16::from_be_bytes([*t.get(8)?, *t.get(9)?]))).unwrap_or(0);
-    table(b"glyf").is_some() && table(b"loca").is_some() && fs_type & 0x000f != 0x0002 && fs_type & 0x0300 == 0
+pub(crate) fn embeddable(font: &skrifa::FontRef) -> bool {
+    let has = |tag: &[u8; 4]| font.table_data(skrifa::Tag::new(tag)).is_some();
+    has(b"glyf") && has(b"loca") && allows_embedding(font)
+}
+
+/// Whether the license of `font` lets a document embed a subset of it.
+fn allows_embedding(font: &skrifa::FontRef) -> bool {
+    let table = font.table_data(skrifa::Tag::new(b"OS/2")).map(|d| d.as_bytes());
+    let fs_type = table.and_then(|t| Some(u16::from_be_bytes([*t.get(8)?, *t.get(9)?]))).unwrap_or(0);
+    fs_type & 0x000f != 0x0002 && fs_type & 0x0300 == 0
+}
+
+/// How a PDF writes the text of a chosen font.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PdfUse {
+    /// With a subset of the font embedded.
+    Embedded,
+    /// As shapes: the font may be embedded, but its outlines are not
+    /// TrueType (the ones [`subset`] writes).
+    Outlines,
+    /// In Inter: the font's license does not allow embedding.
+    Refused,
+}
+
+fn pdf_use(font: &cc_core::TextFont) -> PdfUse {
+    match crate::text_fonts::face(font) {
+        Some(face) if !allows_embedding(&face.font) => PdfUse::Refused,
+        Some(face) if !embeddable(&face.font) => PdfUse::Outlines,
+        _ => PdfUse::Embedded,
+    }
+}
+
+/// The families of `drawing` whose license does not let a PDF embed them:
+/// [`to_pdf`] writes their texts in Inter.
+pub fn pdf_refused_fonts(drawing: &Drawing2D) -> Vec<String> {
+    let fonts: std::collections::BTreeSet<&cc_core::TextFont> = drawing
+        .prims
+        .iter()
+        .filter_map(|p| match p {
+            Prim::Text { font: Some(font), text, .. } if !text.trim().is_empty() => Some(font.as_ref()),
+            _ => None,
+        })
+        .collect();
+    let mut names: Vec<String> =
+        fonts.into_iter().filter(|f| pdf_use(f) == PdfUse::Refused).map(|f| f.family.clone()).collect();
+    names.dedup();
+    names
 }
 
 /// A standalone TrueType font with the tables of `font` a PDF reader uses,
@@ -829,59 +960,79 @@ fn sfnt(tables: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
     out
 }
 
-/// Writes glyph outlines as SVG path data, through `at` (glyph to page).
+/// The syntax of path data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PathFormat {
+    Svg,
+    Pdf,
+}
+
+/// Writes glyph outlines as path data, through `at` (glyph to page).
 struct GlyphPen<'a> {
     d: &'a mut String,
     at: &'a dyn Fn(f32, f32) -> DVec2,
+    format: PathFormat,
+    /// Where the pen is, in the glyph.
+    last: (f32, f32),
 }
 
 impl GlyphPen<'_> {
-    fn point(&mut self, x: f32, y: f32) {
-        let p = (self.at)(x, y);
-        let _ = write!(self.d, "{} {} ", num(p.x), num(p.y));
+    /// An operator (as SVG and PDF write it) with its points, the last one
+    /// where the pen goes.
+    fn write(&mut self, (svg, pdf): (&str, &str), points: &[(f32, f32)]) {
+        if self.format == PathFormat::Svg {
+            self.d.push_str(svg);
+        }
+        for (x, y) in points {
+            let p = (self.at)(*x, *y);
+            let _ = write!(self.d, "{} {} ", num(p.x), num(p.y));
+            self.last = (*x, *y);
+        }
+        if self.format == PathFormat::Pdf {
+            self.d.push_str(pdf);
+            self.d.push(' ');
+        }
     }
 }
 
 impl skrifa::outline::OutlinePen for GlyphPen<'_> {
     fn move_to(&mut self, x: f32, y: f32) {
-        self.d.push('M');
-        self.point(x, y);
+        self.write(("M", "m"), &[(x, y)]);
     }
     fn line_to(&mut self, x: f32, y: f32) {
-        self.d.push('L');
-        self.point(x, y);
+        self.write(("L", "l"), &[(x, y)]);
     }
     fn quad_to(&mut self, cx0: f32, cy0: f32, x: f32, y: f32) {
-        self.d.push('Q');
-        self.point(cx0, cy0);
-        self.point(x, y);
+        if self.format == PathFormat::Svg {
+            return self.write(("Q", ""), &[(cx0, cy0), (x, y)]);
+        }
+        // PDF paths have cubic curves only.
+        let (x0, y0) = self.last;
+        let toward = |from: f32, control: f32| from + (control - from) * 2.0 / 3.0;
+        let (a, b) = ((toward(x0, cx0), toward(y0, cy0)), (toward(x, cx0), toward(y, cy0)));
+        self.write(("C", "c"), &[a, b, (x, y)]);
     }
     fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
-        self.d.push('C');
-        self.point(cx0, cy0);
-        self.point(cx1, cy1);
-        self.point(x, y);
+        self.write(("C", "c"), &[(cx0, cy0), (cx1, cy1), (x, y)]);
     }
     fn close(&mut self) {
-        self.d.push('Z');
+        self.write(("Z", "h"), &[]);
     }
 }
 
-/// SVG path data of `text` set in `fonts` (each character from the first
+/// Path data of `text` set in `fonts` (each character from the first
 /// font that has it; no kerning; runs with combining marks, Thai or Lao
 /// shaped, see [`crate::shaping`]), placed like the SVG writer's text: `size`
-/// millimeters high, anchored and rotated, on a page `page_h` high (SVG's
-/// y runs down).
-#[allow(clippy::too_many_arguments)]
+/// millimeters high, offset from its point (see [`anchor_offsets`]) and
+/// rotated, through `page` (the drawing's
+/// paper to the page: SVG's y runs down).
 fn glyph_path(
     fonts: &[skrifa::FontRef],
     shapers: &crate::shaping::Shapers,
     text: &str,
-    pos: DVec2,
-    size: f64,
-    anchor: Anchor,
-    angle: f64,
-    page_h: f64,
+    (pos, size, (base, frac), angle): (DVec2, f64, (f64, f64), f64),
+    page: &dyn Fn(DVec2) -> DVec2,
+    format: PathFormat,
 ) -> String {
     use skrifa::MetadataProvider;
     use skrifa::instance::{LocationRef, Size};
@@ -901,7 +1052,6 @@ fn glyph_path(
     let advance = |f: usize, g: skrifa::GlyphId| metrics.get(f).and_then(|m| m.advance_width(g)).unwrap_or(0.0) as f64;
     let glyphs = crate::shaping::layout(&chars, &|f| fonts.get(f).cloned(), &advance, size, shapers);
     let width: f64 = glyphs.iter().map(|g| g.advance).sum();
-    let (base, frac) = anchor_offsets(anchor);
     let along = DVec2::new(angle.cos(), angle.sin());
     let up = along.perp();
     let origin = pos - up * (base * size) - along * (frac * width);
@@ -909,11 +1059,8 @@ fn glyph_path(
     let mut x = 0.0;
     for g in glyphs {
         if let Some(glyph) = outlines.get(g.face).and_then(|o| o.get(g.glyph)) {
-            let at = |gx: f32, gy: f32| {
-                let p = origin + along * (x + g.x + gx as f64) + up * (g.y + gy as f64);
-                DVec2::new(p.x, page_h - p.y)
-            };
-            let mut pen = GlyphPen { d: &mut d, at: &at };
+            let at = |gx: f32, gy: f32| page(origin + along * (x + g.x + gx as f64) + up * (g.y + gy as f64));
+            let mut pen = GlyphPen { d: &mut d, at: &at, format, last: (0.0, 0.0) };
             // A glyph that fails to draw is left out.
             let _ = glyph.draw(DrawSettings::unhinted(em, location), &mut pen);
         }
@@ -924,7 +1071,7 @@ fn glyph_path(
 
 /// The font (index in `charmaps`) and glyph of `c`: the first font that
 /// has it, else the first font's missing-glyph box.
-fn pick_glyph(charmaps: &[skrifa::charmap::Charmap], c: char) -> (usize, skrifa::GlyphId) {
+pub(crate) fn pick_glyph(charmaps: &[skrifa::charmap::Charmap], c: char) -> (usize, skrifa::GlyphId) {
     charmaps.iter().enumerate().find_map(|(i, m)| m.map(c).map(|g| (i, g))).unwrap_or((0, skrifa::GlyphId::NOTDEF))
 }
 
@@ -963,12 +1110,15 @@ fn layout_on_paper(
             }
             Prim::Fill { pts, .. } => pts.iter().for_each(|p| grow(*p * k, DVec2::ZERO)),
             // Text runs off its anchor: a generous box (any rotation).
-            Prim::Text { pos, text, size, anchor, angle, .. } => {
+            Prim::Text { pos, text, size, anchor, angle, font, .. } => {
                 // Ideographs and other wide characters take a full em.
                 let ems: f64 = text.chars().map(|c| if c >= '\u{1100}' { 1.0 } else { 0.6 }).sum();
-                let width = ems * size;
+                let width = font.as_ref().map_or(ems * size, |font| crate::text_fonts::width(text, *size, font));
                 let pos = *pos * k;
                 grow(pos, DVec2::splat(width.max(*size)));
+                if font.is_some() {
+                    continue;
+                }
                 if let Some(width) = unicode
                     .as_mut()
                     .and_then(|font| font.needs_embedding(text).then(|| font.encode(text, *size).1 * size))
@@ -1094,7 +1244,8 @@ mod tests {
         let pdf = String::from_utf8_lossy(&to_pdf(&d, paper)).into_owned();
         assert!(svg.contains(r#"fill="rgb(20,20,20)""#) && !svg.contains("rgb(200,10,30)"));
         assert!(pdf.contains("BT 0.078 g") && !pdf.contains(" rg /F1"), "{pdf}");
-        d.colored_text(DVec2::new(20.0, 20.0), "Red", 3.0, (Anchor::Center, 0.0), None, Some([200, 10, 30]));
+        let red = (Some([200, 10, 30]), &cc_core::TextFont::default());
+        d.styled_text(DVec2::new(20.0, 20.0), "Red", 3.0, (Anchor::Center, 0.0), None, red);
         let svg = to_svg(&d, paper);
         let pdf = String::from_utf8_lossy(&to_pdf(&d, paper)).into_owned();
         assert!(svg.contains(r#"fill="rgb(200,10,30)""#));
@@ -1342,11 +1493,9 @@ endstream",
                 std::slice::from_ref(&font),
                 &shapers,
                 text,
-                DVec2::ZERO,
-                10.0,
-                Anchor::LeftBottom,
-                0.0,
-                50.0,
+                (DVec2::ZERO, 10.0, anchor_offsets(Anchor::LeftBottom), 0.0),
+                &|p| DVec2::new(p.x, 50.0 - p.y),
+                PathFormat::Svg,
             );
             let numbers: Vec<f64> = d
                 .split(|c: char| c.is_ascii_alphabetic() || c.is_whitespace() || c == ',')
@@ -1409,13 +1558,116 @@ endstream",
         }
     }
 
+    /// A drawing with `text` in `font`, 10 mm high, at the middle of a 100 mm page.
+    fn chosen(text: &str, font: &cc_core::TextFont, anchor: Anchor) -> Drawing2D {
+        let mut d = Drawing2D::default();
+        d.styled_text(DVec2::new(50.0, 50.0), text, 10.0, (anchor, 0.0), None, (None, font));
+        d
+    }
+
+    /// The smallest and largest coordinates of the outlines of an SVG.
+    fn outline_box(svg: &str) -> (DVec2, DVec2) {
+        let d = svg.split("<path d=\"").nth(1).unwrap().split('"').next().unwrap();
+        let n: Vec<f64> =
+            d.split(|c: char| c.is_ascii_alphabetic() || c == ' ').filter_map(|v| v.parse().ok()).collect();
+        n.chunks(2).fold((DVec2::INFINITY, DVec2::NEG_INFINITY), |(lo, hi), p| {
+            (lo.min(DVec2::new(p[0], p[1])), hi.max(DVec2::new(p[0], p[1])))
+        })
+    }
+
+    /// Text in a chosen font is written in it: embedded as a subset by PDF
+    /// (found and copied as typed), as outlines by SVG.
+    #[test]
+    fn a_chosen_font_is_embedded_and_outlined() {
+        let paper = DVec2::splat(100.0);
+        let serif = cc_core::TextFont { bold: true, ..cc_core::TextFont::of("Source Serif 4") };
+        let drawing = chosen("Ground floor", &serif, Anchor::Center);
+        let pdf = to_pdf(&drawing, paper);
+        let text = String::from_utf8_lossy(&pdf);
+        assert!(text.contains("/C0F2 10 Tf") && text.contains("+SourceSerif4-Bold"), "{text}");
+        assert!(!text.contains("/F1 10 Tf"), "nothing is left in Helvetica");
+        assert!(text.contains("> <0047>\n"), "the G reads as typed");
+        let file = crate::text_fonts::face(&serif).unwrap().data.len();
+        assert!(pdf.len() < file / 8, "{} bytes for a font of {file}", pdf.len());
+        let svg = to_svg(&drawing, paper);
+        assert!(svg.contains("<path d=") && !svg.contains("<text"));
+        // Centered across and up.
+        let (lo, hi) = outline_box(&svg);
+        assert!(((lo.x + hi.x) / 2.0 - 50.0).abs() < 0.6 && ((lo.y + hi.y) / 2.0 - 50.0).abs() < 1.2, "{lo} {hi}");
+        let width = crate::text_fonts::width("Ground floor", 10.0, &serif);
+        assert!((hi.x - lo.x - width).abs() < 1.5, "{lo} {hi} {width}");
+        assert!(to_png(&drawing, paper, 50.0).is_ok());
+        // The right end of the text is at its point.
+        let (_, hi) = outline_box(&to_svg(&chosen("Hall", &serif, Anchor::RightBottom), paper));
+        assert!((hi.x - 50.0).abs() < 1.0 && hi.y < 50.0, "{hi}");
+    }
+
+    /// Two chosen fonts and the default one in one PDF keep apart.
+    #[test]
+    fn fonts_of_a_pdf_keep_apart() {
+        let mut d = chosen("One", &cc_core::TextFont::of("Inter"), Anchor::Center);
+        d.prims.extend(chosen("Two", &cc_core::TextFont::of("IBM Plex Mono"), Anchor::Center).prims);
+        d.text(DVec2::new(10.0, 10.0), "Plain", 3.0);
+        d.text(DVec2::new(10.0, 20.0), "Δ", 3.0);
+        let pdf = to_pdf(&d, DVec2::splat(100.0));
+        let text = String::from_utf8_lossy(&pdf);
+        for font in ["/C0F2 10 Tf", "/C1F2 10 Tf", "/F1 3 Tf", "/F2 3 Tf", "+IBMPlexMono"] {
+            assert!(text.contains(font), "{font} in {text}");
+        }
+        for resource in [" /F2 ", " /C0F2 ", " /C1F2 "] {
+            let object = text.split(resource).nth(1).and_then(|s| s.split(' ').next()).unwrap();
+            assert!(text.contains(&format!("\n{object} 0 obj\n<< /Type /Font /Subtype /Type0")), "{resource}{object}");
+        }
+    }
+
+    /// A letter the chosen font lacks comes from Inter; a font this
+    /// computer lacks is Inter throughout.
+    #[test]
+    fn missing_letters_and_fonts_are_inter() {
+        let paper = DVec2::splat(100.0);
+        let pdf = to_pdf(&chosen("a№", &cc_core::TextFont::of("Architects Daughter"), Anchor::Center), paper);
+        let text = String::from_utf8_lossy(&pdf);
+        assert!(text.contains("/C0F2 ") && text.contains("/C0F3 ") && text.contains("+Inter"), "{text}");
+        let gone = chosen("Hall", &cc_core::TextFont::of("No Such Font"), Anchor::Center);
+        assert_eq!(
+            to_svg(&gone, paper),
+            to_svg(&chosen("Hall", &cc_core::TextFont::of("Inter"), Anchor::Center), paper)
+        );
+        assert!(pdf_refused_fonts(&gone).is_empty());
+    }
+
+    /// The license bits of a font (OS/2 `fsType`) decide what a PDF does.
+    #[test]
+    fn embedding_follows_the_license() {
+        let data = std::fs::read("../../assets/fonts/Inter-Regular.ttf").unwrap();
+        let with = |fs_type: u16| {
+            let mut data = data.clone();
+            let at = data.windows(4).position(|w| w == b"OS/2").unwrap();
+            let table = u32::from_be_bytes(data[at + 8..at + 12].try_into().unwrap()) as usize;
+            data[table + 8..table + 10].copy_from_slice(&fs_type.to_be_bytes());
+            allows_embedding(&skrifa::FontRef::new(&data).unwrap())
+        };
+        assert!(with(0) && with(4) && with(8), "installable, preview and print, editable");
+        assert!(!with(2) && !with(0x100) && !with(0x200), "restricted, no subsets, bitmaps only");
+    }
+
+    /// Outlines are written in PDF's own path operators.
+    #[test]
+    fn pdf_outlines_have_cubic_curves() {
+        let font = skrifa::FontRef::new(INTER).unwrap();
+        let place = (DVec2::ZERO, 10.0, (0.0, 0.0), 0.0);
+        let path = glyph_path(&[font], &Default::default(), "So", place, &|p| p, PathFormat::Pdf);
+        assert!(path.contains(" m ") && path.contains(" c ") && path.ends_with("h "), "{path}");
+        assert!(!path.contains(|c: char| c.is_ascii_uppercase()), "{path}");
+    }
+
     /// Whether glyph `glyph` of `font` has an outline.
     fn draws(font: &skrifa::FontRef, glyph: skrifa::GlyphId) -> bool {
         use skrifa::MetadataProvider;
         use skrifa::instance::{LocationRef, Size};
         let mut path = String::new();
         let at = |x: f32, y: f32| DVec2::new(x as f64, y as f64);
-        let mut pen = GlyphPen { d: &mut path, at: &at };
+        let mut pen = GlyphPen { d: &mut path, at: &at, format: PathFormat::Svg, last: (0.0, 0.0) };
         let outline = font.outline_glyphs().get(glyph).unwrap();
         outline
             .draw(skrifa::outline::DrawSettings::unhinted(Size::new(1000.0), LocationRef::default()), &mut pen)

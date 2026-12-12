@@ -461,6 +461,7 @@ impl SheetPieceArg {
                     size,
                     anchor,
                     rotation: opt(rotation)?,
+                    font: Default::default(),
                 }
             }
             SheetPieceArg::Image { x, y, width, height, image_path, image } => SheetShape::Image {
@@ -653,7 +654,8 @@ pub(crate) fn check_nested_in(p: &Project, component: &str, shapes: &[SheetShape
 }
 
 /// Change a 2D piece of a title block or detail component: `piece` is a merge patch over its
-/// form in `component_get` `def.sheet` (e.g. `{"Text": {"size": "4"}}`);
+/// form in `component_get` `def.sheet` (e.g. `{"Text": {"size": "4"}}`, or
+/// `{"Text": {"font": {"family": "Inter", "bold": true}}}`);
 /// an image piece's picture is replaced with `image_path` or `image`, not
 /// by the patch.
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]

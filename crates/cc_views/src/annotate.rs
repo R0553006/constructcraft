@@ -5,7 +5,7 @@
 use crate::drawing::Anchor;
 use crate::notes::{self, SymbolPens};
 use crate::tag::{self, Align, TagCtx, TagSpot};
-use crate::{Drawing2D, LineStyle, Pen, format};
+use crate::{Drawing2D, LineStyle, Pen, format, text_fonts};
 use cc_core::dim_style::DimensionStyle;
 use cc_core::grid::{BubbleEnds, GridStyle};
 use cc_core::tag::{TagPlacement, TagSymbol, TagTarget};
@@ -198,10 +198,11 @@ pub fn structure_tags_in(d: &mut Drawing2D, ctx: &TagCtx, level: LevelId, cut_z:
 /// ends that get a bubble (the grid's own, else its style's).
 pub fn grid_style(project: &Project, e: &cc_core::Element, grid: &cc_core::Grid) -> (f64, GridStyle, BubbleEnds) {
     let (bubble, style) = match project.element_type(e.type_id).map(|t| &t.data) {
-        Some(TypeData::Grid { bubble, style }) => (*bubble, *style),
+        Some(TypeData::Grid { bubble, style }) => (*bubble, style.clone()),
         _ => (8.0, GridStyle::default()),
     };
-    (bubble, style, grid.ends.unwrap_or(style.ends))
+    let ends = grid.ends.unwrap_or(style.ends);
+    (bubble, style, ends)
 }
 
 /// The line of the grid `e` from `start` to `end` (in the view's drawing
@@ -267,7 +268,8 @@ fn grid_line(
         d.fill(circle, PICK_AREA, id);
         if !matches!(style.symbol, TagSymbol::Component(_)) {
             let size = style.text_height(bubble);
-            d.colored_text(center, grid.name.as_str(), size, (Anchor::Center, 0.0), id, style.color);
+            let look = (style.color, &style.font);
+            d.styled_text(center, grid.name.as_str(), size, (Anchor::Center, 0.0), id, look);
         }
         d.bubbles.push(crate::BubbleHandle { element: e.id, start: at_start, center, radius: r, offset });
     }
@@ -396,10 +398,10 @@ pub fn draw_dimension(
     }
     draw_marks(d, layout, style, scale, id);
     if style.opaque_text {
-        d.fill(text_box(layout, text_size, scale), OPAQUE, id);
+        d.fill(text_box(layout, &style.font, text_size, scale), OPAQUE, id);
     }
     let at = (Anchor::CenterBottom, layout.text_angle);
-    d.colored_text(layout.text_pos, layout.text.clone(), text_size, at, id, style.text_color);
+    d.styled_text(layout.text_pos, layout.text.clone(), text_size, at, id, (style.text_color, &style.font));
 }
 
 /// White behind an opaque dimension text.
@@ -432,9 +434,9 @@ pub fn draw_marks(
 }
 
 /// The box an opaque text hides, a little larger than the text.
-fn text_box(layout: &DimensionLayout, size: f64, scale: u32) -> Vec<DVec2> {
+fn text_box(layout: &DimensionLayout, font: &cc_core::TextFont, size: f64, scale: u32) -> Vec<DVec2> {
     let mm = mm(scale);
-    let (half, height, pad) = (layout.text.chars().count() as f64 * 0.6 * size * mm / 2.0, size * mm, 0.4 * mm);
+    let (half, height, pad) = (text_fonts::width(&layout.text, size, font) * mm / 2.0, size * mm, 0.4 * mm);
     let (along, up) = (DVec2::from_angle(layout.text_angle), DVec2::from_angle(layout.text_angle).perp());
     let c = layout.text_pos;
     let (w, lo, hi) = (along * (half + pad), up * -pad, up * (height + pad));
@@ -520,7 +522,7 @@ pub fn dimension_layout(dim: &Dimension, scale: u32, style: &DimensionStyle) -> 
             // The running total reads along the witness line, past the dimension line.
             let text = format::meters(measured.abs());
             let (angle, up) = upright(out_b);
-            let width = style.label(&text).chars().count() as f64 * 0.6 * 2.5 * mm;
+            let width = text_fonts::width(&style.label(&text), 2.5, &style.font) * mm;
             let pos = pb + out_b * (extension + 0.5 * mm + width / 2.0) - up * 1.25 * mm;
             (text, pos, angle)
         }

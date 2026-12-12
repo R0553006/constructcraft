@@ -58,6 +58,7 @@ pub fn standard(n: &dyn Fn(&str) -> String) -> ComponentDef {
             size: size.into(),
             anchor: TextAnchor::Left,
             rotation: String::new(),
+            font: Default::default(),
         },
     };
     // The block runs from x = SheetWidth - 180 to SheetWidth - 10 and from
@@ -149,6 +150,9 @@ pub enum SheetShape {
         /// Degrees counter-clockwise; empty for 0.
         #[serde(default, skip_serializing_if = "String::is_empty")]
         rotation: String,
+        /// The font of the text.
+        #[serde(default, skip_serializing_if = "crate::TextFont::is_default")]
+        font: crate::TextFont,
     },
     /// A picture filling the rectangle from (`x`, `y`) (its bottom-left corner).
     Image { x: String, y: String, width: String, height: String, image: Arc<RasterImage> },
@@ -227,6 +231,7 @@ pub struct SheetText {
     pub size: f64,
     pub anchor: TextAnchor,
     pub rotation_deg: f64,
+    pub font: crate::TextFont,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -348,7 +353,7 @@ fn resolve_piece(
                 hatch: if *closed { *hatch } else { None },
             });
         }
-        SheetShape::Text { x, y, text, size, anchor, rotation } => {
+        SheetShape::Text { x, y, text, size, anchor, rotation, font } => {
             let position = DVec2::new(ev("x", x)?, ev("y", y)?);
             let size = ev("size", size)?;
             let rotation_deg = ev_or("rotation", rotation, 0.0)?;
@@ -362,6 +367,7 @@ fn resolve_piece(
                 size: size.min(MAX_TEXT_SIZE),
                 anchor: *anchor,
                 rotation_deg,
+                font: font.clone(),
             });
         }
         SheetShape::Image { x, y, width, height, image } => {
@@ -580,6 +586,7 @@ mod tests {
                 size: "2".into(),
                 anchor: TextAnchor::Left,
                 rotation: String::new(),
+                font: Default::default(),
             },
         };
         let mut def = block(vec![text("{param:Old} { param: Old } {{param:Old}} {param:Older} {Old} {param:Old")]);
@@ -670,6 +677,7 @@ mod tests {
                     size: "3.5".into(),
                     anchor: TextAnchor::Right,
                     rotation: String::new(),
+                    font: Default::default(),
                 },
             },
             // A half circle of radius 10 from (0, 0) to (20, 0).
@@ -765,6 +773,7 @@ mod tests {
                 size: "1e5".into(),
                 anchor: TextAnchor::Left,
                 rotation: String::new(),
+                font: Default::default(),
             },
         }]);
         let r = def.resolve_sheet(DVec2::new(420.0, 297.0));

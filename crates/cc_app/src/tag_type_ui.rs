@@ -11,6 +11,7 @@
 //! and `view_set` (through [`crate::engine_edit::view`]).
 
 use crate::dim_type_ui::{Edits, optional_row, weight_row};
+use crate::drawing_fonts::font_rows;
 use crate::i18n::tr;
 use crate::icons::Icon;
 use crate::properties::paper_drag;
@@ -358,6 +359,7 @@ fn tag_sections(ui: &mut Ui, state: &mut AppState, tid: ElementTypeId, target: T
             edits.changed = true;
             edits.done = true;
         }
+        font_rows(ui, &mut edits, ("tag-font", tid.0), &mut s.font);
         color_row(ui, &mut edits, &t!("tag-text-color"), &mut s.text_color);
         check_row(ui, &mut edits, &t!("tag-fill"), &mut s.fill);
     });
@@ -403,7 +405,7 @@ fn tag_sections(ui: &mut Ui, state: &mut AppState, tid: ElementTypeId, target: T
 
 fn grid_sections(ui: &mut Ui, state: &mut AppState, tid: ElementTypeId, bubble: f64, style: &GridStyle) {
     use cc_core::grid::{MAX_TEXT_SIZE, MIN_TEXT_SIZE};
-    let (mut b, mut s) = (bubble, *style);
+    let (mut b, mut s) = (bubble, style.clone());
     let mut edits = Edits::default();
     section(ui, "grid-type-bubbles", t!("section-grid-bubbles"), |ui| {
         let options: Vec<_> = BubbleEnds::ALL.iter().map(|e| (*e, ends_label(*e))).collect();
@@ -414,6 +416,7 @@ fn grid_sections(ui: &mut Ui, state: &mut AppState, tid: ElementTypeId, bubble: 
         optional_row(ui, &mut edits, &t!("grid-text-size"), &mut s.text_size, default, |ui, v| {
             ui.add(paper_drag(v).speed(0.05).range(MIN_TEXT_SIZE..=MAX_TEXT_SIZE))
         });
+        font_rows(ui, &mut edits, ("grid-font", tid.0), &mut s.font);
     });
     section(ui, "grid-type-graphics", t!("section-graphics"), |ui| {
         weight_row(ui, &mut edits, &t!("tag-pen"), &mut s.pen);
@@ -475,6 +478,7 @@ fn mark_sections(ui: &mut Ui, state: &mut AppState, tid: ElementTypeId, kind: Ma
         mark_text_rows(ui, &mut edits, &t!("mark-top"), (tid.0, "top"), &mut s.top);
         mark_text_rows(ui, &mut edits, &t!("mark-bottom"), (tid.0, "bottom"), &mut s.bottom);
         mark_text_rows(ui, &mut edits, &t!("mark-label"), (tid.0, "label"), &mut s.label);
+        font_rows(ui, &mut edits, ("mark-font", tid.0), &mut s.font);
     });
     section(ui, "mark-type-graphics", t!("section-graphics"), |ui| {
         let arrows = [MarkArrow::Filled, MarkArrow::Narrow, MarkArrow::Open, MarkArrow::None];
@@ -538,6 +542,7 @@ fn level_head_sections(
             edits.add(&r);
             mm_row(ui, &mut edits, &t!("tag-line-size"), &mut text.size, (MIN_TEXT_SIZE, MAX_TEXT_SIZE));
         }
+        font_rows(ui, &mut edits, ("level-head-font", tid.0), &mut s.font);
     });
     section(ui, "level-head-type-graphics", t!("section-graphics"), |ui| {
         crate::dim_type_ui::weight_row(ui, &mut edits, &t!("mark-line-weight"), &mut s.line_weight);

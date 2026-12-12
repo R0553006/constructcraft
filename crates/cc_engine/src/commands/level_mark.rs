@@ -169,7 +169,7 @@ impl Command for LevelMarkTypeCreate {
         let id = edit(s, t!("tx-create-level-mark-type"), |e| {
             let id = ElementTypeId(e.alloc_id());
             let mut ty = new_type(id, self.name.clone(), e.project().measurement_system());
-            if let TypeData::LevelMark { text_size, datum: d, finished_suffix, raw_suffix } = &mut ty.data {
+            if let TypeData::LevelMark { text_size, datum: d, finished_suffix, raw_suffix, .. } = &mut ty.data {
                 *text_size = size.unwrap_or(*text_size);
                 *d = datum.unwrap_or(*d);
                 if let Some(text) = &self.finished_suffix {

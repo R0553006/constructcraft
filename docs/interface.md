@@ -642,6 +642,19 @@ The *MEP → Communications* group places racks and data outlets. They show in t
 - **Manage → Active Option** (the menu next to it, labelled with the option being edited) picks *Main Model* or an option: new elements go into it, and views that show its set automatically show it while it is being edited. It is not saved with the project.
 - The view's properties (plans, elevations, sections, 3D views, schedules) have a *Design Options* section with a row per set: *Automatic (primary option)* or a given option; it is read-only when the view's template controls it (the template manager has a *Design Options* row, off by default). An element's properties show its *Design Option* (main model or an option); doors, windows and other hosted elements show their host's, read-only. Elements of options a view does not show are left out of it entirely: they are not drawn, scheduled, joined with other walls or used to bound rooms.
 
+## Fonts in drawings
+
+Types that write text have *Font*, *Bold* and *Italic* in their **Type Properties**: text, dimension, tag, level mark, level head, section and elevation mark, grid and bar tag types. So do a schedule (*Appearance*) and each text of a title block or detail component (its properties in the editor).
+
+- **Default** draws text as drawings always were, and has no bold or italic. A font chosen by name looks the same on screen and in every export, and its own letter widths wrap, align and box the text.
+- The list shows each name in its own font: the fonts included with ConstructCraft first (Inter, IBM Plex Sans, IBM Plex Sans Condensed, Liberation Sans — as wide as Arial —, Architects Daughter, Source Serif 4 and IBM Plex Mono), then those installed on this computer. A font installed while the program is open is listed after a restart.
+- *Bold* and *Italic* are greyed out when the font does not have them.
+- The file keeps the font's name, not the font. On a computer that lacks it the text is drawn in Inter, and a message names the missing fonts when the project opens. The names stay in the file.
+- A **PDF** includes the characters used, when the font's license allows it; otherwise the text is in Inter and a message says so. **SVG** and **PNG** hold the text as shapes. **DXF** names the font in a text style, so the program that opens it needs the font installed.
+- Characters a font lacks (Chinese, Japanese, Korean, Lao or Thai, for example) come from the computer's other fonts.
+
+Titles of views on sheets, callout heads and room-by-room notes with no type of their own keep the default font.
+
 ## Sheets and title blocks
 
 A sheet's properties set its **number**, its **title block** (a title block type of the project, or *None* for blank paper), its **paper size** (A0 to A4, ANSI A to ANSI E, ARCH A to ARCH E1 and ARCH E, the project's own listed first; or *Custom* with a width × height between 50 and 5000 mm, in inches in imperial projects) with *Portrait* to put the long side up, and its **issue date** (typed as `YYYY-MM-DD`; *Today* fills it in). *Sheet Fields* lists the title block's per-sheet fields: type a value for this sheet, or leave the row empty to use the title block's own text, shown greyed. When a piece of the active sheet's title block cannot be drawn (an expression that does not resolve), the status bar names it.

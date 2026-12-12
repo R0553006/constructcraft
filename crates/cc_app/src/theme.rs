@@ -311,6 +311,26 @@ fn text_styles(scale: f32) -> std::collections::BTreeMap<TextStyle, FontId> {
     .into()
 }
 
+/// The interface's fonts and the drawing fonts `chosen`, each under its
+/// family: its own face, Inter's for the letters it lacks, then the interface's.
+pub fn fonts_with<'a>(chosen: impl Iterator<Item = (&'a cc_core::TextFont, &'a FontFamily)>) -> FontDefinitions {
+    let mut fonts = fonts();
+    let rest = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
+    for (font, family) in chosen {
+        let faces = [cc_views::text_fonts::face(font), cc_views::text_fonts::stand_in(font)];
+        let mut names = Vec::new();
+        for (i, face) in faces.into_iter().flatten().enumerate() {
+            let name = format!("{family}:{i}");
+            let data = FontData { font: Cow::Borrowed(face.data), index: face.index, tweak: Default::default() };
+            fonts.font_data.insert(name.clone(), Arc::new(data));
+            names.push(name);
+        }
+        names.extend(rest.iter().cloned());
+        fonts.families.insert(family.clone(), names);
+    }
+    fonts
+}
+
 fn fonts() -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
     fonts.font_data.insert(
