@@ -733,7 +733,16 @@ impl Session {
         match rec.last_mut() {
             // A value being dragged: keep its last state only.
             Some(last) if merge_key.is_some() && last.merge_key == merge_key && last.step.command == name => {
-                last.step = step;
+                let before = std::mem::replace(&mut last.step, step);
+                // Nudges add up: each one moves on from where the last left.
+                if name == <crate::commands::modify::ElementsNudge as crate::Command>::NAME {
+                    for axis in 0..2 {
+                        let sum = before.args["delta"][axis].as_f64().zip(last.step.args["delta"][axis].as_f64());
+                        if let Some((a, b)) = sum {
+                            last.step.args["delta"][axis] = serde_json::json!(a + b);
+                        }
+                    }
+                }
                 if let Some(m) = made {
                     last.made = Some(match last.made.take() {
                         Some(old) => crate::script::Made { ids: old.ids.start..m.ids.end, result: m.result },

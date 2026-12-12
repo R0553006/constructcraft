@@ -60,6 +60,7 @@ mod modify;
 mod modify3d;
 mod new_component_dialog;
 mod new_project_dialog;
+mod nudge;
 mod obj_ui;
 mod opening_handles;
 mod opening_place;

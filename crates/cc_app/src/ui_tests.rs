@@ -10594,3 +10594,148 @@ fn chosen_fonts_are_painted() {
     let last = *widths.borrow().last().unwrap();
     assert!((last - expected).abs() < 1.0, "the screen's width {last}, the drawing's {expected}");
 }
+
+/// Press an arrow key, with Shift when `far`.
+fn arrow(h: &mut Harness<'static, AppState>, key: egui::Key, far: bool) {
+    let modifiers = if far { egui::Modifiers::SHIFT } else { egui::Modifiers::NONE };
+    h.key_press_modifiers(modifiers, key);
+    h.run();
+}
+
+/// The arrow keys move what is selected in a 2D view, pictures too: a step
+/// that follows the zoom, ten with Shift, along the screen where the view is
+/// turned on it, each press an undo step.
+#[test]
+fn arrow_keys_nudge_the_selection() {
+    use glam::DVec2;
+    let mut state = sample_state();
+    let plan = state.project().views.values().find(|v| v.is_plan()).map(|v| v.id).unwrap();
+    let file = std::env::temp_dir().join(format!("cc-nudge-{}.svg", std::process::id()));
+    std::fs::write(&file, r##"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm"><rect width="20" height="10" fill="#c00"/></svg>"##)
+        .unwrap();
+    let picture = serde_json::json!({"path": file, "view": plan.0, "position": [1, 1], "width": 2});
+    let picture = state.session.execute("image_import", picture).unwrap()["id"].as_u64().unwrap();
+    let note = serde_json::json!({"view": plan.0, "position": [2, 2], "text": "Note"});
+    let note = state.session.execute("text_create", note).unwrap()["id"].as_u64().unwrap();
+    let (picture, note) = (cc_core::ElementId(picture), cc_core::ElementId(note));
+    state.active_view = Some(plan);
+    state.selection = [picture, note].into();
+    let at = |s: &AppState| {
+        let at = |id| match &s.project().element(id).unwrap().kind {
+            cc_core::ElementKind::CadImport(c) => c.placement().apply(DVec2::ZERO),
+            cc_core::ElementKind::Text(t) => t.position,
+            other => panic!("{other:?}"),
+        };
+        [at(picture), at(note)]
+    };
+    let mut h = themed_harness(state, egui::vec2(800.0, 600.0), egui::Theme::Light, move |ui, state| {
+        crate::canvas::show(ui, state, plan);
+    });
+    h.run();
+    let zoom = |h: &mut Harness<'static, AppState>, ppm: f64| {
+        let v = h.state_mut().view2d.get_mut(&plan).unwrap();
+        (v.ppm, v.fitted) = (ppm, true);
+        h.run();
+    };
+    // Far out a point on screen is 20 mm, close up 1 mm.
+    for (ppm, step) in [(50.0, 0.02), (1000.0, 0.001)] {
+        zoom(&mut h, ppm);
+        let before = at(h.state());
+        let depth = h.state().session.doc.undo_depth();
+        arrow(&mut h, egui::Key::ArrowRight, false);
+        arrow(&mut h, egui::Key::ArrowDown, true);
+        let moved = DVec2::new(step, -10.0 * step);
+        for (a, b) in before.into_iter().zip(at(h.state())) {
+            assert!((b - a).distance(moved) < 1e-9, "{ppm}: {}", b - a);
+        }
+        assert_eq!(h.state().session.doc.undo_depth(), depth + 2, "a step each");
+    }
+    assert_eq!(h.state().message, t!("msg-nudged", "distance" => "10 mm"));
+
+    // Held down: one undo step.
+    let depth = h.state().session.doc.undo_depth();
+    let before = at(h.state());
+    let down = |pressed| egui::Event::Key {
+        key: egui::Key::ArrowLeft,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    for _ in 0..4 {
+        h.input_mut().events.push(down(true));
+        h.run();
+    }
+    h.input_mut().events.push(down(false));
+    h.run();
+    assert!((at(h.state())[0] - before[0]).distance(DVec2::new(-0.004, 0.0)) < 1e-9);
+    assert_eq!(h.state().session.doc.undo_depth(), depth + 1);
+
+    // With another tool the keys are not the selection's.
+    let before = at(h.state());
+    h.state_mut().tool = crate::tools::Tool::Measure;
+    arrow(&mut h, egui::Key::ArrowRight, false);
+    assert_eq!(at(h.state()), before);
+    h.state_mut().tool = crate::tools::Tool::Select;
+
+    // A view turned on screen: right is right on the screen.
+    let turn = serde_json::json!({"view": plan.0, "crop": [[-20, -20], [20, 20]], "crop_settings": {"rotation": 90}});
+    h.state_mut().session.execute("view_set", turn).unwrap();
+    let view = h.state().project().view(plan).unwrap();
+    let turned = cc_views::view_turn(view);
+    assert!(turned.distance(DVec2::X) > 1.0);
+    zoom(&mut h, 1000.0);
+    let before = at(h.state());
+    arrow(&mut h, egui::Key::ArrowRight, false);
+    let moved = at(h.state())[1] - before[1];
+    assert!(turned.rotate(moved).distance(DVec2::new(0.001, 0.0)) < 1e-9, "{moved}");
+    let _ = std::fs::remove_file(file);
+}
+
+/// A section mark selected in a plan and a view placed on a sheet are
+/// nudged too.
+#[test]
+fn arrow_keys_nudge_section_marks_and_viewports() {
+    let mut state = sample_state();
+    let views = &state.project().views;
+    let plan = views.values().find(|v| v.is_plan()).map(|v| v.id).unwrap();
+    let section = views.values().find(|v| matches!(v.kind, cc_core::ViewKind::Section { .. })).map(|v| v.id).unwrap();
+    let sheet = views.values().find_map(|v| match &v.kind {
+        cc_core::ViewKind::Sheet { viewports, .. } if !viewports.is_empty() => Some(v.id),
+        _ => None,
+    });
+    let sheet = sheet.expect("the sample has a sheet with views");
+    state.active_view = Some(plan);
+    state.section_selection = Some(section);
+    let mut h =
+        themed_harness(state, egui::vec2(800.0, 600.0), egui::Theme::Light, move |ui, state| match state.active_view {
+            Some(v) if v == sheet => crate::sheet::show(ui, state, v),
+            Some(v) => crate::canvas::show(ui, state, v),
+            None => {}
+        });
+    h.run();
+    let line = |s: &AppState| match s.project().view(section).unwrap().kind {
+        cc_core::ViewKind::Section { start, end, .. } => (start, end),
+        _ => panic!("a section"),
+    };
+    let before = line(h.state());
+    arrow(&mut h, egui::Key::ArrowUp, true);
+    let after = line(h.state());
+    let moved = after.0 - before.0;
+    assert!(moved.y > 0.0 && moved.x.abs() < 1e-9 && (after.1 - before.1).distance(moved) < 1e-9, "{moved}");
+
+    h.state_mut().active_view = Some(sheet);
+    h.state_mut().section_selection = None;
+    h.state_mut().sheet_selection = Some((sheet, 0));
+    h.run();
+    let center = |s: &AppState| match &s.project().view(sheet).unwrap().kind {
+        cc_core::ViewKind::Sheet { viewports, .. } => viewports[0].center,
+        _ => panic!("a sheet"),
+    };
+    let before = center(h.state());
+    arrow(&mut h, egui::Key::ArrowLeft, false);
+    let near = center(h.state()) - before;
+    arrow(&mut h, egui::Key::ArrowLeft, true);
+    let far = center(h.state()) - before;
+    assert!(near.x < 0.0 && near.y == 0.0 && (far.x - 11.0 * near.x).abs() < 1e-9, "{near} {far}");
+}

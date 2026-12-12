@@ -12,6 +12,7 @@ use glam::DVec2;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 
 /// Refuse to edit a pinned element.
 pub(crate) fn not_pinned(p: &Project, id: ElementId) -> Result<()> {
@@ -85,6 +86,147 @@ impl Command for ElementsMove {
     fn run(self, s: &mut Session) -> Result<Value> {
         transform(s, &self.ids, PlanTransform::translate(point(self.delta)?), t!("tx-move"))
     }
+}
+
+/// Move elements as a view shows them: `delta` runs along the view's own
+/// right and up. In plans that is [`ElementsMove`]. In elevations and
+/// sections the elements of the model go along the view in plan and up or
+/// down in height: walls and columns whole, doors and windows within their
+/// wall (never under its base). What a view holds (text notes, dimensions,
+/// detail lines, pictures, imported drawings) moves in that view only. A
+/// dimension tied to elements that stay keeps measuring them: its line
+/// moves. Returns the elements `changed`, the pinned ones left
+/// (`pinned_skipped`) and those that cannot move this way (`skipped`).
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ElementsNudge {
+    /// The 2D view (id or name) the directions are of.
+    pub view: refs::Ref,
+    /// Element ids.
+    pub ids: Vec<u64>,
+    /// Displacement `[right, up]` in the view's coordinates, meters.
+    pub delta: Point,
+}
+
+impl Command for ElementsNudge {
+    const NAME: &'static str = "elements_nudge";
+    const KIND: CommandKind = CommandKind::Edit;
+    fn run(self, s: &mut Session) -> Result<Value> {
+        let p = s.project();
+        let view_id = refs::view(p, &self.view)?;
+        let view = p.view(view_id).ok_or_else(|| EngineError::not_found("view"))?;
+        let delta = point(self.delta)?;
+        // What the delta is to the model: a move in plan and a rise.
+        let model = match view.projection() {
+            Some(projection) => Some((projection.right * delta.x, delta.y)),
+            None => view.is_plan().then_some((delta, 0.0)),
+        };
+        let (free, pinned) = unpinned(p, refs::elements(p, &self.ids)?);
+        let moving: BTreeSet<ElementId> = free.iter().copied().collect();
+        let (mut flat, mut plan, mut skipped) = (Vec::new(), Vec::new(), Vec::new());
+        let mut kinds: Vec<(ElementId, ElementKind)> = Vec::new();
+        for id in free {
+            let Some(element) = p.element(id) else { continue };
+            match (element.owner_view(), model) {
+                (Some(owner), _) if owner != view_id => skipped.push(id),
+                (Some(_), _) => match &element.kind {
+                    ElementKind::Dimension(d) if tied(d, &moving) => match line_moved(d, delta) {
+                        Some(d) => kinds.push((id, ElementKind::Dimension(d))),
+                        None => skipped.push(id),
+                    },
+                    _ => flat.push(id),
+                },
+                (None, None) => skipped.push(id),
+                (None, Some((across, rise))) => {
+                    let hosted = element.as_hosted().is_some_and(|h| moving.contains(&h.host));
+                    // Doors and windows go up with their wall.
+                    let lifted = if rise == 0.0 || hosted { None } else { lifted(&element.kind, rise) };
+                    if across != DVec2::ZERO {
+                        plan.push(id);
+                    } else if lifted.is_none() && !hosted {
+                        skipped.push(id);
+                    }
+                    kinds.extend(lifted.map(|kind| (id, kind)));
+                }
+            }
+        }
+        let changed = edit(s, t!("tx-move"), |e| {
+            let mut changed: BTreeSet<ElementId> = BTreeSet::new();
+            // The kinds first: they were made from the elements as they are.
+            for (id, kind) in kinds {
+                if let Some(element) = e.element_mut(id) {
+                    element.kind = kind;
+                    changed.insert(id);
+                }
+            }
+            changed.extend(e.transform_elements(&flat, &PlanTransform::translate(delta)));
+            if let Some((across, _)) = model {
+                changed.extend(e.transform_elements(&plan, &PlanTransform::translate(across)));
+            }
+            Ok(changed.into_iter().collect::<Vec<_>>())
+        })?;
+        Ok(json!({
+            "changed": ids_json(&changed),
+            "pinned_skipped": ids_json(&pinned),
+            "skipped": ids_json(&skipped),
+        }))
+    }
+}
+
+/// Whether a dimension measures something that is not among `moving`.
+fn tied(d: &cc_core::Dimension, moving: &BTreeSet<ElementId>) -> bool {
+    d.clone().all_refs_mut().flatten().any(|r| r.element().is_none_or(|id| !moving.contains(&id)))
+}
+
+/// `d` with its line moved by `delta`, its ends where they are: away from
+/// them, or an angle's arc along its middle. `None` for a radius or a diameter.
+fn line_moved(d: &cc_core::Dimension, delta: DVec2) -> Option<Box<cc_core::Dimension>> {
+    let mut d = d.clone();
+    d.offset = match d.kind {
+        cc_core::DimensionKind::Angular { vertex, .. } => {
+            let ray = |p: DVec2| (p - vertex).normalize_or_zero();
+            let moved = d.offset + delta.dot((ray(d.a) + ray(d.b)).try_normalize()?);
+            if moved <= 0.0 {
+                return None;
+            }
+            moved
+        }
+        _ => d.offset + delta.dot(d.direction()?.perp()),
+    };
+    Some(Box::new(d))
+}
+
+/// `kind` moved up whole by `dz`; `None` for what has no height of its own
+/// (a wall with a profile or attached to a roof, what its host places).
+fn lifted(kind: &ElementKind, dz: f64) -> Option<ElementKind> {
+    let top = |top: &mut cc_core::WallTop| {
+        if let cc_core::WallTop::Level { offset, .. } = top {
+            *offset += dz;
+        }
+    };
+    let mut kind = kind.clone();
+    match &mut kind {
+        ElementKind::Wall(w) => {
+            if w.profile.is_some() || w.attach_top.is_some() {
+                return None;
+            }
+            w.base_offset += dz;
+            top(&mut w.top);
+        }
+        ElementKind::Column(c) => {
+            c.base_offset += dz;
+            top(&mut c.top);
+        }
+        ElementKind::Door(h) | ElementKind::Window(h) | ElementKind::Niche(h) | ElementKind::WallOpening(h) => {
+            h.sill_height = (h.sill_height + dz).max(h.sill_height.min(0.0));
+        }
+        ElementKind::Pipe(run) | ElementKind::Conduit(run) | ElementKind::CableTray(run) => {
+            run.start_offset += dz;
+            run.end_offset += dz;
+        }
+        _ => return raised(&kind, false, dz),
+    }
+    Some(kind)
 }
 
 /// Copy elements by `delta`; with `count` > 1, a linear array of that many
