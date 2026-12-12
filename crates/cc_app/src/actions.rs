@@ -460,22 +460,39 @@ pub fn save_component(state: &mut AppState, name: &str) {
     }
 }
 
-/// Load a `.ccomp` file: its types (and missing materials) join the project
-/// in one undo step, and the component tool picks the first type.
+/// Load a `.ccomp` file (or a SketchUp or STEP model): its types (and
+/// missing materials) join the project in one undo step, and the component
+/// tool picks the first type.
 pub fn load_component(state: &mut AppState) {
     let dialog = rfd::FileDialog::new()
         .add_filter(t!("file-filter-component"), &["ccomp"])
-        .add_filter(t!("file-filter-skp"), &["skp"]);
+        .add_filter(t!("file-filter-skp"), &["skp"])
+        .add_filter(t!("file-filter-step"), &["step", "stp"]);
     let Some(path) = dialog.pick_file() else { return };
     load_component_path(state, path);
 }
 
 /// Load the component file at `path` (see [`load_component`]).
 pub fn load_component_path(state: &mut AppState, path: std::path::PathBuf) {
-    let skp = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("skp"));
+    let is = |ext: &str| path.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext));
+    let (skp, step) = (is("skp"), is("step") || is("stp"));
     let file = path.clone();
     let run = move |s: &mut cc_engine::Session| {
-        if skp { s.run(io::SkpComponentLoad { path: file }) } else { s.run(io::ComponentLoad { path: file }) }
+        if skp {
+            s.run(io::SkpComponentLoad { path: file })
+        } else if step {
+            // The part as it comes, its pipe ports as connectors (edited in the component environment).
+            s.run(io::StepComponentLoad {
+                path: file,
+                name: None,
+                tolerance: None,
+                kind: None,
+                connectors: None,
+                system: None,
+            })
+        } else {
+            s.run(io::ComponentLoad { path: file })
+        }
     };
     let finish: crate::jobs::Finish = Box::new(|state, result, _| component_loaded(state, result));
     crate::jobs::start(state, t!("job-loading-component"), path, crate::jobs::Base::Current, run, finish);

@@ -402,7 +402,9 @@ fn run_prepare(plugin: &mut Plugin, cid: &str, item_id: &str, cache_root: &Path)
     let command = val
         .get("command")
         .and_then(Value::as_str)
-        .filter(|c| matches!(*c, "gltf_component_load" | "component_load" | "skp_component_load"))
+        .filter(|c| {
+            matches!(*c, "gltf_component_load" | "component_load" | "skp_component_load" | "step_component_load")
+        })
         .ok_or_else(|| "catalog prepare must return a component load command".to_string())?
         .to_string();
     let args = val.get("args").cloned().unwrap_or(Value::Null);

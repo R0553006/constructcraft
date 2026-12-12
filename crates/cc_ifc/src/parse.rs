@@ -74,7 +74,8 @@ impl Param {
 }
 
 /// An entity instance: upper-case type name and attributes. Complex
-/// (multi-type) instances are kept with an empty name.
+/// (multi-type) instances have an empty name and hold one
+/// `Typed(record, List(attributes))` per record (see [`Entity::record`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entity {
     pub name: String,
@@ -85,6 +86,26 @@ impl Entity {
     /// Attribute `i`, or `Null` when missing.
     pub fn arg(&self, i: usize) -> &Param {
         self.args.get(i).unwrap_or(&Param::Null)
+    }
+
+    /// The attributes of record `name` (upper case): those of a simple
+    /// instance of that type, or of that record of a complex instance.
+    pub fn record(&self, name: &str) -> Option<&[Param]> {
+        if self.name == name {
+            return Some(&self.args);
+        }
+        if !self.name.is_empty() {
+            return None;
+        }
+        self.args.iter().find_map(|r| match r {
+            Param::Typed(n, inner) if n == name => Some(inner.as_list()),
+            _ => None,
+        })
+    }
+
+    /// Whether it is of type `name`, or a complex instance with that record.
+    pub fn is(&self, name: &str) -> bool {
+        self.record(name).is_some()
     }
 }
 
@@ -188,9 +209,8 @@ pub fn parse(text: &str) -> Result<StepFile, ParseError> {
         p.expect(b'=')?;
         p.skip_ws();
         let entity = if p.peek() == Some(b'(') {
-            // Complex instance: (A(...) B(...)); kept unnamed.
-            p.value(0)?;
-            Entity { name: String::new(), args: Vec::new() }
+            // Complex instance: (A(...) B(...)); unnamed, one record per type.
+            Entity { name: String::new(), args: p.records()? }
         } else {
             let name = p.keyword();
             if name.is_empty() {
@@ -283,6 +303,27 @@ impl Parser<'_> {
             .ok()
             .and_then(|t| t.parse().ok())
             .ok_or_else(|| self.error("expected an integer"))
+    }
+
+    /// The records of a complex instance, `(A(...) B(...))`, each as
+    /// `Typed(name, List(attributes))`.
+    fn records(&mut self) -> Result<Vec<Param>, ParseError> {
+        self.expect(b'(')?;
+        let mut out = Vec::new();
+        loop {
+            self.skip_ws();
+            if self.peek() == Some(b')') {
+                self.i += 1;
+                return Ok(out);
+            }
+            let name = self.keyword();
+            if name.is_empty() {
+                return Err(self.error("expected a record name"));
+            }
+            self.skip_ws();
+            let args = self.args()?;
+            out.push(Param::Typed(name, Box::new(Param::List(args))));
+        }
     }
 
     /// A parenthesized attribute list.
@@ -495,7 +536,7 @@ DATA;
 /* a comment */
 #1=IFCCARTESIANPOINT((0.,1.5,-2.E-3));
 #2 = IFCWALL('2O2Fr$t4X7Zf8NOew3FLOH',$,'It''s T\\X2\\00E9\\X0\\rreo',*,.T.,(#1,#1),IFCLABEL('x'),12);
-#3=(IFCA(1)IFCB(2));
+#3=(IFCA()IFCB(2,3));
 #4=IFCX('\\X\\E9t\\S\\i','caf\u{e9}');
 ENDSEC;
 END-ISO-10303-21;
@@ -520,7 +561,11 @@ END-ISO-10303-21;
         assert_eq!(w.arg(6), &Param::Typed("IFCLABEL".into(), Box::new(Param::Str("x".into()))));
         assert_eq!(w.arg(7).as_f64(), Some(12.0));
         assert_eq!(w.arg(99), &Param::Null);
-        assert_eq!(f.get(3).unwrap().name, "");
+        let complex = f.get(3).unwrap();
+        assert_eq!(complex.name, "");
+        assert!(complex.is("IFCA") && !complex.is("IFCC"));
+        assert_eq!(complex.record("IFCB").map(<[Param]>::len), Some(2));
+        assert_eq!(complex.record("IFCA"), Some(&[][..]));
         assert_eq!(f.get(4).unwrap().arg(0).as_str(), Some("\u{e9}t\u{e9}"));
         assert_eq!(f.get(4).unwrap().arg(1).as_str(), Some("caf\u{e9}"));
         assert_eq!(f.of_type("IFCWALL").count(), 1);

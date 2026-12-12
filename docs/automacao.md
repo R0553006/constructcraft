@@ -1072,7 +1072,7 @@ ccad.catalog {
 }
 ```
 
-As funções do catálogo rodam numa thread própria, de modo que a janela continua respondendo enquanto elas baixam. Uma miniatura precisa ser um arquivo dentro do cache do plugin, com no máximo 4 MiB e 2048 pixels de lado; `prepare` precisa indicar `gltf_component_load`, `component_load` ou `skp_component_load` com um `path` dentro do cache do plugin, senão o aplicativo o recusa. Um catálogo declarado no `plugin.toml` que o `main.lua` não registra é um erro de carga, e `ccad.catalog` chamado depois é um erro. `ccad plugins` lista os `catalogs` e os `allowed_hosts` de cada plugin.
+As funções do catálogo rodam numa thread própria, de modo que a janela continua respondendo enquanto elas baixam. Uma miniatura precisa ser um arquivo dentro do cache do plugin, com no máximo 4 MiB e 2048 pixels de lado; `prepare` precisa indicar `gltf_component_load`, `component_load`, `skp_component_load` ou `step_component_load` com um `path` dentro do cache do plugin, senão o aplicativo o recusa. Um catálogo declarado no `plugin.toml` que o `main.lua` não registra é um erro de carga, e `ccad.catalog` chamado depois é um erro. `ccad plugins` lista os `catalogs` e os `allowed_hosts` de cada plugin.
 
 ### Desenvolvendo um plugin
 

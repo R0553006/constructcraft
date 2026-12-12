@@ -196,6 +196,7 @@ registry![
         io::ObjImport,
         io::GltfImport,
         io::GltfComponentLoad,
+        io::StepComponentLoad,
         io::IfcExport,
         io::GltfExport,
         io::SheetExport,

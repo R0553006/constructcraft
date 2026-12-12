@@ -1073,7 +1073,7 @@ ccad.catalog {
 }
 ```
 
-The catalog's functions run on a thread of their own, so the window keeps working while they download. A thumbnail must be a file inside the plugin's cache, at most 4 MiB and 2048 pixels a side; `prepare` must name `gltf_component_load`, `component_load` or `skp_component_load` with a `path` inside the plugin's cache, else the app refuses it. A catalog declared in `plugin.toml` that `main.lua` does not register is a load error, and `ccad.catalog` called later is an error. `ccad plugins` lists each plugin's `catalogs` and `allowed_hosts`.
+The catalog's functions run on a thread of their own, so the window keeps working while they download. A thumbnail must be a file inside the plugin's cache, at most 4 MiB and 2048 pixels a side; `prepare` must name `gltf_component_load`, `component_load`, `skp_component_load` or `step_component_load` with a `path` inside the plugin's cache, else the app refuses it. A catalog declared in `plugin.toml` that `main.lua` does not register is a load error, and `ccad.catalog` called later is an error. `ccad plugins` lists each plugin's `catalogs` and `allowed_hosts`.
 
 ### Developing a plugin
 

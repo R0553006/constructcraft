@@ -35,6 +35,7 @@ pub mod rvt;
 pub mod script;
 mod session;
 pub mod skp;
+pub mod step;
 
 pub mod commands;
 

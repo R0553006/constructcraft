@@ -875,6 +875,130 @@ impl Command for GltfComponentLoad {
     }
 }
 
+/// Load a STEP part (.step or .stp: the solids and surface models of
+/// AP203, AP214 and AP242 files, an assembly's parts where it places them)
+/// as one component type, ready to place like any component. Its curved
+/// faces are tessellated within `tolerance` and scaled from the file's
+/// length unit to meters, the file's origin as the insertion point and its
+/// Z axis up; each surface color makes a material. Pipe ports are found
+/// where a circular hole in a flat face opens into a cylindrical bore of
+/// the same diameter, and each gets a connector at its center, facing out
+/// of the face (the nearest of the six connector directions), with the
+/// bore's diameter; change or remove them with `component_connector_set`
+/// and `component_connector_remove`.
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StepComponentLoad {
+    /// Path of the .step or .stp file.
+    pub path: PathBuf,
+    /// Component type name (default: the file stem).
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Largest distance between the triangles and the curved surfaces, meters (default 0.0002, from 0.000001 to 0.05).
+    #[serde(default)]
+    pub tolerance: Option<f64>,
+    /// Component kind: `furniture`, `casework`, `plumbing`, `lighting`, `electrical`, or `generic` (default).
+    #[serde(default)]
+    pub kind: Option<String>,
+    /// Add a connector at each pipe port found (default true).
+    #[serde(default)]
+    pub connectors: Option<bool>,
+    /// Kind of system of those connectors: `cold_water` (default), `hot_water`, `sanitary`, `vent`,
+    /// `rainwater`, `power` or `lighting`.
+    #[serde(default)]
+    pub system: Option<String>,
+}
+
+/// A length in meters as the text of an expression.
+fn meters_text(x: f64) -> String {
+    let text = format!("{:.6}", if x.abs() < 5e-7 { 0.0 } else { x });
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    if text.is_empty() || text == "-" { "0".into() } else { text.to_string() }
+}
+
+/// The connector direction nearest `normal`.
+fn nearest_direction(normal: glam::DVec3) -> cc_core::component::ConnectorDirection {
+    use cc_core::component::ConnectorDirection;
+    ConnectorDirection::ALL
+        .into_iter()
+        .max_by(|a, b| a.vector().dot(normal).total_cmp(&b.vector().dot(normal)))
+        .unwrap_or_default()
+}
+
+impl Command for StepComponentLoad {
+    const NAME: &'static str = "step_component_load";
+    const KIND: CommandKind = CommandKind::Edit;
+    const READS_FILES: bool = true;
+    fn run(self, s: &mut Session) -> Result<Value> {
+        use crate::step::StepError;
+        s.require_read("path", &self.path)?;
+        let tolerance = refs::finite(self.tolerance.unwrap_or(0.0002), "tolerance")?;
+        if !(1e-6..=0.05).contains(&tolerance) {
+            return Err(EngineError::invalid("tolerance must be between 0.000001 and 0.05 meters"));
+        }
+        let kind = parse_component_kind(self.kind.as_deref())?;
+        let system = self.system.as_deref().map(super::mep::parse_kind).transpose()?.unwrap_or_default();
+        if std::fs::metadata(&self.path)?.len() > crate::step::MAX_BYTES {
+            return Err(EngineError::rejected(t!("err-step-too-large")));
+        }
+        let bytes = std::fs::read(&self.path)?;
+        let stem = file_stem(&self.path);
+        let name = self.name.as_deref().map(str::trim).filter(|n| !n.is_empty()).unwrap_or(&stem).to_string();
+        let model =
+            guard(|| crate::step::convert(&String::from_utf8_lossy(&bytes), &name, tolerance))?.map_err(|e| {
+                EngineError::rejected(match e {
+                    StepError::Invalid(detail) => t!("err-step-invalid", "detail" => detail),
+                    StepError::TooLarge => t!("err-step-too-large"),
+                })
+            })?;
+        let mut conv = model.converted;
+        let Some(ty) = conv.types.first_mut() else {
+            return Err(EngineError::rejected(t!("err-step-empty")));
+        };
+        ty.def.kind = kind;
+        let mut connectors = Vec::new();
+        if self.connectors.unwrap_or(true) {
+            for (i, port) in model.ports.iter().take(crate::commands::component_connector::MAX_CONNECTORS).enumerate() {
+                let direction = nearest_direction(port.normal);
+                ty.def.connectors.push(cc_core::component::ComponentConnector {
+                    name: format!("Port{}", i + 1),
+                    system,
+                    x: meters_text(port.center.x),
+                    y: meters_text(port.center.y),
+                    z: meters_text(port.center.z),
+                    direction,
+                    diameter: meters_text(port.diameter),
+                });
+                connectors.push(json!({
+                    "name": format!("Port{}", i + 1),
+                    "position": [port.center.x, port.center.y, port.center.z],
+                    "normal": [port.normal.x, port.normal.y, port.normal.z],
+                    "direction": crate::commands::component_connector::direction_name(direction),
+                    "diameter": port.diameter,
+                }));
+            }
+        }
+        let faces = conv.faces;
+        let (types, component, materials) = edit(s, t!("tx-load-component"), |e| {
+            let (types, materials) = add_skp_types(e, conv);
+            let component =
+                types.first().and_then(|id| e.project().element_type(*id)).map(|t| t.name.clone()).unwrap_or_default();
+            Ok((types.iter().map(|t| t.0).collect::<Vec<_>>(), component, materials))
+        })?;
+        Ok(json!({
+            "component": component,
+            "types": types,
+            "materials": materials,
+            "faces": faces,
+            "solids": model.solids,
+            "skipped_faces": model.skipped,
+            "unit": model.unit,
+            "ports": model.ports.len(),
+            "connectors": connectors,
+        }))
+    }
+}
+
 fn parse_component_kind(raw: Option<&str>) -> Result<cc_core::ComponentKind> {
     use cc_core::ComponentKind;
     let Some(s) = raw.map(str::trim).filter(|s| !s.is_empty()) else {

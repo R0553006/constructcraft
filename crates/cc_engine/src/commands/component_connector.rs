@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 /// Most connectors of a component.
-const MAX_CONNECTORS: usize = 64;
+pub(crate) const MAX_CONNECTORS: usize = 64;
 
 /// Names of the connector directions in commands.
 pub const DIRECTIONS: [(&str, ConnectorDirection); 6] = [

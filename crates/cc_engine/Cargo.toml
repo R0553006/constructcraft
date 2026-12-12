@@ -20,6 +20,7 @@ cc_cad.workspace = true
 cc_skp.workspace = true
 cc_rvt = { workspace = true, optional = true }
 glam.workspace = true
+spade.workspace = true
 png.workspace = true
 draco-core.workspace = true
 sha2.workspace = true
