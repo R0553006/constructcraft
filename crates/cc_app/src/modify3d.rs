@@ -702,14 +702,19 @@ fn push_pull(ctx: &Ctx, state: &mut AppState) {
 /// element to move; it moves in plan onto the reference, whatever its level.
 fn align(ctx: &Ctx, state: &mut AppState) {
     let Some(cursor) = ctx.resp.hover_pos() else { return };
-    let hit = pick_element(state, ctx.view_id, ctx.frame.ray(cursor))
-        .filter(|(id, h)| crate::modify::align_line(state, *id, h.truncate()).is_some());
-    let line = |id: ElementId, at: DVec2| match crate::modify::align_line(state, id, at)?.path {
+    let first = state.interaction.targets.first().copied();
+    let first_pick = state.interaction.points.first().copied();
+    // Once the reference is picked, only what can go onto its line.
+    let onto = first.zip(first_pick).and_then(|(r, rp)| crate::modify::align_line(state, r, rp, None)).map(|l| l.path);
+    let taken = |id: ElementId, at: DVec2| {
+        crate::modify::align_line(state, id, at, onto.as_ref().filter(|_| Some(id) != first))
+    };
+    let hit =
+        pick_element(state, ctx.view_id, ctx.frame.ray(cursor)).filter(|(id, h)| taken(*id, h.truncate()).is_some());
+    let line = |id: ElementId, at: DVec2| match taken(id, at)?.path {
         cc_core::wall_ops::Path::Line(a, b) => Some((a, b)),
         _ => None,
     };
-    let first = state.interaction.targets.first().copied();
-    let first_pick = state.interaction.points.first().copied();
     if let (Some(r), Some(rp)) = (first, first_pick)
         && let Some((a, b)) = line(r, rp)
     {

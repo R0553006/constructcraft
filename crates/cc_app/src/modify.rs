@@ -414,9 +414,14 @@ fn linear_at(state: &AppState, drawing: &Drawing2D, raw: DVec2, tol: f64) -> Opt
 }
 
 /// What Align uses of element `id` picked at `at` in plan, as the engine
-/// does: the side, the line or the center nearest to the pick.
-pub(crate) fn align_line(state: &AppState, id: ElementId, at: DVec2) -> Option<AlignLine> {
-    cc_engine::align::in_plan(state.project(), state.session.geom(), None, id, at)
+/// does: the side, the line or the center nearest to the pick; of the
+/// element that moves `onto` a reference, only what can go onto it.
+pub(crate) fn align_line(state: &AppState, id: ElementId, at: DVec2, onto: Option<&Path>) -> Option<AlignLine> {
+    let (project, geom) = (state.project(), state.session.geom());
+    match onto {
+        Some(onto) => cc_engine::align::moved_in_plan(project, geom, None, id, at, onto),
+        None => cc_engine::align::in_plan(project, geom, None, id, at),
+    }
 }
 
 /// The active view when it is an elevation or a section (looking level),
@@ -429,31 +434,41 @@ fn level_view(state: &AppState) -> Option<cc_core::ViewId> {
 
 /// What Align uses when `id` is picked at `at` in a 2D view: in an
 /// elevation or a section by what is drawn there, in plan as [`align_line`]
-/// and by the lines the view holds.
-fn align_line_2d(state: &AppState, drawing: &Drawing2D, id: ElementId, at: DVec2) -> Option<AlignLine> {
-    match level_view(state) {
-        Some(_) => cc_engine::align::in_view(state.project(), drawing, id, at),
-        None => cc_engine::align::in_plan(state.project(), state.session.geom(), Some(drawing), id, at),
+/// and by the lines the view holds; of the element that moves `onto` a
+/// reference in plan, only what can go onto it.
+fn align_line_2d(
+    state: &AppState,
+    drawing: &Drawing2D,
+    id: ElementId,
+    at: DVec2,
+    onto: Option<&Path>,
+) -> Option<AlignLine> {
+    let (project, geom) = (state.project(), state.session.geom());
+    match (level_view(state), onto) {
+        (Some(_), _) => cc_engine::align::in_view(project, drawing, id, at),
+        (None, Some(onto)) => cc_engine::align::moved_in_plan(project, geom, Some(drawing), id, at, onto),
+        (None, None) => cc_engine::align::in_plan(project, geom, Some(drawing), id, at),
     }
 }
 
-/// The element a click at `at` takes for Align, leaving out `but`, and what
-/// it takes of it: the nearest side, line or center, also the center of an
-/// object no line or fill of which is under the pointer. Among what lies
-/// about as near, the one a click selects first.
+/// The element a click at `at` takes for Align, leaving out the reference
+/// `but`, and what it takes of it: the nearest side, line or center, also
+/// the center of an object no line or fill of which is under the pointer;
+/// once the reference's line `onto` is picked, only what can go onto it.
+/// Among what lies about as near, the one a click selects first.
 pub(crate) fn align_pick(
     state: &AppState,
     drawing: &Drawing2D,
     at: DVec2,
     tol: f64,
-    but: Option<ElementId>,
+    (but, onto): (Option<ElementId>, Option<&Path>),
 ) -> Option<(ElementId, AlignLine)> {
     let hits = drawing.hits_at(at, tol);
     let around = drawing.around(at, tol).into_iter().filter(|id| !hits.contains(id));
     let ids = hits.iter().map(|id| (*id, true)).chain(around.map(|id| (id, false)));
     let mut best: Option<(f64, ElementId, AlignLine)> = None;
     for (id, hit) in ids.filter(|(id, _)| Some(*id) != but) {
-        let Some(line) = align_line_2d(state, drawing, id, at) else { continue };
+        let Some(line) = align_line_2d(state, drawing, id, at, onto) else { continue };
         let distance = line.distance(at);
         if (hit || (line.center && distance <= tol)) && best.as_ref().is_none_or(|(d, ..)| distance < d - tol * 0.25) {
             best = Some((distance, id, line));
@@ -503,7 +518,7 @@ fn align_feedback(
     let first = state.interaction.targets.first().copied();
     let first_pick = state.interaction.points.first().copied();
     if let (Some(r), Some(rp)) = (first, first_pick)
-        && let Some(line) = align_line_2d(state, drawing, r, rp)
+        && let Some(line) = align_line_2d(state, drawing, r, rp, None)
     {
         if let Path::Line(a, b) = line.path {
             let reach = (painter.clip_rect().size().length() as f64 / xf.scale.max(1e-9)).max(1.0);
@@ -823,8 +838,15 @@ fn pick_tool(resp: &Response, painter: &Painter, state: &mut AppState, xf: &Xf, 
     let tol = 6.0 / xf.scale;
     let hovered = linear_at(state, drawing, raw, tol);
     let first = state.interaction.targets.first().copied();
-    // Align takes whatever has a side, a line or a center.
-    let aligned = (*tool == Tool::Align).then(|| align_pick(state, drawing, raw, tol, first)).flatten();
+    // Align takes whatever has a side, a line or a center, once the
+    // reference is picked what can go onto its line.
+    let aligned = (*tool == Tool::Align)
+        .then(|| {
+            let first_pick = state.interaction.points.first().copied();
+            let onto = first.zip(first_pick).and_then(|(r, rp)| align_line_2d(state, drawing, r, rp, None));
+            align_pick(state, drawing, raw, tol, (first, onto.map(|l| l.path).as_ref()))
+        })
+        .flatten();
     let hovered_id = match tool {
         Tool::Align => aligned.map(|a| a.0),
         _ => hovered.map(|h| h.0),

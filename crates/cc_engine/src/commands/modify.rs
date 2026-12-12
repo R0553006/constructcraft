@@ -1076,9 +1076,10 @@ impl Command for ElementOffset {
 /// line picked on the reference: a face or side, the center of a wall or an
 /// object, a grid, a detail line or a line of an imported drawing (or the
 /// location line of an element picked without a point). When the two are not
-/// parallel the element first turns about the picked point of its edge. An
-/// arc wall moves onto the circle of a concentric arc wall (its radius
-/// changes). Alignment is in plan, so the elements may be on different
+/// parallel the element first turns about the picked point of its edge; a
+/// door, window or opening only slides along its (straight) wall. An arc
+/// wall or beam moves by the arc picked of it (its middle or a face) onto
+/// a concentric arc (its radius changes). Alignment is in plan, so the elements may be on different
 /// levels (a column above onto the face of the column below). With `view`
 /// an elevation or a section, the picks are points of that view and the
 /// lines those drawn there: by vertical lines (a wall's face cut, a beam's
@@ -1111,24 +1112,30 @@ pub struct ElementAlign {
 }
 
 /// The line of element `id` that Align uses in plan: the one of
-/// [`crate::align::in_plan`] with a pick, else its location line.
+/// [`crate::align::in_plan`] with a pick (of what can go `onto` the
+/// reference, [`crate::align::moved_in_plan`], for the element that moves),
+/// else its location line.
 fn align_path(
     project: &Project,
     geom: &cc_geom::ModelGeometry,
     drawing: Option<&cc_views::Drawing2D>,
-    id: ElementId,
-    pick: Option<DVec2>,
+    (id, pick): (ElementId, Option<DVec2>),
+    onto: Option<&cc_core::wall_ops::Path>,
 ) -> Option<cc_core::wall_ops::Path> {
-    let picked = pick.and_then(|at| crate::align::in_plan(project, geom, drawing, id, at)).map(|l| l.path);
-    picked.or_else(|| project.element(id).and_then(cc_core::wall_ops::path_of))
+    let picked = pick.and_then(|at| match onto {
+        Some(onto) => crate::align::moved_in_plan(project, geom, drawing, id, at, onto),
+        None => crate::align::in_plan(project, geom, drawing, id, at),
+    });
+    picked.map(|l| l.path).or_else(|| project.element(id).and_then(cc_core::wall_ops::path_of))
 }
 
 /// Where a door, window or opening moves along its wall so that the point
-/// `on` of it comes onto the line through `r0` along `v`.
+/// `on` of it comes onto the line through `r0` along `v`. One on an arc or
+/// spline wall is refused.
 fn slide(p: &Project, id: ElementId, on: DVec2, (r0, v): (DVec2, DVec2)) -> Result<Option<PlanTransform>> {
-    let Some(host) = p.element(id).and_then(|e| e.as_hosted()).map(|h| h.host) else { return Ok(None) };
-    let wall = p.element(host).and_then(|e| e.as_wall()).ok_or_else(|| EngineError::not_found("wall"))?;
-    let (dir, n) = (wall.direction(), v.perp());
+    let Some(dir) = crate::align::slide_direction(p, id) else { return Ok(None) };
+    let dir = dir.ok_or(cc_core::wall_ops::EditError::Curved)?;
+    let n = v.perp();
     let across = dir.dot(n);
     if across.abs() < 1e-6 {
         return Err(cc_core::wall_ops::EditError::Parallel.into());
@@ -1182,16 +1189,23 @@ impl Command for ElementAlign {
         }
         s.geometry();
         let (project, geom, drawing) = (&s.doc.project, s.geom(), drawing.as_deref());
-        let reference = align_path(project, geom, drawing, reference_id, reference_pick).ok_or_else(|| {
+        let reference = align_path(project, geom, drawing, (reference_id, reference_pick), None).ok_or_else(|| {
             EngineError::invalid(format!(
                 "element {} has no line: give reference_pick near the edge to align to",
                 self.reference
             ))
         })?;
-        let moved = align_path(project, geom, drawing, id, pick);
-        // Arc walls onto concentric arcs.
-        if let (Some(Path::Arc(_)), Path::Arc(_)) = (&moved, &reference) {
-            edit(s, t!("tx-align"), |e| Ok(e.align_to(id, reference)?))?;
+        let moved = align_path(project, geom, drawing, (id, pick), Some(&reference));
+        // Arc walls onto concentric arcs: the arc picked (its middle or a
+        // face) lands on the reference, so the location line goes as far.
+        if let (Some(Path::Arc(m)), Path::Arc(r)) = (&moved, &reference) {
+            let location = project.element(id).and_then(cc_core::wall_ops::path_of);
+            let radius = match location {
+                Some(Path::Arc(c)) => r.radius + c.radius - m.radius,
+                _ => r.radius,
+            };
+            let onto = Path::Arc(cc_core::arc::Arc { radius, ..*r });
+            edit(s, t!("tx-align"), |e| Ok(e.align_to(id, onto)?))?;
             return Ok(super::created(s, id));
         }
         align_flat(s, id, moved, pick, reference)
@@ -1298,8 +1312,8 @@ impl Command for SectionAlign {
         let drawing = plan.and_then(|v| s.drawing(v));
         s.geometry();
         let drawing = drawing.as_deref();
-        let reference =
-            align_path(&s.doc.project, s.geom(), drawing, reference_id, reference_pick).ok_or_else(|| {
+        let reference = align_path(&s.doc.project, s.geom(), drawing, (reference_id, reference_pick), None)
+            .ok_or_else(|| {
                 EngineError::invalid(format!(
                     "element {} has no line: give reference_pick near the edge to align to",
                     self.reference
@@ -1388,10 +1402,14 @@ fn raised(kind: &ElementKind, top: bool, dz: f64) -> Option<ElementKind> {
 }
 
 /// Align in an elevation or a section: the line of `id` nearest to its pick
-/// goes onto the line of the reference nearest to its pick. Vertical lines
-/// move the element in plan along the view's horizontal axis; horizontal
-/// ones raise or lower it ([`raised`]: the top or the bottom picked, of a
-/// wall or a column).
+/// (a side drawn there or its middle, [`crate::align::in_view`]) goes onto
+/// the line of the reference nearest to its pick. What the view itself
+/// holds (detail lines, regions, pictures) moves on the view's sheet
+/// ([`align_flat`]). Otherwise vertical lines move the element in plan
+/// along the view's horizontal axis; horizontal ones raise or lower it
+/// ([`align_height`]): by its middle the element goes up or down whole
+/// ([`lifted`]), by its top or bottom a wall or a column stretches
+/// ([`raised`]), and a door, window or opening moves its sill.
 fn align_in_view(
     s: &mut Session,
     view: cc_core::ViewId,
