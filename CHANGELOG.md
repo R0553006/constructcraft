@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Shift** while dragging the end grip of a section mark holds the end on the section's own line, at whatever angle it runs, as it does for walls: the line only gets longer or shorter and the cut keeps its plane. It used to lock the line horizontal or vertical.
 - Dragging the end grip of a wall moves that wall alone; hold **Alt** to take the walls joined at that end along, as every drag did before. A small label says so when the pointer rests on such a grip for 1.5 seconds, and the preview shows the joined walls while Alt is held. `element_move_end` still takes the joined walls along unless `joined` is false.
 ### Added
 
