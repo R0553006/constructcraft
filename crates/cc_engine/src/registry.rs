@@ -373,6 +373,7 @@ registry![
     "Modifying elements" => [
         modify::ElementsDelete,
         modify::ElementsMove,
+        modify::ElementsNudge,
         modify::ElementsCopy,
         modify::ElementsRotate,
         modify::ElementsMirror,
