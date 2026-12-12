@@ -401,6 +401,7 @@ pub(crate) fn mesh_definition(
                 void: false,
                 plan_only: false,
                 detail: Default::default(),
+                visible: String::new(),
             }
         })
         .collect();

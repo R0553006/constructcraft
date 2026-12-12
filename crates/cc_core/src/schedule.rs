@@ -111,6 +111,8 @@ pub enum ScheduleField {
     BoltCount,
     /// Bolt diameter of a connection.
     BoltDiameter,
+    /// The gap between a property line's end and its start (see [`crate::property_line`]).
+    Misclosure,
     /// Inside diameter of a pipe (its series row's, else its type's own).
     InsideDiameter,
     /// The pipe series of a pipe's type.
@@ -201,6 +203,7 @@ impl ScheduleField {
             ScheduleField::PlateMass => "col-plate-mass",
             ScheduleField::BoltCount => "col-bolt-count",
             ScheduleField::BoltDiameter => "col-bolt-diameter",
+            ScheduleField::Misclosure => "col-misclosure",
         }
     }
 
@@ -285,6 +288,7 @@ impl ScheduleField {
             }
             Category::Topography => &[F::Area, F::Volume, F::Material, F::CutVolume, F::FillVolume],
             Category::Pad => &[F::Elevation, F::Area, F::CutVolume, F::FillVolume],
+            Category::PropertyLine => &[F::Area, F::Perimeter, F::Misclosure],
             Category::Pipe => &[
                 F::Diameter,
                 F::InsideDiameter,
@@ -329,6 +333,7 @@ impl ScheduleField {
                 ];
             }
             Category::Grid
+            | Category::RoomSeparator
             | Category::Level
             | Category::Dimension
             | Category::Text
@@ -405,7 +410,9 @@ impl ScheduleField {
             }
             Category::Topography => vec![F::Mark, F::Type, F::Level, F::Area, F::Volume],
             Category::Pad => vec![F::Mark, F::Type, F::Level, F::Elevation, F::Area, F::CutVolume, F::FillVolume],
+            Category::PropertyLine => vec![F::Mark, F::Area, F::Perimeter, F::Misclosure, F::Comments],
             Category::Grid
+            | Category::RoomSeparator
             | Category::Level
             | Category::Dimension
             | Category::Text
@@ -469,6 +476,10 @@ pub struct ScheduleDef {
 pub const MAX_BENDING_PARTITIONS: usize = 100;
 /// Largest waste a bending schedule adds, percent.
 pub const MAX_WASTE_PERCENT: f64 = 100.0;
+/// Smallest and largest height of a bending schedule's rows with a sketch,
+/// paper millimeters.
+pub const MIN_BENDING_ROW: f64 = 4.0;
+pub const MAX_BENDING_ROW: f64 = 50.0;
 
 /// What a bending schedule shows: one row per bar mark (mark, diameter,
 /// grade, shape sketch with its dimensions, length of one bar, count, total
@@ -486,6 +497,10 @@ pub struct BendingOptions {
     pub group_by_partition: bool,
     /// Waste added in the summary, percent (none: no waste columns).
     pub waste_percent: Option<f64>,
+    /// Height of every row with a sketch on paper, millimeters (none: each
+    /// row as its sketch needs, a straight bar's compact).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row_height: Option<f64>,
 }
 
 impl BendingOptions {
@@ -499,6 +514,9 @@ impl BendingOptions {
         }
         if self.waste_percent.is_some_and(|w| !(w.is_finite() && (0.0..=MAX_WASTE_PERCENT).contains(&w))) {
             return Some(format!("waste_percent must be between 0 and {MAX_WASTE_PERCENT}"));
+        }
+        if self.row_height.is_some_and(|h| !Self::row_height_valid(h)) {
+            return Some(format!("row_height must be between {MIN_BENDING_ROW} and {MAX_BENDING_ROW} mm"));
         }
         None
     }
@@ -517,7 +535,15 @@ impl BendingOptions {
             self.waste_percent = None;
             n += 1;
         }
+        if self.row_height.is_some_and(|h| !Self::row_height_valid(h)) {
+            self.row_height = None;
+            n += 1;
+        }
         n
+    }
+
+    fn row_height_valid(h: f64) -> bool {
+        h.is_finite() && (MIN_BENDING_ROW..=MAX_BENDING_ROW).contains(&h)
     }
 
     /// Whether a set of `partition` is shown.

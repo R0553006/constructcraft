@@ -1422,6 +1422,23 @@ impl Project {
         self.elements.values().filter(|e| e.paints.iter().any(|p| p.material == name)).map(|e| e.id).collect()
     }
 
+    /// Masses given material `name` of their own.
+    pub fn material_mass_users(&self, name: &str) -> Vec<ElementId> {
+        self.elements
+            .values()
+            .filter(|e| matches!(&e.kind, crate::ElementKind::Mass(m) if m.material.as_deref() == Some(name)))
+            .map(|e| e.id)
+            .collect()
+    }
+
+    /// The main material of element `e`: a mass's own material, else its type's.
+    pub fn element_material<'a>(&'a self, e: &'a crate::Element) -> &'a str {
+        match &e.kind {
+            crate::ElementKind::Mass(crate::mass::Mass { material: Some(m), .. }) => m,
+            _ => self.element_type(e.type_id).map_or("", |t| t.main_material()),
+        }
+    }
+
     /// Doors and windows hosted by `wall`.
     pub fn hosted_by(&self, wall: ElementId) -> impl Iterator<Item = &Element> {
         self.elements.values().filter(move |e| e.as_hosted().is_some_and(|h| h.host == wall))
@@ -1517,6 +1534,21 @@ impl Project {
 
     pub fn line_style(&self, id: crate::LineStyleId) -> Option<&crate::LineStyleDef> {
         self.line_styles.get(&id)
+    }
+
+    /// The section mark types whose section line is drawn with a project line style.
+    pub fn line_style_mark_types(&self, id: crate::LineStyleId) -> Vec<crate::ElementTypeId> {
+        let wanted = Some(crate::LineStyleRef::Project(id));
+        self.types
+            .values()
+            .filter(|t| matches!(&t.data, TypeData::ViewMark { style, .. } if style.line_style == wanted))
+            .map(|t| t.id)
+            .collect()
+    }
+
+    /// How many things use a project line style: detail lines, regions and section mark types.
+    pub fn line_style_use_count(&self, id: crate::LineStyleId) -> usize {
+        self.line_style_users(id).len() + self.line_style_mark_types(id).len()
     }
 
     /// The detail lines and regions drawn with a project line style.

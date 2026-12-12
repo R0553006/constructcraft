@@ -51,6 +51,10 @@ pub enum ElementKind {
     Ceiling(Ceiling),
     Roof(Roof),
     Room(Room),
+    /// A line in plan that bounds rooms like a wall, with no body.
+    RoomSeparator(RoomSeparator),
+    /// The boundary of a lot on the site: a chain of lines and arcs (see [`crate::property_line`]).
+    PropertyLine(crate::property_line::PropertyLine),
     Grid(Grid),
     Dimension(Box<Dimension>),
     Text(Box<TextNote>),
@@ -126,6 +130,8 @@ impl Element {
             ElementKind::Ceiling(_) => Category::Ceiling,
             ElementKind::Roof(_) => Category::Roof,
             ElementKind::Room(_) => Category::Room,
+            ElementKind::RoomSeparator(_) => Category::RoomSeparator,
+            ElementKind::PropertyLine(_) => Category::PropertyLine,
             ElementKind::Grid(_) => Category::Grid,
             ElementKind::Dimension(_) => Category::Dimension,
             ElementKind::Text(_) => Category::Text,
@@ -369,6 +375,11 @@ impl Element {
                 r.footprint.iter_mut().chain(r.holes.iter_mut().flatten()).for_each(|p| *p += delta)
             }
             ElementKind::Room(r) => r.position += delta,
+            ElementKind::RoomSeparator(l) => {
+                l.start += delta;
+                l.end += delta;
+            }
+            ElementKind::PropertyLine(l) => l.translate(delta),
             ElementKind::Grid(g) => {
                 g.start += delta;
                 g.end += delta;
@@ -900,6 +911,30 @@ pub struct Room {
     pub name: String,
     /// Height of the room above its level (upper limit).
     pub height: f64,
+}
+
+/// A room separation line: a straight line on its level that bounds rooms
+/// exactly like a room-bounding wall (a room on either side stops at it),
+/// for spaces open to each other that are separate rooms. It has no height
+/// and no body: plans of its level draw it as a thin line, and nothing
+/// else shows or exports it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct RoomSeparator {
+    pub start: DVec2,
+    pub end: DVec2,
+}
+
+impl RoomSeparator {
+    /// Shortest line kept, meters.
+    pub const MIN_LENGTH: f64 = 1e-3;
+
+    pub fn length(&self) -> f64 {
+        self.start.distance(self.end)
+    }
+
+    pub fn is_valid(&self) -> bool {
+        self.start.is_finite() && self.end.is_finite() && self.length() >= Self::MIN_LENGTH
+    }
 }
 
 /// A named grid line (datum), shown in every plan, and in the elevations

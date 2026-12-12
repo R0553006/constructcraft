@@ -7,6 +7,7 @@
 pub mod arc;
 pub mod bar_marks;
 pub mod bar_tag;
+pub mod bearing;
 pub mod bracing;
 pub mod browser;
 pub mod cad;
@@ -59,6 +60,7 @@ pub mod profile_sweep;
 pub mod profiles_project;
 mod project;
 pub mod properties;
+pub mod property_line;
 pub mod ramp;
 pub mod raster;
 pub mod recovery;
@@ -115,8 +117,9 @@ pub use document::{Document, EditCtx, ElementChanges, HistoryMark, Transaction};
 pub use element::{
     AnchorHook, Anchorage, BarEnd, BarFace, BaseSupport, Beam, BeamLateral, BeamVertical, Ceiling, Column, Component,
     Dimension, DimensionKind, Element, ElementKind, FaceBars, Floor, Foundation, FoundationShape, Grid, Hosted, Leader,
-    LeaderSymbol, LocationLine, Railing, Ramp, Rebar, RebarLayout, Roof, RoofShape, Room, ShapedRebar, SpacingZone,
-    Splice, Stagger, Stair, StirrupHooks, TextNote, Wall, WallSide, WallTop, pile_bars, slab_bars, wall_bars,
+    LeaderSymbol, LocationLine, Railing, Ramp, Rebar, RebarLayout, Roof, RoofShape, Room, RoomSeparator, ShapedRebar,
+    SpacingZone, Splice, Stagger, Stair, StirrupHooks, TextNote, Wall, WallSide, WallTop, pile_bars, slab_bars,
+    wall_bars,
 };
 pub use fill_pattern::{FillPattern, FillPatternKind, PatternLine};
 pub use graphics::{
@@ -163,9 +166,10 @@ pub use types::{
 };
 pub use units::{AreaUnit, LengthUnit, MeasurementSystem, NumberStyle, SlopeUnit, Units, VolumeUnit};
 pub use view::{
-    CameraProjection, CameraState, DetailLevel, Direction, Looking, MAX_PAPER_MM, MAX_SECTION_SEGMENT, MAX_TITLE_LINE,
-    MAX_TITLE_OFFSET, MIN_PAPER_MM, MIN_TITLE_LINE, MepDiscipline, ShadingSettings, SheetSize, Underlay, UnderlayLevel,
-    UnderlayPlan, VIEW_FOV_DEG, View, ViewCategory, ViewKind, Viewport, VisualStyle,
+    CameraProjection, CameraState, DetailLevel, Direction, Looking, MAX_PAPER_MM, MAX_SECTION_SEGMENT,
+    MAX_SPLIT_COLUMNS, MAX_SPLIT_HEIGHT, MAX_TITLE_LINE, MAX_TITLE_OFFSET, MIN_PAPER_MM, MIN_SPLIT_HEIGHT,
+    MIN_TITLE_LINE, MepDiscipline, ShadingSettings, SheetSize, Underlay, UnderlayLevel, UnderlayPlan, VIEW_FOV_DEG,
+    View, ViewCategory, ViewKind, Viewport, VisualStyle,
 };
 
 pub use glam::{DVec2, DVec3};

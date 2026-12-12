@@ -397,8 +397,9 @@ pub struct CutStyle<'a> {
 }
 
 /// Render the solids a view shows through `frame`, at its detail level and
-/// in its visual style; section cuts use `cut` (else, and at the coarse
-/// level, the neutral poche; in the wireframe, only their outline).
+/// in its visual style; section cuts use `cut` (else the neutral poche; at
+/// the coarse level, a layered type's coarse fill or the poche; in the
+/// wireframe, only their outline).
 pub fn render(
     geom: &ModelGeometry,
     frame: &Frame,
@@ -410,6 +411,8 @@ pub fn render(
     let planes = frame.planes();
     let mut faces = Vec::new();
     let shown = |s: &&cc_geom::Solid| s.detail.shows(detail);
+    // At the coarse level a cut is one region: the type's coarse fill, else the poche.
+    let coarse = cut.filter(|_| !detail.shows_layers());
     let cut = cut.filter(|_| detail.shows_layers());
     // The sun's shadows: what casts them (the model beyond the cut plane;
     // in a floor plan the whole model, which reads the site) and, where
@@ -766,7 +769,10 @@ pub fn render(
                         });
                         crate::cut::cut_fill(&mut d, c.project, material, pts, c.spacing, Some(solid.element));
                     }
-                    None => d.cut_fill(pts, POCHE, Some(solid.element)),
+                    None => match coarse.filter(|_| !solid.secondary) {
+                        Some(c) => crate::cut::coarse_cut_fill(&mut d, c.project, solid.element, pts, c.spacing),
+                        None => d.cut_fill(pts, POCHE, Some(solid.element)),
+                    },
                 }
             }
             for (a, b) in segs {
@@ -1930,6 +1936,52 @@ mod tests {
         let coarse = section(&doc.project, &geom, line, 5.0, 50, Look { detail: DetailLevel::Coarse, ..Look::plain() });
         assert_eq!(fills(&coarse), 1);
         assert_eq!(between(&coarse), 0);
+    }
+
+    /// At the coarse level a wall's cut takes its type's coarse fill: the
+    /// pattern's lines over the color under them, instead of the poche.
+    #[test]
+    fn section_fills_a_coarse_cut_with_the_types_coarse_fill() {
+        let (mut doc, id) = one_wall();
+        let line = (DVec2::new(2.0, 2.0), DVec2::new(2.0, -2.0));
+        let coarse = Look { detail: DetailLevel::Coarse, ..Look::plain() };
+        let cut_fills = |d: &Drawing2D| -> Vec<[u8; 4]> {
+            d.prims
+                .iter()
+                .filter_map(|p| match p {
+                    Prim::Fill { cut: true, element: Some(e), color, .. } if *e == id => Some(*color),
+                    _ => None,
+                })
+                .collect()
+        };
+        let hatch = |d: &Drawing2D| {
+            d.prims
+                .iter()
+                .filter(|p| matches!(p, Prim::Line { style: LineStyle::Hatch, element: Some(e), .. } if *e == id))
+                .count()
+        };
+        let geom = ModelGeometry::build(&doc.project);
+        let plain = section(&doc.project, &geom, line, 5.0, 50, coarse);
+        assert_eq!(cut_fills(&plain), vec![POCHE]);
+        assert_eq!(hatch(&plain), 0);
+        let type_id = doc.project.element(id).unwrap().type_id;
+        doc.edit("t", |e| {
+            let t = e.type_mut(type_id).unwrap();
+            t.info.coarse_fill = cc_core::PatternFill {
+                foreground: cc_core::Pattern::Diagonal,
+                foreground_color: [200, 0, 0],
+                background: cc_core::Pattern::Solid,
+                background_color: [250, 220, 120],
+            };
+        });
+        let geom = ModelGeometry::build(&doc.project);
+        let filled = section(&doc.project, &geom, line, 5.0, 50, coarse);
+        assert_eq!(cut_fills(&filled), vec![[250, 220, 120, 255]]);
+        assert!(hatch(&filled) > 0);
+        // Above the coarse level the layers are drawn as before.
+        let medium = section(&doc.project, &geom, line, 5.0, 50, Look::plain());
+        assert!(cut_fills(&medium).len() > 1);
+        assert!(!cut_fills(&medium).contains(&[250, 220, 120, 255]));
     }
 }
 

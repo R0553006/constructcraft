@@ -237,6 +237,11 @@ pub(crate) fn element_json(s: &mut Session, id: ElementId) -> Option<Value> {
         }
     };
     // The walls an interior elevation marker can show, clockwise from north.
+    // A property line's table, area and misclosure.
+    let property_line = match &e.kind {
+        ElementKind::PropertyLine(l) => Some(super::property_line::report(s.project(), l)),
+        _ => None,
+    };
     let marker_walls = match &e.kind {
         ElementKind::InteriorMarker(m) => {
             let phase = s.doc.creation_phase;
@@ -537,6 +542,8 @@ pub(crate) fn element_json(s: &mut Session, id: ElementId) -> Option<Value> {
         derived.insert("point".into(), json!(v.point.to_array()));
         derived.insert("kind".into(), json!(v.kind.name()));
         derived.insert("diameter".into(), json!(v.diameter));
+        // Unit direction of the stem.
+        derived.insert("stem".into(), json!(v.up.to_array()));
     }
     if let Some(c) = geom.connections.get(&id) {
         super::connection::derived(c, &mut derived);
@@ -582,9 +589,19 @@ pub(crate) fn element_json(s: &mut Session, id: ElementId) -> Option<Value> {
             derived.insert("roofing".into(), super::roofing::roof_json(covering, framing.system, g));
         }
     }
+    if let ElementKind::RoomSeparator(l) = &e.kind {
+        derived.insert("length".into(), json!(l.length()));
+    }
+    if let Some(report) = property_line {
+        derived.insert("property_line".into(), report);
+    }
     if let Some(boundary) = geom.rooms.get(&id) {
         derived.insert("area".into(), json!(polygon::area(boundary)));
         derived.insert("perimeter".into(), json!(polygon::perimeter(boundary)));
+        // The area times the room's height, as schedules and `{Volume}` in room tags give it.
+        if let ElementKind::Room(r) = &e.kind {
+            derived.insert("volume".into(), json!(polygon::area(boundary) * r.height));
+        }
         derived.insert("boundary".into(), json!(boundary.iter().map(|q| [q.x, q.y]).collect::<Vec<_>>()));
     }
     if let Some(g) = geom.masses.get(&id).cloned() {

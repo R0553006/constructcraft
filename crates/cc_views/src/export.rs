@@ -51,6 +51,7 @@ pub fn to_svg(drawing: &Drawing2D, paper: DVec2) -> String {
 
 /// The SVG; with `fonts`, texts become filled outlines of their glyphs.
 fn svg(drawing: &Drawing2D, paper: DVec2, fonts: &[skrifa::FontRef]) -> String {
+    let shapers = crate::shaping::Shapers::default();
     let (w, h) = (paper.x, paper.y);
     let y = |v: f64| num(h - v);
     let mut s = String::new();
@@ -106,7 +107,7 @@ fn svg(drawing: &Drawing2D, paper: DVec2, fonts: &[skrifa::FontRef]) -> String {
                 let [cr, cg, cb] = color.unwrap_or([TEXT_GRAY; 3]);
                 let fill = format!("rgb({cr},{cg},{cb})");
                 if !fonts.is_empty() {
-                    let d = glyph_path(fonts, text, *pos, *size, *anchor, *angle, h);
+                    let d = glyph_path(fonts, &shapers, text, *pos, *size, *anchor, *angle, h);
                     if !d.is_empty() {
                         let _ = writeln!(s, r#"<path d="{d}" fill="{fill}" stroke="none"/>"#);
                     }
@@ -268,12 +269,15 @@ pub fn to_pdf(drawing: &Drawing2D, paper: DVec2) -> Vec<u8> {
                     continue;
                 }
                 // Runs of strings, each in its font (`F1` Helvetica, `F2` on the embedded faces).
-                let embedded = unicode.as_mut().and_then(|font| font.needs_embedding(text).then(|| font.encode(text)));
+                let embedded =
+                    unicode.as_mut().and_then(|font| font.needs_embedding(text).then(|| font.encode(text, *size)));
                 let (runs, ems) = match embedded {
                     Some((runs, ems)) => (runs.into_iter().map(|(face, codes)| (face + 2, codes)).collect(), ems),
                     None => {
                         let bytes: Vec<u8> = text.chars().map(|c| win_ansi(c).unwrap_or(b'?')).collect();
-                        (vec![(1, pdf_string(&bytes))], helvetica_width(&bytes))
+                        let mut show = pdf_string(&bytes);
+                        show.extend(b" Tj ");
+                        (vec![(1, show)], helvetica_width(&bytes))
                     }
                 };
                 let (base, frac) = anchor_offsets(*anchor);
@@ -302,8 +306,8 @@ pub fn to_pdf(drawing: &Drawing2D, paper: DVec2) -> Vec<u8> {
                             num(p.y)
                         );
                     }
+                    // The run's show operators (see `PdfUnicodeFont::encode`).
                     content.extend(bytes);
-                    content.extend(b" Tj ");
                 }
                 content.extend(b"ET\n");
             }
@@ -427,15 +431,18 @@ const PDF_IMAGE_SIDE: u32 = 6000;
 
 const INTER: &[u8] = include_bytes!("../../../assets/fonts/Inter-Regular.ttf");
 
-/// A face of the PDF's composite fonts and the characters set in it: each
+/// A face of the PDF's composite fonts and what is set in it: each
 /// character gets its own code (CID) with its glyph and advance (1/1000 em).
 /// Characters sharing a glyph still need distinct ToUnicode entries (for
-/// example, the two Ukrainian apostrophes).
+/// example, the two Ukrainian apostrophes), and in shaped runs a character
+/// may take several glyphs (a mark's form depends on its base), so a code
+/// stands for a text (a character, a cluster's characters, or none: see
+/// [`crate::shaping::Placed::text`]) set with a glyph.
 struct PdfFace {
     font: skrifa::FontRef<'static>,
     charmap: skrifa::charmap::Charmap<'static>,
     advances: skrifa::metrics::GlyphMetrics<'static>,
-    glyphs: BTreeMap<char, (usize, u16, f64)>,
+    glyphs: BTreeMap<(String, u16), (usize, f64)>,
 }
 
 impl PdfFace {
@@ -450,20 +457,17 @@ impl PdfFace {
         }
     }
 
-    /// The code of `c`, set with `glyph`, and its advance.
-    fn code(&mut self, c: char, glyph: skrifa::GlyphId) -> (usize, f64) {
-        // CID 0 maps to .notdef, and so does a character past the two-byte
+    /// The code of `text`, set with `glyph`, and the glyph's own advance.
+    fn code(&mut self, text: &str, glyph: skrifa::GlyphId) -> (usize, f64) {
+        // CID 0 maps to .notdef, and so does a text past the two-byte
         // codes. TrueType glyph indices fit in two bytes.
         let next_cid = self.glyphs.len() + 1;
-        if next_cid > 0xFFFF && !self.glyphs.contains_key(&c) {
+        let key = (text.to_string(), u16::try_from(glyph.to_u32()).unwrap_or(0));
+        if next_cid > 0xFFFF && !self.glyphs.contains_key(&key) {
             return (0, 0.0);
         }
         let advances = &self.advances;
-        let (cid, _, advance) = *self.glyphs.entry(c).or_insert_with(|| {
-            let index = u16::try_from(glyph.to_u32()).unwrap_or(0);
-            (next_cid, index, advances.advance_width(glyph).unwrap_or(0.0) as f64)
-        });
-        (cid, advance)
+        *self.glyphs.entry(key).or_insert_with(|| (next_cid, advances.advance_width(glyph).unwrap_or(0.0) as f64))
     }
 
     /// The PostScript name of the face, for `/BaseFont` (letters, digits and dashes).
@@ -488,7 +492,9 @@ impl PdfFace {
             (first + 1, first + 2, first + 3, first + 4, first + 5);
         let metrics = self.font.metrics(Size::new(1000.0), LocationRef::default());
         let bounds = metrics.bounds.unwrap_or_default();
-        let mut glyphs: Vec<_> = self.glyphs.iter().map(|(c, v)| (*c, *v)).collect();
+        // (text, (code, glyph, advance)), by code.
+        let mut glyphs: Vec<(&str, (usize, u16, f64))> =
+            self.glyphs.iter().map(|((text, glyph), (cid, width))| (text.as_str(), (*cid, *glyph, *width))).collect();
         glyphs.sort_unstable_by_key(|(_, (cid, _, _))| *cid);
         let widths = glyphs.iter().map(|(_, (_, _, width))| num(*width)).collect::<Vec<_>>().join(" ");
         let mut glyph_map = vec![0, 0];
@@ -496,12 +502,14 @@ impl PdfFace {
         let mut cmap = String::from(
             "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n",
         );
-        // A CMap operator takes at most 100 mappings per block.
-        for chunk in glyphs.chunks(100) {
+        // A CMap operator takes at most 100 mappings per block. A glyph that stands for no
+        // text of its own (its cluster's first glyph has it) has no mapping.
+        let mapped: Vec<_> = glyphs.iter().filter(|(text, _)| !text.is_empty()).collect();
+        for chunk in mapped.chunks(100) {
             let _ = writeln!(cmap, "{} beginbfchar", chunk.len());
-            for (c, (cid, _, _)) in chunk {
+            for (text, (cid, _, _)) in chunk {
                 let _ = write!(cmap, "<{cid:04X}> <");
-                for code in c.encode_utf16(&mut [0; 2]) {
+                for code in text.encode_utf16() {
                     let _ = write!(cmap, "{code:04X}");
                 }
                 cmap.push_str(">\n");
@@ -550,17 +558,22 @@ impl PdfFace {
 }
 
 /// The composite fonts of a PDF: Inter, then, read the first time a character
-/// needs them, the system's fallback fonts (`fonts::fallbacks`: CJK, Lao) that
+/// needs them, the system's fallback fonts (`fonts::fallbacks`: CJK, Lao, Thai) that
 /// have TrueType outlines and allow embedding. Each used face is embedded as a
 /// subset of the glyphs it sets.
 struct PdfUnicodeFont {
     faces: Vec<PdfFace>,
     fallbacks: bool,
+    shapers: crate::shaping::Shapers,
 }
 
 impl PdfUnicodeFont {
     fn new() -> Option<Self> {
-        Some(Self { faces: vec![PdfFace::new(skrifa::FontRef::new(INTER).ok()?)], fallbacks: false })
+        Some(Self {
+            faces: vec![PdfFace::new(skrifa::FontRef::new(INTER).ok()?)],
+            fallbacks: false,
+            shapers: Default::default(),
+        })
     }
 
     /// The face (index) and glyph of `c`, from the first face that has it.
@@ -581,30 +594,80 @@ impl PdfUnicodeFont {
         !text.trim().is_empty() && text.chars().any(|c| win_ansi(c).is_none() && self.glyph(c).is_some())
     }
 
-    /// `text` as runs of hex codes, each with the index of its face, and its width in ems.
-    /// A character no face has becomes Inter's `?`.
-    fn encode(&mut self, text: &str) -> (Vec<(usize, Vec<u8>)>, f64) {
-        let mut runs: Vec<(usize, String)> = Vec::new();
-        let mut width = 0.0;
+    /// `text`, `size` high, as runs of show operators, each with the index of its face, and
+    /// its width in ems. A character no face has becomes Inter's `?`. A run is a string of
+    /// hex codes shown at once (`<…> Tj`); a shaped run (see [`crate::shaping`]) is shown
+    /// glyph by glyph instead, each moved to where the font's layout puts it (`TJ`
+    /// adjustments along the line, the text rise `Ts` above it), inside a span whose
+    /// `ActualText` is the run's text, so that it is still read and searched as typed.
+    fn encode(&mut self, text: &str, size: f64) -> (Vec<(usize, Vec<u8>)>, f64) {
+        use crate::shaping::{Char, Placed};
+        let mut chars = Vec::new();
         for c in text.chars() {
-            let (face, c, glyph) = match self.glyph(c) {
-                Some((face, glyph)) => (face, c, glyph),
+            chars.push(match self.glyph(c) {
+                Some((face, glyph)) => Char { c, face, glyph },
                 None => {
                     let question = self.faces.first().and_then(|inter| inter.charmap.map('?'));
-                    (0, '?', question.unwrap_or(skrifa::GlyphId::NOTDEF))
+                    Char { c: '?', face: 0, glyph: question.unwrap_or(skrifa::GlyphId::NOTDEF) }
                 }
-            };
-            let Some(set) = self.faces.get_mut(face) else { continue };
-            let (cid, advance) = set.code(c, glyph);
-            width += advance;
-            match runs.last_mut() {
-                Some((last, codes)) if *last == face => {
-                    let _ = write!(codes, "{cid:04X}");
-                }
-                _ => runs.push((face, format!("<{cid:04X}"))),
-            }
+            });
         }
-        let runs = runs.into_iter().map(|(face, codes)| (face, format!("{codes}>").into_bytes())).collect();
+        let faces = &self.faces;
+        let font = |face: usize| faces.get(face).map(|f| f.font.clone());
+        let advance = |face: usize, glyph: skrifa::GlyphId| {
+            faces.get(face).and_then(|f| f.advances.advance_width(glyph)).unwrap_or(0.0) as f64
+        };
+        let placed = crate::shaping::layout(&chars, &font, &advance, 1000.0, &self.shapers);
+        let width: f64 = placed.iter().map(|g| g.advance).sum();
+        let mut runs: Vec<(usize, Vec<u8>)> = Vec::new();
+        let mut rest = placed.as_slice();
+        while let Some(first) = rest.first() {
+            let same = |g: &Placed| g.face == first.face && g.shaped == first.shaped;
+            let (run, after) = rest.split_at(rest.iter().take_while(|g| same(g)).count().max(1));
+            rest = after;
+            let Some(face) = self.faces.get_mut(first.face) else { continue };
+            let mut show = String::new();
+            if first.shaped {
+                show.push_str("/Span << /ActualText <FEFF");
+                for code in run.iter().flat_map(|g| g.text.encode_utf16()) {
+                    let _ = write!(show, "{code:04X}");
+                }
+                show.push_str("> >> BDC [");
+                // Where the pen should be and where the glyphs shown so far left it, 1/1000 em.
+                let (mut pen, mut shown, mut rise) = (0.0, 0.0, 0.0);
+                for g in run {
+                    let (cid, own) = face.code(&g.text, g.glyph);
+                    if (g.y - rise).abs() > 1e-6 {
+                        rise = g.y;
+                        let _ = write!(show, "] TJ {} Ts [", num(rise / 1000.0 * size));
+                    }
+                    let gap: f64 = pen + g.x - shown;
+                    if gap.abs() > 1e-6 {
+                        let _ = write!(show, "{} ", num(-gap));
+                    }
+                    let _ = write!(show, "<{cid:04X}>");
+                    shown = pen + g.x + own;
+                    pen += g.advance;
+                }
+                // The next run starts where this one's advances end.
+                if (pen - shown).abs() > 1e-6 {
+                    let _ = write!(show, " {}", num(shown - pen));
+                }
+                show.push_str("] TJ ");
+                if rise != 0.0 {
+                    show.push_str("0 Ts ");
+                }
+                show.push_str("EMC ");
+            } else {
+                show.push('<');
+                for g in run {
+                    let (cid, _) = face.code(&g.text, g.glyph);
+                    let _ = write!(show, "{cid:04X}");
+                }
+                show.push_str("> Tj ");
+            }
+            runs.push((first.face, show.into_bytes()));
+        }
         (runs, width / 1000.0)
     }
 
@@ -805,11 +868,14 @@ impl skrifa::outline::OutlinePen for GlyphPen<'_> {
 }
 
 /// SVG path data of `text` set in `fonts` (each character from the first
-/// font that has it; no kerning), placed like the SVG writer's text: `size`
+/// font that has it; no kerning; runs with combining marks, Thai or Lao
+/// shaped, see [`crate::shaping`]), placed like the SVG writer's text: `size`
 /// millimeters high, anchored and rotated, on a page `page_h` high (SVG's
 /// y runs down).
+#[allow(clippy::too_many_arguments)]
 fn glyph_path(
     fonts: &[skrifa::FontRef],
+    shapers: &crate::shaping::Shapers,
     text: &str,
     pos: DVec2,
     size: f64,
@@ -825,27 +891,33 @@ fn glyph_path(
     let charmaps: Vec<_> = fonts.iter().map(|f| f.charmap()).collect();
     let metrics: Vec<_> = fonts.iter().map(|f| f.glyph_metrics(em, location)).collect();
     let outlines: Vec<_> = fonts.iter().map(|f| f.outline_glyphs()).collect();
-    let glyphs: Vec<(usize, skrifa::GlyphId)> = text.chars().map(|c| pick_glyph(&charmaps, c)).collect();
-    let advance =
-        |(f, g): (usize, skrifa::GlyphId)| metrics.get(f).and_then(|m| m.advance_width(g)).unwrap_or(0.0) as f64;
-    let width: f64 = glyphs.iter().map(|g| advance(*g)).sum();
+    let chars: Vec<crate::shaping::Char> = text
+        .chars()
+        .map(|c| {
+            let (face, glyph) = pick_glyph(&charmaps, c);
+            crate::shaping::Char { c, face, glyph }
+        })
+        .collect();
+    let advance = |f: usize, g: skrifa::GlyphId| metrics.get(f).and_then(|m| m.advance_width(g)).unwrap_or(0.0) as f64;
+    let glyphs = crate::shaping::layout(&chars, &|f| fonts.get(f).cloned(), &advance, size, shapers);
+    let width: f64 = glyphs.iter().map(|g| g.advance).sum();
     let (base, frac) = anchor_offsets(anchor);
     let along = DVec2::new(angle.cos(), angle.sin());
     let up = along.perp();
     let origin = pos - up * (base * size) - along * (frac * width);
     let mut d = String::new();
     let mut x = 0.0;
-    for (f, g) in glyphs {
-        if let Some(glyph) = outlines.get(f).and_then(|o| o.get(g)) {
+    for g in glyphs {
+        if let Some(glyph) = outlines.get(g.face).and_then(|o| o.get(g.glyph)) {
             let at = |gx: f32, gy: f32| {
-                let p = origin + along * (x + gx as f64) + up * gy as f64;
+                let p = origin + along * (x + g.x + gx as f64) + up * (g.y + gy as f64);
                 DVec2::new(p.x, page_h - p.y)
             };
             let mut pen = GlyphPen { d: &mut d, at: &at };
             // A glyph that fails to draw is left out.
             let _ = glyph.draw(DrawSettings::unhinted(em, location), &mut pen);
         }
-        x += advance((f, g));
+        x += g.advance;
     }
     d
 }
@@ -897,8 +969,9 @@ fn layout_on_paper(
                 let width = ems * size;
                 let pos = *pos * k;
                 grow(pos, DVec2::splat(width.max(*size)));
-                if let Some(width) =
-                    unicode.as_mut().and_then(|font| font.needs_embedding(text).then(|| font.encode(text).1 * size))
+                if let Some(width) = unicode
+                    .as_mut()
+                    .and_then(|font| font.needs_embedding(text).then(|| font.encode(text, *size).1 * size))
                 {
                     let (base, frac) = anchor_offsets(*anchor);
                     let (sin, cos) = angle.sin_cos();
@@ -937,6 +1010,8 @@ fn layout_on_paper(
             bubbles: Vec::new(),
             interior_arrows: Vec::new(),
             levels: Vec::new(),
+            crop: None,
+            pick_areas: Vec::new(),
             underlay: drawing.underlay,
             overlay: drawing.overlay,
             index: Default::default(),
@@ -947,7 +1022,7 @@ fn layout_on_paper(
 
 /// PNG image of `drawing` on a sheet of `paper` millimeters at `dpi` dots
 /// per inch, on white; text is drawn as outlines of Inter (embedded), with
-/// the system's fallback fonts (`fonts::fallbacks`: CJK, Lao) for the
+/// the system's fallback fonts (`fonts::fallbacks`: CJK, Lao, Thai) for the
 /// characters Inter lacks.
 pub fn to_png(drawing: &Drawing2D, paper: DVec2, dpi: f64) -> Result<Vec<u8>, String> {
     use resvg::{tiny_skia, usvg};
@@ -1225,6 +1300,65 @@ endstream",
         (glyphs, file)
     }
 
+    /// Issue #641: marks that stack on a letter (a Thai tone mark over an upper
+    /// vowel; here two combining accents, which Inter has) were all drawn at
+    /// the height the font gives a lone mark, on top of each other. Their run
+    /// is shaped: each glyph is moved to where the font's layout puts it, the
+    /// second mark raised above the first, and the run still reads as typed.
+    #[test]
+    fn pdf_stacks_combining_marks() {
+        let label = "x\u{0302}\u{0301}";
+        let mut d = Drawing2D::default();
+        d.text_at(DVec2::new(10.0, 20.0), label, 10.0, Anchor::LeftBottom, 0.0);
+        d.text_at(DVec2::new(10.0, 40.0), "Room № 3", 10.0, Anchor::LeftBottom, 0.0);
+        let pdf = to_pdf(&d, DVec2::new(100.0, 100.0));
+        let text = String::from_utf8_lossy(&pdf);
+        let line = text.lines().find(|l| l.contains("BDC")).expect("a shaped run");
+        // The run is a span that reads as the text typed.
+        assert!(line.contains("/Span << /ActualText <FEFF007803020301> >> BDC ["), "{line}");
+        assert!(line.trim_end().ends_with("0 Ts EMC ET"), "{line}");
+        // One glyph per character, shown one by one; the last mark is raised above the first.
+        let shown = line.split_once("BDC").unwrap().1;
+        assert_eq!(shown.matches('<').count(), 3, "{line}");
+        let rises: Vec<f64> =
+            shown.split(" Ts").filter_map(|before| before.rsplit(' ').next().and_then(|n| n.parse().ok())).collect();
+        let top = rises.iter().copied().fold(0.0, f64::max);
+        assert!(top > 0.5 && top < 5.0, "millimeters at a 10 mm text height: {rises:?} in {line}");
+        assert_eq!(rises.last(), Some(&0.0), "{line}");
+        // Each code still maps to its character for readers that ignore the span.
+        let fonts: std::collections::HashMap<String, String> = pdf_fonts(&pdf).into_iter().collect();
+        let unicode = pdf_to_unicode(&pdf, &fonts["F2"]);
+        for c in ["x", "\u{0302}", "\u{0301}"] {
+            assert!(unicode.values().any(|v| v == c), "{c:?} in {unicode:?}");
+        }
+        // Text without such marks is written as before: a string shown at once.
+        assert_eq!(pdf_texts(&pdf), ["Room № 3"]);
+        // The outlines of the SVG (and so the PNG) stack the marks too: with the second
+        // mark the text reaches higher up the page than with the first alone.
+        let font = skrifa::FontRef::new(INTER).unwrap();
+        let shapers = crate::shaping::Shapers::default();
+        let top_of = |text: &str| -> f64 {
+            let d = glyph_path(
+                std::slice::from_ref(&font),
+                &shapers,
+                text,
+                DVec2::ZERO,
+                10.0,
+                Anchor::LeftBottom,
+                0.0,
+                50.0,
+            );
+            let numbers: Vec<f64> = d
+                .split(|c: char| c.is_ascii_alphabetic() || c.is_whitespace() || c == ',')
+                .filter_map(|n| n.parse::<f64>().ok())
+                .collect();
+            // Coordinates come in pairs; SVG's y runs down.
+            numbers.chunks(2).filter_map(|xy| xy.get(1).copied()).fold(f64::INFINITY, f64::min)
+        };
+        let (stacked, one) = (top_of(label), top_of("x\u{0302}"));
+        assert!(stacked < one - 0.5, "{stacked} {one}");
+    }
+
     /// Cyrillic text is drawn with the embedded Inter whatever the interface
     /// language, so it can be read and copied instead of turning into `?`.
     #[test]
@@ -1427,7 +1561,7 @@ endstream",
     #[test]
     fn aligned_wide_text_stays_on_pdf_paper() {
         let label = "Ш".repeat(50);
-        let width = PdfUnicodeFont::new().unwrap().encode(&label).1 * 3.0;
+        let width = PdfUnicodeFont::new().unwrap().encode(&label, 3.0).1 * 3.0;
         for anchor in [Anchor::RightBottom, Anchor::CenterBottom] {
             let mut drawing = Drawing2D::default();
             drawing.text_at(DVec2::ZERO, label.clone(), 3.0, anchor, 0.0);

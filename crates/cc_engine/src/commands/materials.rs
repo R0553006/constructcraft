@@ -190,6 +190,10 @@ impl Command for MaterialDelete {
         if painted > 0 {
             return Err(EngineError::rejected(format!("{painted} elements have faces painted with this material")));
         }
+        let masses = p.material_mass_users(&name).len();
+        if masses > 0 {
+            return Err(EngineError::rejected(format!("{masses} masses use this material")));
+        }
         edit(s, t!("tx-modify-material"), |e| {
             e.materials_mut().retain(|m| m.name != name);
             Ok(())

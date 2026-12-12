@@ -168,9 +168,28 @@ fn valves(d: &mut Drawing2D, project: &Project, geom: &ModelGeometry, level: Lev
         if !seen {
             continue;
         }
-        let dir = v.dir.truncate().try_normalize().unwrap_or(DVec2::X);
-        valve_symbol(d, v.point.truncate(), dir, mm, v.kind, Some(v.element));
+        // A riser's symbol turns with its stem, which lies in plan.
+        let dir =
+            v.dir.truncate().try_normalize().unwrap_or_else(|| -v.up.truncate().perp().normalize_or(DVec2::NEG_X));
+        let c = v.point.truncate();
+        valve_symbol(d, c, dir, mm, v.kind, Some(v.element));
+        if v.kind.has_handle() {
+            stem_mark(d, c, v.up.truncate(), mm, Some(v.element));
+        }
     }
+}
+
+/// The stem of a valve seen from above, when it leans to a side: a line
+/// from the symbol at `c` towards `stem` (the stem's direction in plan, as
+/// long as it shows) ending in a bar, the handle. Nothing for a stem that
+/// points up or down.
+fn stem_mark(d: &mut Drawing2D, c: DVec2, stem: DVec2, mm: f64, id: Option<cc_core::ElementId>) {
+    let shown = stem.length();
+    let Some(dir) = stem.try_normalize().filter(|_| shown > 0.2) else { return };
+    let end = c + dir * (1.4 + 2.2 * shown) * mm;
+    d.polyline(&[c + dir * (1.4 * mm), end], false, LineStyle::Projection, id);
+    let bar = dir.perp() * (1.2 * mm);
+    d.polyline(&[end - bar, end + bar], false, LineStyle::Projection, id);
 }
 
 /// The plan symbol of a valve at `c` on a pipe running along `dir`: two
@@ -788,7 +807,7 @@ mod tests {
             };
             let tray = add(tray_t, ElementKind::CableTray(MepSegment::new(DVec2::ZERO, DVec2::new(6.0, 0.0), 2.6)));
             let pipe = add(pipe_t, ElementKind::Pipe(MepSegment::new(DVec2::new(0.0, 3.0), DVec2::new(4.0, 3.0), 0.6)));
-            let valve = add(valve_t, ElementKind::Valve(cc_core::Valve { host: pipe, at: 2.0 }));
+            let valve = add(valve_t, ElementKind::Valve(cc_core::Valve { host: pipe, at: 2.0, rotation_deg: 0.0 }));
             (tray, pipe, valve)
         });
         let geom = ModelGeometry::build(&doc.project);
@@ -815,6 +834,26 @@ mod tests {
         let plumbing = crate::generate(&doc.project, &geom, &plan(MepDiscipline::Plumbing)).unwrap();
         assert_eq!(plumbing.hit_test(DVec2::new(2.0, 3.0), 0.001), Some(valve));
         assert!(plumbing.prims.iter().all(|p| p.element() != Some(tray)));
+    }
+
+    #[test]
+    fn a_leaning_valve_stem_shows_in_plan() {
+        // Upright: nothing. Leaning to +X: a line away from the symbol and the handle across its end.
+        let mut d = Drawing2D::default();
+        stem_mark(&mut d, DVec2::ZERO, DVec2::ZERO, 0.05, None);
+        assert!(d.prims.is_empty());
+        stem_mark(&mut d, DVec2::new(1.0, 2.0), DVec2::X, 0.05, None);
+        let lines: Vec<[DVec2; 2]> = d
+            .prims
+            .iter()
+            .filter_map(|p| match p {
+                Prim::Line { a, b, .. } => Some([*a, *b]),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(lines.len(), 2);
+        assert!(lines[0].iter().all(|p| (p.y - 2.0).abs() < 1e-12 && p.x > 1.0));
+        assert!(lines[1].iter().all(|p| (p.x - lines[0][1].x).abs() < 1e-12));
     }
 
     #[test]

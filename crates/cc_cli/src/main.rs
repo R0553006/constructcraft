@@ -41,7 +41,9 @@ Usage:
   ccad [--tool ...] plugins test <plugin folder> [--filter <text>] [--tool ...]
                                       run the plugin's tests/*_test.lua, each
                                       over a new project with the plugin loaded
-  ccad [options] mcp                  serve the commands over MCP (stdio)
+  ccad [options] mcp                  serve the commands over MCP (stdio); while
+                                      the ConstructCraft app runs, they work on
+                                      the project open in its window
 
 Arguments of `run`: a JSON object, @file.json, - (standard input), or
 key=value pairs whose values are JSON or plain text, e.g.
@@ -75,12 +77,16 @@ Options:
   --allow-files          let a graph run commands that read or write files
                          (open, save, import, export); a graph file cannot
                          allow them itself
+  --no-app               mcp: never work on the app's open project, only on
+                         one of the server's own (also with -p or --plugins)
   --lang <code>          language of default names (default: the system's):
                          en, pt-BR, es, fr, de, it, lo, pl, uk-UA, ru, zh-TW, zh-CN or ja
   -V, --version          the version
   -h, --help             this help
 
-Environment: CCAD_LANG sets the language like --lang.
+Environment: CCAD_LANG sets the language like --lang; CCAD_LIVE_DIR is the
+folder where mcp looks for the running app's link file (default: the app's
+data folder).
 ";
 
 /// The help of the Revit import, in builds with the `rvt` feature.
@@ -104,6 +110,8 @@ struct Options {
     tools: Vec<(String, String, PathBuf)>,
     /// `graph` may run file commands (`graph_run`'s `allow_files`).
     allow_files: bool,
+    /// `mcp` keeps to its own session (`--no-app`).
+    no_app: bool,
     rest: Vec<String>,
 }
 
@@ -127,6 +135,7 @@ fn parse_options(args: Vec<String>) -> Result<Options, String> {
         plugins: Vec::new(),
         tools: Vec::new(),
         allow_files: false,
+        no_app: false,
         rest: Vec::new(),
     };
     let mut it = args.into_iter();
@@ -135,6 +144,7 @@ fn parse_options(args: Vec<String>) -> Result<Options, String> {
             "-p" | "--project" => o.project = Some(it.next().ok_or("--project needs a file")?.into()),
             "--save" => o.save = true,
             "--allow-files" => o.allow_files = true,
+            "--no-app" => o.no_app = true,
             "-V" | "--version" => o.rest.push("--version".into()),
             "--save-as" => o.save_as = Some(it.next().ok_or("--save-as needs a file")?.into()),
             "--plugins" => o.plugins.push(it.next().ok_or("--plugins needs a folder")?.into()),
@@ -152,6 +162,12 @@ fn parse_options(args: Vec<String>) -> Result<Options, String> {
         }
     }
     Ok(o)
+}
+
+/// Where `mcp` looks for the running app's link file: `CCAD_LIVE_DIR`, or
+/// the app's data folder.
+fn live_dir() -> Option<PathBuf> {
+    std::env::var_os("CCAD_LIVE_DIR").map(PathBuf::from).or_else(cc_engine::live::default_dir)
 }
 
 /// The plugins of `--plugins`, each granted what its manifest asks for (the
@@ -705,7 +721,13 @@ fn main() -> ExitCode {
                 Ok(s) => s,
                 Err(e) => return fail(&e),
             };
-            match mcp::serve(s, std::io::stdin().lock(), std::io::stdout().lock()) {
+            // A project or plugins given on the command line are what the tools work on.
+            let live = (!o.no_app && o.project.is_none() && o.plugins.is_empty()).then(live_dir).flatten();
+            let server = match live {
+                Some(dir) => mcp::Mcp::linked(s, dir),
+                None => mcp::Mcp::local(s),
+            };
+            match mcp::serve(server, std::io::stdin().lock(), std::io::stdout().lock()) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => {
                     eprintln!("ccad mcp: {e}");

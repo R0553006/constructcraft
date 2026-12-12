@@ -615,7 +615,8 @@ impl ModelGeometry {
         for e in project.elements.values() {
             let ElementKind::Mass(m) = &e.kind else { continue };
             let Some(g) = crate::mass::mass_geom(project, e, m) else { continue };
-            let material = project.element_type(e.type_id).map_or("", |t| t.main_material());
+            // Its own material, else its type's.
+            let material = project.element_material(e);
             let mut s = Solid::of_material(e.id, e.category(), project, material);
             // Masses are studied through: at least partly transparent.
             s.transparency = s.transparency.max(0.4);
@@ -869,22 +870,28 @@ impl ModelGeometry {
         }
     }
 
-    /// Footprints of the room-bounding walls of `level`; with a phase (an
-    /// index into the project's phases), only of the walls standing at its
-    /// end (built by then and not demolished in it or before).
+    /// What bounds the rooms of `level`: the footprints of its
+    /// room-bounding walls and its room separation lines (each as its two
+    /// ends); with a phase (an index into the project's phases), only the
+    /// walls standing at its end (built by then and not demolished in it or
+    /// before). Separation lines belong to no phase.
     pub fn bounding_footprints(
         &self,
         project: &Project,
         level: cc_core::LevelId,
         phase: Option<usize>,
     ) -> Vec<Vec<DVec2>> {
-        project
+        let walls = project
             .walls()
             .filter(|(e, w)| e.level == level && w.room_bounding)
             .filter(|(e, _)| phase.is_none_or(|ph| project.stands_after(e, ph)))
             .filter_map(|(e, _)| self.walls.get(&e.id))
-            .map(|g| g.footprint())
-            .collect()
+            .map(|g| g.footprint());
+        let separators = project.elements.values().filter(|e| e.level == level).filter_map(|e| match &e.kind {
+            ElementKind::RoomSeparator(l) if l.is_valid() => Some(vec![l.start, l.end]),
+            _ => None,
+        });
+        walls.chain(separators).collect()
     }
 
     /// Boundary of the room that would enclose `point` on `level`, in
@@ -1144,7 +1151,7 @@ impl ModelGeometry {
                     .find_map(|j| Some((j, embedded_in(&lines[i], &lines[j])?)));
                 let Some((j, (u0, u1))) = host else { continue };
                 let (z0, z1) = (project.wall_base_z(e, w), project.wall_top_z(e, w));
-                embedded.push((j, Opening { element: e.id, u0, u1, z0, z1 }));
+                embedded.push((j, Opening { element: e.id, u0, u1, z0, z1, plain: false }));
                 lines[i].join_start = false;
                 lines[i].join_end = false;
             }
@@ -1212,6 +1219,15 @@ impl ModelGeometry {
                 })
                 .collect();
             let reach: Vec<(f64, f64)> = heights.iter().zip(&lowest).map(|(&(b, t), below)| (b + below, t)).collect();
+            // Each wall's lean (0 upright, or when it cannot lean).
+            let slants: Vec<f64> = walls
+                .iter()
+                .enumerate()
+                .map(|(i, (_, w))| {
+                    let curtain = curtains.get(i).is_some_and(|c| c.is_some());
+                    if w.slant_conflict(curtain).is_none() { w.slant() } else { 0.0 }
+                })
+                .collect();
             for (i, (e, w)) in walls.iter().enumerate() {
                 let chains = profiles.get(i).cloned().flatten();
                 // A profiled wall keeps its nominal base (sills are measured from it); its top is the profile's highest.
@@ -1245,8 +1261,15 @@ impl ModelGeometry {
                 let mut g =
                     WallGeom::new(e.id, lines[i].clone(), base_z, top_z, start_join.clone(), end_join.clone(), layers);
                 // A slanted wall leans about its base; one that cannot lean stands upright.
-                if w.slant_conflict(curtains[i].is_some()).is_none() {
-                    g.slant = w.slant();
+                g.slant = slants.get(i).copied().unwrap_or(0.0);
+                // The ends joined to a leaning wall follow it up (and a leaning wall's own
+                // end the face of a wall it meets askew): see `EndPull`.
+                if curtains[i].is_none() && chains.is_none() {
+                    for (k, join) in [&start_join, &end_join].into_iter().enumerate() {
+                        if let (Some(join), Some(pull)) = (join, g.end_pull.get_mut(k)) {
+                            *pull = crate::wall::end_pull(&lines, i, k == 0, join.host, &slants, &heights);
+                        }
+                    }
                 }
                 // A profile short of an end or running on past it along the wall's line: the
                 // body ends square where it does.
@@ -1300,7 +1323,10 @@ impl ModelGeometry {
                         }
                         // A niche with no depth cuts nothing.
                         (ElementKind::Niche(_), None) => {}
-                        _ => openings.push(Opening { element: h.id, u0, u1, z0, z1 }),
+                        _ => {
+                            let plain = matches!(h.kind, ElementKind::WallOpening(_));
+                            openings.push(Opening { element: h.id, u0, u1, z0, z1, plain })
+                        }
                     }
                 }
                 openings.extend(embedded.iter().filter(|(j, _)| *j == i).map(|(_, o)| o.clone()));
@@ -1626,7 +1652,30 @@ impl ModelGeometry {
                 best = Some((t, i));
             }
         }
-        best.and_then(|(t, i)| Some((self.solids.get(i)?.element, t)))
+        let solid = best.and_then(|(t, i)| Some((self.solids.get(i)?.element, t)));
+        // A ray through a wall opening's hole meets no solid of it: the box it empties stands for it.
+        let mut nearest = solid;
+        for hole in self.holes() {
+            let limit = nearest.map_or(f64::INFINITY, |(_, t)| t);
+            if let Some(t) = hole.raycast_within(ray, limit)
+                && t < limit
+                && accept(&hole)
+            {
+                nearest = Some((hole.element, t));
+            }
+        }
+        nearest
+    }
+
+    /// The boxes the plain wall openings empty through their walls (see
+    /// [`WallGeom::hole_solid`]): drawn by nothing, picked in their place.
+    pub fn holes(&self) -> impl Iterator<Item = Solid> + '_ {
+        (self.walls.values()).flat_map(|g| g.openings.iter().filter(|o| o.plain).map(move |o| g.hole_solid(o)))
+    }
+
+    /// The hole of plain wall opening `id` and the wall it is in.
+    pub fn hole_of(&self, id: ElementId) -> Option<(&WallGeom, &crate::wall::Opening)> {
+        self.walls.values().find_map(|g| Some((g, g.openings.iter().find(|o| o.plain && o.element == id)?)))
     }
 }
 

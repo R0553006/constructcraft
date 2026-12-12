@@ -39,6 +39,8 @@ fn element_is_valid(e: &Element) -> bool {
             shape && finite(&[r.base_offset, r.overhang]) && r.footprint.len() >= 3 && finite_points(&r.footprint)
         }
         ElementKind::Room(r) => r.height.is_finite() && r.position.is_finite(),
+        ElementKind::RoomSeparator(l) => l.is_valid(),
+        ElementKind::PropertyLine(l) => l.is_valid(),
         ElementKind::Grid(g) => finite_points(&[g.start, g.end]),
         ElementKind::Dimension(d) => {
             let kind = match d.kind {
@@ -95,7 +97,7 @@ fn element_is_valid(e: &Element) -> bool {
                 && finite_points(&[s.start, s.end])
                 && (s.plan_length() >= 1e-3 || s.rise().abs() >= 1e-3)
         }
-        ElementKind::Valve(v) => v.at.is_finite() && v.at >= 0.0,
+        ElementKind::Valve(v) => v.at.is_finite() && v.at >= 0.0 && v.rotation_deg.is_finite(),
         ElementKind::CadImport(c) => c.is_valid(),
         ElementKind::DetailLine(l) => l.is_valid(),
         ElementKind::DetailComponent(c) => c.is_valid(),
@@ -219,6 +221,8 @@ impl Project {
                 TypeData::Tag { style, .. } => repairs += style.repair(),
                 TypeData::Pile { section, .. } => repairs += usize::from(section.repair()),
                 TypeData::Room {}
+                | TypeData::RoomSeparator {}
+                | TypeData::PropertyLine {}
                 | TypeData::CadImport {}
                 | TypeData::DetailLine {}
                 | TypeData::FilledRegion { .. }
@@ -437,6 +441,15 @@ impl Project {
         let materials: std::collections::BTreeSet<String> = self.materials.iter().map(|m| m.name.clone()).collect();
         for e in self.elements.values_mut().filter(|e| !e.paints.is_empty()) {
             repairs += crate::paint::repair(&mut e.paints, &|m| materials.contains(m));
+        }
+        // Masses' own materials that are gone: they take their type's again.
+        for e in self.elements.values_mut() {
+            if let ElementKind::Mass(m) = &mut e.kind
+                && m.material.as_ref().is_some_and(|name| !materials.contains(name))
+            {
+                m.material = None;
+                repairs += 1;
+            }
         }
 
         // Plugin data of bad plugin ids, not JSON or too large.
@@ -927,6 +940,7 @@ impl Project {
                     let before = viewports.len();
                     viewports.retain(|vp| view_ids.contains(&vp.view) && vp.center.is_finite());
                     repairs += before - viewports.len();
+                    repairs += viewports.iter_mut().map(crate::Viewport::repair).sum::<usize>();
                     if !size.is_valid() {
                         *size = crate::SheetSize::A3;
                         repairs += 1;
@@ -1126,6 +1140,15 @@ impl Project {
                 repairs += 1;
             }
         }
+        // Section marks drawn with a style that is gone go back to their own pen.
+        for ty in self.types.values_mut() {
+            if let TypeData::ViewMark { style, .. } = &mut ty.data
+                && style.line_style.is_some_and(|r| !r.exists(styles))
+            {
+                style.line_style = None;
+                repairs += 1;
+            }
+        }
         repairs
     }
 }
@@ -1162,11 +1185,12 @@ fn type_for_repair(ty: &crate::ElementType) -> crate::ElementType {
         equals,
         hotspots,
         sheet,
+        actions,
     } = def;
     let items = items
         .iter()
         .map(|i| {
-            let ComponentItem { name, shape, material, in_plan, void, plan_only, detail } = i;
+            let ComponentItem { name, shape, material, in_plan, void, plan_only, detail, visible } = i;
             let shape = match shape {
                 ComponentShape::Mesh { .. } => {
                     ComponentShape::Mesh { vertices: Default::default(), faces: Default::default() }
@@ -1181,6 +1205,7 @@ fn type_for_repair(ty: &crate::ElementType) -> crate::ElementType {
                 void: *void,
                 plan_only: *plan_only,
                 detail: *detail,
+                visible: visible.clone(),
             }
         })
         .collect();
@@ -1198,6 +1223,7 @@ fn type_for_repair(ty: &crate::ElementType) -> crate::ElementType {
         equals: equals.clone(),
         hotspots: hotspots.clone(),
         sheet: sheet.clone(),
+        actions: actions.clone(),
     };
     crate::ElementType {
         id: *id,

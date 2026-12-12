@@ -225,6 +225,9 @@ pub fn activate_category_tool(state: &mut AppState, category: Category) {
     if category == Category::Topography && state.project().default_type(Category::Topography).is_none() {
         run_command(state, cc_engine::commands::topography::TopographyTypeCreate::default());
     }
+    if category == Category::PropertyLine && state.project().default_type(Category::PropertyLine).is_none() {
+        run_command(state, cc_engine::commands::property_line::PropertyLineTypeCreate::default());
+    }
     if category == Category::Pad && state.project().default_type(Category::Pad).is_none() {
         run_command(state, cc_engine::commands::pad::PadTypeCreate::default());
     }

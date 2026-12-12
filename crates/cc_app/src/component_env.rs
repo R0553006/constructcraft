@@ -920,6 +920,7 @@ fn panel_content(ui: &mut Ui, state: &mut AppState, name: &str, def: &cc_core::C
     types_row(ui, state);
     ui.add_space(6.0);
     crate::table::section(ui, "comp-env-params", t!("comp-params"), |ui| params(ui, state, def, false));
+    crate::table::section(ui, "comp-env-actions", t!("section-actions"), |ui| actions(ui, state, def));
     let pick = state.component_env.as_ref().and_then(|e| e.pick.clone());
     match pick {
         Some(Pick::Plane(plane)) => {
@@ -1011,6 +1012,7 @@ pub(crate) fn params(ui: &mut Ui, state: &mut AppState, def: &cc_core::Component
         let mut rename = None;
         let mut text = None;
         let mut delete = false;
+        let mut options_open = false;
         let r = ui.horizontal(|ui| {
             let width = if title_block { 100.0 } else { 110.0 };
             rename = draft_field(ui, state, &format!("param:{}", p.name), &p.name, width);
@@ -1023,9 +1025,25 @@ pub(crate) fn params(ui: &mut Ui, state: &mut AppState, def: &cc_core::Component
                 Some(ui.add(crate::properties::param_value(&mut value, p.kind)))
             };
             crate::table::checkbox(ui, &mut instance).on_hover_text(t!("comp-param-instance"));
+            // How a placed component's options show it (not for a title block's fields).
+            if !title_block {
+                let id = ui.make_persistent_id(("comp-param-options", p.name.as_str()));
+                let mut open = ui.data_mut(|d| *d.get_temp_mut_or(id, false));
+                let label = t!("comp-param-options");
+                let r = ui.selectable_label(open, "⋯").on_hover_text(label.as_str());
+                r.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, open, label.as_str()));
+                if r.clicked() {
+                    open = !open;
+                    ui.data_mut(|d| d.insert_temp(id, open));
+                }
+                options_open = open;
+            }
             delete = ui.small_button("×").on_hover_text(t!("action-delete")).clicked();
             r
         });
+        if options_open {
+            param_options(ui, state, p);
+        }
         let t = type_ref(state);
         if r.inner.as_ref().is_some_and(egui::Response::changed) {
             // A dragged value is one undo step per drag (merged until let go).
@@ -1036,6 +1054,12 @@ pub(crate) fn params(ui: &mut Ui, state: &mut AppState, def: &cc_core::Component
                 kind: None,
                 instance: None,
                 rename: None,
+                group: None,
+                hidden: None,
+                clear_range: false,
+                label: None,
+                min: None,
+                max: None,
             };
             let type_id = state.component_env.as_ref().map(|e| e.type_id.0);
             let k = crate::graphics_dialog::key(("comp-param", type_id, &p.name));
@@ -1054,6 +1078,12 @@ pub(crate) fn params(ui: &mut Ui, state: &mut AppState, def: &cc_core::Component
                 kind: None,
                 instance: Some(instance),
                 rename: None,
+                group: None,
+                hidden: None,
+                clear_range: false,
+                label: None,
+                min: None,
+                max: None,
             };
             crate::actions::run_command(state, command);
         }
@@ -1074,6 +1104,12 @@ pub(crate) fn params(ui: &mut Ui, state: &mut AppState, def: &cc_core::Component
                 kind: None,
                 instance: None,
                 rename: Some(new),
+                group: None,
+                hidden: None,
+                clear_range: false,
+                label: None,
+                min: None,
+                max: None,
             };
             crate::actions::run_command(state, command);
         }
@@ -1090,6 +1126,244 @@ pub(crate) fn params(ui: &mut Ui, state: &mut AppState, def: &cc_core::Component
             kind: title_block.then(|| "number".to_string()),
             instance: None,
             text: None,
+            label: None,
+            group: None,
+            hidden: None,
+            min: None,
+            max: None,
+        };
+        crate::actions::run_command(state, command);
+    }
+}
+
+/// A parameter's command with nothing set, for one change.
+fn param_set(state: &AppState, name: &str) -> cmd::ComponentParamSet {
+    cmd::ComponentParamSet {
+        type_ref: type_ref(state),
+        name: name.to_string(),
+        value: None,
+        kind: None,
+        instance: None,
+        rename: None,
+        label: None,
+        group: None,
+        hidden: None,
+        min: None,
+        max: None,
+        clear_range: false,
+    }
+}
+
+/// How a placed component's options show the parameter `p`: its kind, the
+/// label and the group it is listed under, whether it is left out, and the
+/// range its value stays in (which gives it a slider).
+fn param_options(ui: &mut Ui, state: &mut AppState, p: &cc_core::ComponentParam) {
+    use cc_core::ParamKind as K;
+    let numeric = matches!(p.kind, K::Length | K::Angle | K::Number);
+    let mut change: Option<cmd::ComponentParamSet> = None;
+    egui::Frame::new().inner_margin(egui::Margin { left: 12, right: 0, top: 2, bottom: 6 }).show(ui, |ui| {
+        // The kinds made by hand; a script's parameter keeps the kind it declared.
+        if !p.from_script && (numeric || p.kind == K::Boolean) {
+            let mut kind = p.kind;
+            crate::table::row(ui, &t!("comp-param-kind"), |ui| {
+                egui::ComboBox::from_id_salt(("comp-param-kind", p.name.as_str()))
+                    .selected_text(crate::i18n::tr(kind.key()))
+                    .show_ui(ui, |ui| {
+                        for k in [K::Length, K::Angle, K::Number, K::Boolean] {
+                            ui.selectable_value(&mut kind, k, crate::i18n::tr(k.key()));
+                        }
+                    });
+            });
+            if kind != p.kind {
+                let mut set = param_set(state, &p.name);
+                set.kind = Some(kind.name().to_string());
+                // A yes/no value is 1 or 0, and has no range.
+                if kind == K::Boolean {
+                    set.value = Some(f64::from(u8::from(p.value != 0.0)));
+                    set.clear_range = p.min.is_some() || p.max.is_some();
+                }
+                change = Some(set);
+            }
+        }
+        crate::table::row(ui, &t!("comp-param-label"), |ui| {
+            if let Some(label) = draft_field(ui, state, &format!("param-label:{}", p.name), &p.label, 150.0) {
+                let mut set = param_set(state, &p.name);
+                set.label = Some(label);
+                change = Some(set);
+            }
+        });
+        crate::table::row(ui, &t!("comp-param-group"), |ui| {
+            if let Some(group) = draft_field(ui, state, &format!("param-group:{}", p.name), &p.group, 150.0) {
+                let mut set = param_set(state, &p.name);
+                set.group = Some(group);
+                change = Some(set);
+            }
+        });
+        let mut hidden = p.hidden;
+        crate::table::row(ui, &t!("comp-param-hidden"), |ui| {
+            crate::table::checkbox(ui, &mut hidden).on_hover_text(t!("comp-param-hidden-tip"))
+        });
+        if hidden != p.hidden {
+            let mut set = param_set(state, &p.name);
+            set.hidden = Some(hidden);
+            change = Some(set);
+        }
+        if numeric {
+            let (lo, hi) = p.range();
+            let mut ranged = lo.is_some() || hi.is_some();
+            crate::table::row(ui, &t!("comp-param-range"), |ui| {
+                crate::table::checkbox(ui, &mut ranged).on_hover_text(t!("comp-param-range-tip"))
+            });
+            if ranged != (lo.is_some() || hi.is_some()) {
+                let mut set = param_set(state, &p.name);
+                if ranged {
+                    // From zero (or the value, when it is below) to the value (or one).
+                    (set.min, set.max) = (Some(p.value.min(0.0)), Some(if p.value > 0.0 { p.value } else { 1.0 }));
+                } else {
+                    set.clear_range = true;
+                }
+                change = Some(set);
+            } else if ranged {
+                let (mut min, mut max) = (lo.unwrap_or(p.value.min(0.0)), hi.unwrap_or(p.value.max(1.0)));
+                let ends = crate::table::row(ui, &t!("comp-param-ends"), |ui| {
+                    ui.horizontal(|ui| {
+                        let a = ui.add(crate::properties::param_value(&mut min, p.kind));
+                        ui.label("…");
+                        let b = ui.add(crate::properties::param_value(&mut max, p.kind));
+                        a.union(b)
+                    })
+                    .inner
+                });
+                if ends.changed() && min <= max {
+                    let mut set = param_set(state, &p.name);
+                    (set.min, set.max) = (Some(min), Some(max));
+                    let type_id = state.component_env.as_ref().map(|e| e.type_id.0);
+                    let k = crate::graphics_dialog::key(("comp-param-range", type_id, &p.name));
+                    if let Err(e) = state.session.run_merged(k, set) {
+                        state.message = e.message;
+                    }
+                }
+                if ends.drag_stopped() || ends.lost_focus() {
+                    state.session.doc.break_merge();
+                }
+            }
+        }
+    });
+    if let Some(set) = change {
+        crate::actions::run_command(state, set);
+    }
+}
+
+/// The values of an action as text, `0; 0.2; 0.4`.
+fn action_values_text(values: &[f64]) -> String {
+    values.iter().map(|v| format!("{v}")).collect::<Vec<_>>().join("; ")
+}
+
+/// The numbers of a text of values split by `;` (or spaces); `None` when a part is not a number.
+fn parse_action_values(text: &str) -> Option<Vec<f64>> {
+    text.split(|c: char| c == ';' || c.is_whitespace())
+        .filter(|part| !part.is_empty())
+        .map(|part| part.replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite()))
+        .collect()
+}
+
+/// The component's actions (what a click with the Interact tool does to a
+/// placed component): each with its name, the instance parameter it changes
+/// and, for a number, the values it steps through; then *Add*.
+fn actions(ui: &mut Ui, state: &mut AppState, def: &cc_core::ComponentDef) {
+    use cc_core::ParamKind as K;
+    use cc_engine::commands::component_script::{ComponentActionAdd, ComponentActionDelete, ComponentActionSet};
+    // The parameters an action can change: instance ones with a next value.
+    let numeric = |k: K| matches!(k, K::Length | K::Angle | K::Number);
+    let usable: Vec<&cc_core::ComponentParam> = def
+        .params
+        .iter()
+        .filter(|p| {
+            p.instance && (numeric(p.kind) || p.kind == K::Boolean || (p.kind == K::Choice && p.choices.len() >= 2))
+        })
+        .collect();
+    if usable.is_empty() {
+        ui.label(theme::muted(t!("comp-action-none")));
+        return;
+    }
+    let set = |state: &AppState, name: &str| ComponentActionSet {
+        type_ref: type_ref(state),
+        name: name.to_string(),
+        rename: None,
+        label: None,
+        param: None,
+        values: None,
+    };
+    // A parameter's starting values: from zero to its value (or to one).
+    let start = |p: &cc_core::ComponentParam| -> Vec<f64> {
+        if numeric(p.kind) { vec![0.0, if p.value != 0.0 { p.value } else { 1.0 }] } else { Vec::new() }
+    };
+    for a in &def.actions {
+        let mut change: Option<ComponentActionSet> = None;
+        let mut delete = false;
+        ui.horizontal(|ui| {
+            if let Some(name) = draft_field(ui, state, &format!("action:{}", a.name), &a.name, 100.0) {
+                let mut s = set(state, &a.name);
+                s.rename = Some(name);
+                change = Some(s);
+            }
+            let mut param = a.param.clone();
+            egui::ComboBox::from_id_salt(("comp-action-param", a.name.as_str()))
+                .selected_text(def.param(&a.param).map_or(a.param.clone(), |p| p.display().to_string()))
+                .width(90.0)
+                .show_ui(ui, |ui| {
+                    for p in &usable {
+                        ui.selectable_value(&mut param, p.name.clone(), p.display());
+                    }
+                })
+                .response
+                .on_hover_text(t!("comp-action-param"));
+            if param != a.param {
+                let mut s = set(state, &a.name);
+                // The values go with the parameter: a number needs its own, the others none.
+                s.values = usable.iter().find(|p| p.name == param).map(|p| start(p));
+                s.param = Some(param);
+                change = Some(s);
+            }
+            delete = ui.small_button("×").on_hover_text(t!("action-delete")).clicked();
+        });
+        if def.param(&a.param).is_some_and(|p| numeric(p.kind)) {
+            let current = action_values_text(&a.values);
+            crate::table::row_tip(ui, &t!("comp-action-values"), Some(&t!("comp-action-values-tip")), |ui| {
+                let typed = draft_field(ui, state, &format!("action-values:{}", a.name), &current, 150.0);
+                if let Some(text) = typed {
+                    match parse_action_values(&text) {
+                        Some(values) => {
+                            let mut s = set(state, &a.name);
+                            s.values = Some(values);
+                            change = Some(s);
+                        }
+                        None => state.message = t!("comp-action-values-tip"),
+                    }
+                }
+            });
+        }
+        if let Some(command) = change {
+            crate::actions::run_command(state, command);
+        }
+        if delete {
+            let command = ComponentActionDelete { type_ref: type_ref(state), name: a.name.clone() };
+            crate::actions::run_command(state, command);
+        }
+    }
+    if ui.button(format!("+ {}", t!("comp-env-add-action"))).clicked()
+        && let Some(p) = usable.iter().find(|p| !def.actions.iter().any(|a| a.param == p.name)).or(usable.first())
+    {
+        let name = (1..)
+            .map(|i| format!("{} {i}", t!("comp-action-name")))
+            .find(|n| !def.actions.iter().any(|a| a.name == *n))
+            .unwrap_or_default();
+        let command = ComponentActionAdd {
+            type_ref: type_ref(state),
+            name,
+            param: p.name.clone(),
+            label: None,
+            values: start(p),
         };
         crate::actions::run_command(state, command);
     }
@@ -1403,6 +1677,7 @@ pub fn piece_props(ui: &mut Ui, state: &mut AppState, def: &cc_core::ComponentDe
         axis: None,
         angle: None,
         detail: None,
+        visible: None,
     };
     crate::table::row(ui, &t!("prop-name"), |ui| {
         set.name = draft_field(ui, state, &format!("piece-name:{index}"), &item.name, 150.0)
@@ -1439,6 +1714,10 @@ pub fn piece_props(ui: &mut Ui, state: &mut AppState, def: &cc_core::ComponentDe
     if in_plan != item.in_plan {
         set.in_plan = Some(in_plan);
     }
+    // The condition the piece is part of the component under (empty: always).
+    crate::table::row_tip(ui, &t!("comp-env-visible"), Some(&t!("comp-env-visible-tip")), |ui| {
+        set.visible = draft_field(ui, state, &format!("piece-visible:{index}"), &item.visible, 150.0);
+    });
     let materials: Vec<String> = state.project().materials.iter().map(|m| m.name.clone()).collect();
     let mut material = item.material.clone();
     crate::table::row(ui, &t!("col-material"), |ui| {
@@ -1514,6 +1793,7 @@ pub fn piece_props(ui: &mut Ui, state: &mut AppState, def: &cc_core::ComponentDe
         }
     }
     let changed = set.name.is_some()
+        || set.visible.is_some()
         || set.points.is_some()
         || set.path.is_some()
         || set.top.is_some()

@@ -269,6 +269,8 @@ pub fn legend(project: &Project, types: &[ElementTypeId], scale: u32) -> Drawing
             // Filtered out above: annotation types have no legend symbol.
             TypeData::Door { .. } | TypeData::Window { .. } => {}
             TypeData::Room {}
+            | TypeData::RoomSeparator {}
+            | TypeData::PropertyLine {}
             | TypeData::Grid { .. }
             | TypeData::Dimension { .. }
             | TypeData::Text { .. }

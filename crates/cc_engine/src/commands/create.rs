@@ -812,6 +812,58 @@ impl Command for RoomCreate {
     }
 }
 
+/// Draw a room separation line from `start` to `end` on a level: a line
+/// with no body that bounds rooms exactly like a room-bounding wall, so
+/// spaces open to each other (a hall open to a corridor, a kitchen open to
+/// the living room) are rooms of their own, each with its name, number and
+/// area. Rooms on either side stop at it and follow it when it is moved,
+/// trimmed or deleted. Plans of its level draw it as a thin line of the
+/// category `roomseparator`, which view graphics hide; 3D views, sections
+/// and exports of solids do not show it. A project without a room
+/// separation line type gets one.
+#[derive(Debug, Deserialize, Serialize, JsonSchema, Default)]
+#[serde(deny_unknown_fields)]
+pub struct RoomSeparatorCreate {
+    /// Start point.
+    pub start: Point,
+    /// End point.
+    pub end: Point,
+    /// Level id or name (default: the lowest level).
+    #[serde(default)]
+    pub level: Option<Ref>,
+}
+
+impl Command for RoomSeparatorCreate {
+    const NAME: &'static str = "room_separator_create";
+    const KIND: CommandKind = CommandKind::Edit;
+    fn run(self, s: &mut Session) -> Result<Value> {
+        let line = cc_core::RoomSeparator { start: point(self.start)?, end: point(self.end)? };
+        if !line.is_valid() {
+            return Err(EngineError::invalid("the line has no length"));
+        }
+        let p = s.project();
+        let level = refs::level_or_first(p, self.level.as_ref())?;
+        let existing = p.default_type(Category::RoomSeparator);
+        let id = edit(s, t!("tx-create-room-separator"), |e| {
+            let type_id = match existing {
+                Some(t) => t,
+                None => {
+                    let id = cc_core::ElementTypeId(e.alloc_id());
+                    e.add_type(cc_core::ElementType {
+                        id,
+                        name: t!("tpl-type-room-separator"),
+                        data: cc_core::TypeData::RoomSeparator {},
+                        info: Default::default(),
+                        uid: Default::default(),
+                    })
+                }
+            };
+            Ok(add_element(e, level, type_id, ElementKind::RoomSeparator(line)))
+        })?;
+        Ok(created(s, id))
+    }
+}
+
 /// The grids of `p` with their ids.
 pub fn grids(p: &Project) -> impl Iterator<Item = (ElementId, &Grid)> {
     p.elements.values().filter_map(|e| match &e.kind {
@@ -859,6 +911,135 @@ impl Command for GridCreate {
             None,
             ElementKind::Grid(Grid { start, end, name, ends: None }),
         )
+    }
+}
+
+/// How far off a line a wall or grid end may lie and still be on it, meters.
+const ON_LINE: f64 = 0.01;
+
+/// Grids on the location lines of walls: each straight wall gets a grid
+/// along its location line, past each end by `extension`, named by the
+/// next name of its series (see `grid_create`). Walls on the same line share
+/// one grid that spans them all; a line that already has a grid gets none.
+/// Arc and spline walls get no grid (listed in `skipped`); it fails when no
+/// wall given is straight. Returns the new grid `ids` and the `skipped` walls
+/// with the reason (`curved` or `has_grid`).
+#[derive(Debug, Deserialize, Serialize, JsonSchema, Default)]
+#[serde(deny_unknown_fields)]
+pub struct GridFromWalls {
+    /// Wall ids.
+    pub walls: Vec<u64>,
+    /// How far each grid runs past the ends of its walls, meters (default 1).
+    #[serde(default)]
+    pub extension: Option<f64>,
+    /// Level id or name (default: the lowest level).
+    #[serde(default)]
+    pub level: Option<Ref>,
+}
+
+/// Walls on one line: a point on it, its unit direction and the walls'
+/// range along it.
+struct WallLine {
+    origin: DVec2,
+    dir: DVec2,
+    range: (f64, f64),
+    walls: Vec<ElementId>,
+}
+
+impl WallLine {
+    fn new(id: ElementId, start: DVec2, end: DVec2) -> Option<Self> {
+        let mut dir = (end - start).try_normalize()?;
+        // Grids along x run left to right and the others bottom to top, as drawn.
+        if dir.x < -1e-9 || (dir.x.abs() <= 1e-9 && dir.y < 0.0) {
+            dir = -dir;
+        }
+        let mut line = Self { origin: start, dir, range: (0.0, 0.0), walls: vec![id] };
+        line.range = line.span(start, end);
+        Some(line)
+    }
+
+    /// Distance of `p` from the line.
+    fn off(&self, p: DVec2) -> f64 {
+        self.dir.perp_dot(p - self.origin).abs()
+    }
+
+    fn on(&self, a: DVec2, b: DVec2) -> bool {
+        self.off(a) <= ON_LINE && self.off(b) <= ON_LINE
+    }
+
+    /// The range of `a`..`b` along the line.
+    fn span(&self, a: DVec2, b: DVec2) -> (f64, f64) {
+        let (ta, tb) = (self.dir.dot(a - self.origin), self.dir.dot(b - self.origin));
+        (ta.min(tb), ta.max(tb))
+    }
+}
+
+impl Command for GridFromWalls {
+    const NAME: &'static str = "grid_from_walls";
+    const KIND: CommandKind = CommandKind::Edit;
+    fn run(self, s: &mut Session) -> Result<Value> {
+        let p = s.project();
+        let extension = match self.extension {
+            Some(v) if !v.is_finite() || v < 0.0 => {
+                return Err(EngineError::invalid("extension must be zero or more"));
+            }
+            Some(v) => v,
+            None => 1.0,
+        };
+        let level = refs::level_or_first(p, self.level.as_ref())?;
+        let type_id = refs::type_of(p, Category::Grid, None)?;
+        let mut lines: Vec<WallLine> = Vec::new();
+        let mut skipped = Vec::new();
+        for id in refs::elements(p, &self.walls)? {
+            let wall = p
+                .element(id)
+                .and_then(|e| e.as_wall())
+                .ok_or_else(|| EngineError::invalid(format!("element {} is not a wall", id.0)))?;
+            if wall.is_curved() {
+                skipped.push(serde_json::json!({ "id": id.0, "reason": "curved" }));
+                continue;
+            }
+            let (a, b) = (wall.start, wall.end);
+            match lines.iter_mut().find(|l| l.on(a, b)) {
+                Some(line) => {
+                    let (t0, t1) = line.span(a, b);
+                    line.range = (line.range.0.min(t0), line.range.1.max(t1));
+                    line.walls.push(id);
+                }
+                None => lines.extend(WallLine::new(id, a, b)),
+            }
+        }
+        if lines.is_empty() {
+            return Err(EngineError::invalid("no straight wall given: arc and spline walls get no grid"));
+        }
+        // A line that already has a grid on it gets no other.
+        lines.retain(|line| {
+            let taken = grids(p).any(|(_, g)| line.on(g.start, g.end));
+            if taken {
+                skipped.extend(line.walls.iter().map(|id| serde_json::json!({ "id": id.0, "reason": "has_grid" })));
+            }
+            !taken
+        });
+        let ids = if lines.is_empty() {
+            Vec::new()
+        } else {
+            edit(s, t!("tx-grids-from-walls"), |e| {
+                let mut ids = Vec::new();
+                for line in &lines {
+                    let start = line.origin + line.dir * (line.range.0 - extension);
+                    let end = line.origin + line.dir * (line.range.1 + extension);
+                    if start.distance(end) < 1e-3 {
+                        continue;
+                    }
+                    // Each name follows the grids made before it, these too.
+                    let name = cc_core::grid::next_name(grids(e.project()), start, end);
+                    let kind = ElementKind::Grid(Grid { start, end, name, ends: None });
+                    ids.push(add_element(e, level, type_id, kind));
+                }
+                Ok(ids)
+            })?
+        };
+        Ok(serde_json::json!({ "ids": super::ids_json(&ids), "skipped": skipped }))
     }
 }
 

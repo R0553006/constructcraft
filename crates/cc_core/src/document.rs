@@ -474,6 +474,11 @@ impl<'a> EditCtx<'a> {
                 e.paints.iter_mut().filter(|p| p.material == old).for_each(|p| p.material = new.to_string());
             }
         }
+        for id in self.project.material_mass_users(old) {
+            if let Some(crate::ElementKind::Mass(m)) = self.element_mut(id).map(|e| &mut e.kind) {
+                m.material = Some(new.to_string());
+            }
+        }
         if let Some(m) = self.materials_mut().iter_mut().find(|m| m.name == old) {
             m.name = new.to_string();
         }
@@ -675,6 +680,45 @@ impl<'a> EditCtx<'a> {
             if let Some(ViewKind::InteriorElevation { origin, look, .. }) = self.view_mut(id).map(|v| &mut v.kind) {
                 *origin = at;
                 *look = dir;
+            }
+        }
+        self.relabel_interior_views();
+    }
+
+    /// Markers whose labels changed in this edit rename their views that
+    /// still end in the old label (`Kitchen 2` becomes `Kitchen B`).
+    fn relabel_interior_views(&mut self) {
+        let labels_of = |e: &Option<crate::Element>| match e.as_ref().map(|e| &e.kind) {
+            Some(crate::ElementKind::InteriorMarker(m)) => Some(m.labels),
+            _ => None,
+        };
+        let changed: BTreeMap<ElementId, (crate::interior::Labels, crate::interior::Labels)> = self
+            .tx
+            .elements
+            .iter()
+            .filter_map(|(id, (before, _))| {
+                let old = labels_of(before)?;
+                let new = labels_of(&self.project.elements.get(id).cloned())?;
+                (old != new).then_some((*id, (old, new)))
+            })
+            .collect();
+        if changed.is_empty() {
+            return;
+        }
+        let renames: Vec<(ViewId, String)> = self
+            .project
+            .views
+            .values()
+            .filter_map(|v| {
+                let ViewKind::InteriorElevation { marker, number, .. } = v.kind else { return None };
+                let (old, new) = changed.get(&marker)?;
+                let stem = v.name.strip_suffix(&old.label(number))?;
+                stem.ends_with(' ').then(|| (v.id, format!("{stem}{}", new.label(number))))
+            })
+            .collect();
+        for (id, name) in renames {
+            if let Some(v) = self.view_mut(id) {
+                v.name = name;
             }
         }
     }

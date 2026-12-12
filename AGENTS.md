@@ -62,18 +62,18 @@ The crates in one line each:
 
 The detailed notes (types, functions, invariants, commands and app entry points of each feature) live in `docs/architecture/`, one file per area. **Before working on a feature, read the file that covers it** (or search the folder for the type or command name). **When a change adds or alters a feature, update its bullet there** (a new feature gets a new bullet in the file of its area), and add the topic to this list; do not put feature details in this file, which must stay under 40,000 characters.
 
-- [`docs/architecture/core.md`](docs/architecture/core.md) — cc_core, Components, Component reference planes and dimensions, cc_engine, Groups, Measurement systems, Visual programming graphs, cc_plugins, Python scripts and plugins, Plugin development, cc_cli, Material libraries.
+- [`docs/architecture/core.md`](docs/architecture/core.md) — cc_core, Components, Interactive components, Component reference planes and dimensions, cc_engine, Groups, Measurement systems, Visual programming graphs, cc_plugins, Python scripts and plugins, Plugin development, cc_cli, Material libraries.
 - [`docs/architecture/geometry.md`](docs/architecture/geometry.md) — cc_geom, cc_render, Joined pieces.
 - [`docs/architecture/walls.md`](docs/architecture/walls.md) — Curtain walls, Wall profiles, Spline walls, Slanted walls, Niches, Wall openings, Wall flip, Wall draw shapes. 
-- [`docs/architecture/elements.md`](docs/architecture/elements.md) — Sketches, Roof coverings and framing, Roof joins, Conceptual masses, Terrain, Building pads, Shafts, Swept profiles.
+- [`docs/architecture/elements.md`](docs/architecture/elements.md) — Sketches, Roof coverings and framing, Roof joins, Conceptual masses, Terrain, Building pads, Shafts, Swept profiles, Room separation lines.
 - [`docs/architecture/structure.md`](docs/architecture/structure.md) — Piles and pile caps, Structural profiles, Structure by material, Steel buildings, Member hosts and trusses, Bracing, Wall framing, Connections, Analytical model.
 - [`docs/architecture/reinforcement.md`](docs/architecture/reinforcement.md) — Bar marks and bending schedule, Reinforcement in plans, elevations and sections, Wall reinforcement, Slab reinforcement, Strip footings with a beam and curved rafts, Pile caps and piles.
 - [`docs/architecture/mep.md`](docs/architecture/mep.md) — MEP, Run tags and fitting labels, Pipe series, Pipe Catalog (app).
 - [`docs/architecture/interop.md`](docs/architecture/interop.md) — cc_ifc, Imported CAD drawings, cc_skp, glTF export, cc_rvt.
-- [`docs/architecture/views.md`](docs/architecture/views.md) — cc_views, 3D view projection and home, Schedule definitions, Phases, Design options, Detail levels, Visual styles, View graphics, Drafting views, Callouts and detail views, Interior elevations, Browser organization.
-- [`docs/architecture/annotation.md`](docs/architecture/annotation.md) — Dimensions, Tags, Level marks, Level heads, Detail lines, Line styles and regions, Fill patterns, Detail components, Title blocks, Text notes.
-- [`docs/architecture/site-sun-render.md`](docs/architecture/site-sun-render.md) — Site location, Sun studies, Rendering.
-- [`docs/architecture/app.md`](docs/architecture/app.md) — cc_app, Online component library (3D CraftHouse), Component thumbnails, Plugin command forms, Plugins tab and plugin settings, Plugin console, reload and developer mode, Plugin jobs and external programs, Tools in the 3D view, Title bar, Component tool tab, Scale picker, View bar, Home components, Microsoft Store package.
+- [`docs/architecture/views.md`](docs/architecture/views.md) — cc_views, 3D view projection and home, Schedule definitions, Phases, Design options, Detail levels, Visual styles, View graphics, Drafting views, Callouts and detail views, Crop regions, Interior elevations, Browser organization, Section far clip line and Align on sections.
+- [`docs/architecture/annotation.md`](docs/architecture/annotation.md) — Dimensions, Tags, Level marks, Level heads, Grids from walls, Detail lines, Line styles and regions, Fill patterns, Detail components, Title blocks, Text notes.
+- [`docs/architecture/site-sun-render.md`](docs/architecture/site-sun-render.md) — Site location, Sun studies, Rendering, Property lines.
+- [`docs/architecture/app.md`](docs/architecture/app.md) — cc_app, Online component library (3D CraftHouse), Component thumbnails, Plugin command forms, Plugins tab and plugin settings, Plugin console, reload and developer mode, Plugin jobs and external programs, Tools in the 3D view, Title bar, Component tool tab, Scale picker, View bar, Home components, Microsoft Store package, Live link for AI agents.
 
 ## UI conventions
 

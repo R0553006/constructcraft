@@ -99,6 +99,9 @@ pub enum Icon {
     CloseProject,
     Close,
     Room,
+    RoomSeparator,
+    PropertyLine,
+    PropertyLineTable,
     Grid,
     Dimension,
     Column,
@@ -219,6 +222,7 @@ pub enum Icon {
     DesignOptions,
     ActiveOption,
     Demolish,
+    Interact,
     Paint,
     CurtainGrid,
     Image,
@@ -236,7 +240,7 @@ pub enum Icon {
 
 impl Icon {
     #[cfg(test)]
-    pub const ALL: [Icon; 217] = [
+    pub const ALL: [Icon; 221] = [
         Icon::New,
         Icon::Open,
         Icon::Save,
@@ -321,6 +325,9 @@ impl Icon {
         Icon::CloseProject,
         Icon::Close,
         Icon::Room,
+        Icon::RoomSeparator,
+        Icon::PropertyLine,
+        Icon::PropertyLineTable,
         Icon::Grid,
         Icon::Dimension,
         Icon::Column,
@@ -441,6 +448,7 @@ impl Icon {
         Icon::DesignOptions,
         Icon::ActiveOption,
         Icon::Demolish,
+        Icon::Interact,
         Icon::Paint,
         Icon::CurtainGrid,
         Icon::Image,
@@ -543,6 +551,9 @@ impl Icon {
             Icon::CloseProject => include_str!("../../../assets/icons/ui/close-project.svg"),
             Icon::Close => include_str!("../../../assets/icons/ui/close.svg"),
             Icon::Room => include_str!("../../../assets/icons/ui/room.svg"),
+            Icon::RoomSeparator => include_str!("../../../assets/icons/ui/room-separator.svg"),
+            Icon::PropertyLine => include_str!("../../../assets/icons/ui/property-line.svg"),
+            Icon::PropertyLineTable => include_str!("../../../assets/icons/ui/property-line-table.svg"),
             Icon::Grid => include_str!("../../../assets/icons/ui/grid.svg"),
             Icon::Dimension => include_str!("../../../assets/icons/ui/dimension.svg"),
             Icon::Column => include_str!("../../../assets/icons/ui/column.svg"),
@@ -663,6 +674,7 @@ impl Icon {
             Icon::DesignOptions => include_str!("../../../assets/icons/ui/design-options.svg"),
             Icon::ActiveOption => include_str!("../../../assets/icons/ui/active-option.svg"),
             Icon::Demolish => include_str!("../../../assets/icons/ui/demolish.svg"),
+            Icon::Interact => include_str!("../../../assets/icons/ui/interact.svg"),
             Icon::Paint => include_str!("../../../assets/icons/ui/paint.svg"),
             Icon::CurtainGrid => include_str!("../../../assets/icons/ui/curtain-grid.svg"),
             Icon::Image => include_str!("../../../assets/icons/ui/image.svg"),

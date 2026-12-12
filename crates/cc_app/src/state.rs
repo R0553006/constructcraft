@@ -120,6 +120,8 @@ pub struct Dialogs {
     pub material_library: Option<crate::material_library_dialog::MaterialLibraryDialog>,
     /// *Structure → Grid Frame*.
     pub grid_frame: Option<crate::grid_frame_ui::GridFrameDialog>,
+    /// *Massing & Site → Property Line by Table*, and *Edit Table…* of a property line.
+    pub property_line: Option<crate::property_line_ui::PropertyLineDialog>,
     /// Rename Group.
     pub group_rename: Option<crate::group_ui::RenameDialog>,
     /// *Structure → Steel Building*.
@@ -199,6 +201,8 @@ pub struct AppState {
     pub modify: crate::modify::ModifyOptions,
     /// Continuous (chained) placement of aligned and linear dimensions.
     pub dim_continuous: bool,
+    /// The grid tool makes grids on the walls clicked rather than drawing them.
+    pub grid_pick_walls: bool,
     /// Options of the truss tool.
     pub truss: crate::tools::TrussOptions,
     /// Options of the bracing tool.
@@ -234,6 +238,8 @@ pub struct AppState {
     pub palette: Option<crate::palette::Palette>,
     /// Browser inline rename in progress.
     pub rename: Option<(ViewId, String)>,
+    /// What the project browser's search field holds: the rows shown are those it finds.
+    pub browser_search: String,
     /// Selected viewport on a sheet: (sheet, viewport index).
     pub sheet_selection: Option<(ViewId, usize)>,
     /// View whose mark is selected: a section's in a plan (see
@@ -243,6 +249,8 @@ pub struct AppState {
     pub crop_selection: Option<ViewId>,
     /// Status bar message.
     pub message: String,
+    /// AI agents connected over the live link (see [`crate::live_link`]).
+    pub live_clients: usize,
     /// A transient status bar text shown in place of the message (see [`StatusHint`]).
     pub hint: StatusHint,
     /// Cursor position in the active 2D view's coordinates.
@@ -379,6 +387,7 @@ impl AppState {
             interaction: Interaction::default(),
             modify: Default::default(),
             dim_continuous: false,
+            grid_pick_walls: false,
             truss: Default::default(),
             bracing: Default::default(),
             mep: Default::default(),
@@ -399,10 +408,12 @@ impl AppState {
             ribbon_peek: false,
             palette: None,
             rename: None,
+            browser_search: String::new(),
             sheet_selection: None,
             section_selection: None,
             crop_selection: None,
             message: String::new(),
+            live_clients: 0,
             hint: StatusHint::default(),
             cursor: None,
             key_buffer: String::new(),
@@ -649,7 +660,13 @@ impl AppState {
     pub fn typing_segment(&self) -> bool {
         let segment = matches!(
             self.tool,
-            Tool::Wall { .. } | Tool::Grid { .. } | Tool::Move | Tool::Copy | Tool::Array | Tool::PushPull
+            Tool::Wall { .. }
+                | Tool::Grid { .. }
+                | Tool::RoomSeparator
+                | Tool::Move
+                | Tool::Copy
+                | Tool::Array
+                | Tool::PushPull
         ) && self.interaction.anchor.is_some();
         // A spline wall's next point, from the last one.
         let spline = matches!(self.tool, Tool::Wall { .. })

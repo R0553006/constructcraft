@@ -31,6 +31,7 @@ pub fn category_icon(category: Category) -> Icon {
         Category::Ceiling => Icon::Ceiling,
         Category::Roof => Icon::Roof,
         Category::Room => Icon::Room,
+        Category::RoomSeparator => Icon::RoomSeparator,
         Category::Grid => Icon::Grid,
         Category::Level => Icon::Levels,
         Category::Foundation | Category::Pile => Icon::Footing,
@@ -67,6 +68,7 @@ pub fn category_icon(category: Category) -> Icon {
         Category::WallFraming => Icon::WallFraming,
         Category::Topography => Icon::Topography,
         Category::Pad => Icon::Pad,
+        Category::PropertyLine => Icon::PropertyLine,
         Category::Sweep => Icon::Sweep,
     }
 }
@@ -100,6 +102,7 @@ fn tool_icon(tool: &Tool) -> Icon {
         Tool::Dimension { mode, .. } => dimension_icon(*mode),
         Tool::MatchType => Icon::MatchType,
         Tool::Demolish => Icon::Demolish,
+        Tool::Interact => Icon::Interact,
         Tool::CurtainGrid => Icon::CurtainGrid,
         Tool::Paint { .. } => Icon::Paint,
         Tool::AddLeader { .. } => Icon::Leader,
@@ -1276,7 +1279,7 @@ fn architecture_tab(ui: &mut Ui, state: &mut AppState) {
     });
     group(ui, t!("group-horizontal"), |ui| command_buttons(ui, state, &buttons(&[Floor, Ceiling, Roof, Shaft])));
     group(ui, t!("group-circulation"), |ui| command_buttons(ui, state, &buttons(&[Stair, Ramp, Railing])));
-    group(ui, t!("group-room"), |ui| command_button(ui, state, place(Room)));
+    group(ui, t!("group-room"), |ui| command_buttons(ui, state, &buttons(&[Room, RoomSeparator])));
     // Making, editing and loading components live in Insert.
     group(ui, t!("group-model"), |ui| command_buttons(ui, state, &buttons(&[Component, Sweep])));
     // Aligning grid ends is in Modify, with a grid selected.
@@ -1291,6 +1294,10 @@ fn massing_site_tab(ui: &mut Ui, state: &mut AppState) {
     });
     group(ui, t!("group-site"), |ui| {
         command_buttons(ui, state, &[place(Category::Topography), place(Category::Pad), UiCommand::SiteLocation]);
+    });
+    // A property line is sketched, or entered as a table of distances and bearings.
+    group(ui, t!("group-property-line"), |ui| {
+        command_buttons(ui, state, &[place(Category::PropertyLine), UiCommand::PropertyLineTable]);
     });
 }
 
@@ -1476,7 +1483,7 @@ fn modify_tab(ui: &mut Ui, state: &mut AppState) {
         crate::sketch_mode::groups(ui, state, true);
         return;
     }
-    group(ui, t!("group-selection"), |ui| command_buttons(ui, state, &[Select, SelectInstances]));
+    group(ui, t!("group-selection"), |ui| command_buttons(ui, state, &[Select, SelectInstances, Interact]));
     group(ui, t!("group-clipboard"), |ui| clipboard_group(ui, state));
     group(ui, t!("group-modify"), |ui| {
         let transforms: &[UiCommand] = &[Move, CopyElements, Rotate, MirrorPick, MirrorDraw, Array];
@@ -2109,8 +2116,16 @@ pub fn options_bar(ui: &mut Ui, state: &mut AppState) {
             Tool::Room { .. } => {
                 ui.label(theme::muted(t!("hint-room")));
             }
+            Tool::RoomSeparator => {
+                ui.label(theme::muted(t!("hint-room-separator")));
+            }
             Tool::Grid { .. } => {
-                ui.label(theme::muted(t!("hint-grid")));
+                let pick = &mut state.grid_pick_walls;
+                ui.selectable_value(pick, false, t!("grid-draw")).on_hover_text(t!("grid-draw-tip"));
+                ui.selectable_value(pick, true, t!("grid-pick-walls")).on_hover_text(t!("grid-pick-walls-tip"));
+                ui.separator();
+                let hint = if state.grid_pick_walls { t!("hint-grid-pick-walls") } else { t!("hint-grid") };
+                ui.label(theme::muted(hint));
             }
             Tool::Dimension { mode, .. } => {
                 if matches!(mode, DimensionMode::Aligned | DimensionMode::Linear) {
@@ -2272,6 +2287,9 @@ pub fn options_bar(ui: &mut Ui, state: &mut AppState) {
             Tool::Demolish => {
                 ui.label(theme::muted(t!("hint-demolish")));
             }
+            Tool::Interact => {
+                ui.label(theme::muted(t!("hint-interact")));
+            }
             Tool::CurtainGrid => crate::curtain_ui::options_bar(ui, state),
             Tool::Paint { remove } => crate::paint_ui::options_bar(ui, state, remove),
             Tool::Pick { .. } => {
@@ -2427,6 +2445,12 @@ pub fn status_bar(ui: &mut Ui, state: &mut AppState) {
                 .unwrap_or_else(|| t!("status-unsaved-file"));
             let dirty = if state.session.doc.is_dirty() { " *" } else { "" };
             ui.label(RichText::new(format!("{file}{dirty}")).color(PALETTE.text_faint));
+            if state.live_clients > 0 {
+                ui.separator();
+                let text = t!("live-connected", "count" => state.live_clients);
+                ui.label(RichText::new(format!("● {text}")).color(PALETTE.accent))
+                    .on_hover_text(t!("live-connected-hint"));
+            }
         });
     });
 }

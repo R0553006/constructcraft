@@ -8,7 +8,7 @@
 use crate::drawing::{Anchor, Pen};
 use crate::{Drawing2D, LineStyle, Prim};
 use cc_core::title_block::{SheetPieces, TextAnchor};
-use cc_core::{Project, TypeData, View, ViewId, ViewKind};
+use cc_core::{CropBox, Project, TypeData, View, ViewId, ViewKind, Viewport};
 use glam::DVec2;
 use std::rc::Rc;
 
@@ -36,6 +36,33 @@ pub struct PlacedViewport {
     pub half: DVec2,
     /// Its title as drawn (schedules, whose title is a row, have none).
     pub title: Option<PlacedTitle>,
+    /// The crop its sides are dragged by on the sheet (issue #655), when
+    /// the view is cropped by a plain rectangle (not turned, edited into a
+    /// polygon or broken; not a 3D view or a schedule).
+    pub crop: Option<PlacedCrop>,
+}
+
+/// The crop of a placed view, as its sides are dragged on the sheet: the
+/// view's crop, or for a view without one the extents of its drawing.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlacedCrop {
+    /// In the view's coordinates, meters.
+    pub model: CropBox,
+    /// On the sheet, millimeters.
+    pub paper: CropBox,
+}
+
+impl PlacedCrop {
+    /// Millimeters on the sheet per meter of the view.
+    pub fn k(&self) -> f64 {
+        let (m, p) = (self.model.size(), self.paper.size());
+        if m.x > 1e-12 { p.x / m.x } else { 1.0 }
+    }
+
+    /// Where a point of the view lands on the sheet.
+    pub fn to_paper(&self, p: DVec2) -> DVec2 {
+        self.paper.min + (p - self.model.min) * self.k()
+    }
 }
 
 /// A viewport's title on the sheet, millimeters: where it is picked and dragged.
@@ -83,12 +110,15 @@ pub struct Sheet {
 }
 
 /// Compose `sheet`; `drawing_of` returns the drawing of a placed view as
-/// printed, a turned view turned (see [`crate::turned`]).
+/// its viewport shows it, as printed: a turned view turned (see
+/// [`crate::turned`]), a schedule split into columns (see
+/// [`crate::schedule_on_sheet`]). A viewport's extent is its whole drawing,
+/// every column of a split schedule.
 pub fn compose(
     project: &Project,
     sheet: &View,
     env: &SheetEnv,
-    mut drawing_of: impl FnMut(ViewId) -> Option<Rc<Drawing2D>>,
+    mut drawing_of: impl FnMut(&Viewport) -> Option<Rc<Drawing2D>>,
 ) -> Option<Sheet> {
     let ViewKind::Sheet { viewports, title_block, .. } = &sheet.kind else { return None };
     let paper = sheet.paper_mm()?;
@@ -113,7 +143,7 @@ pub fn compose(
     let mut placed = Vec::new();
     for (index, vp) in viewports.iter().enumerate() {
         let Some(view) = project.view(vp.view) else { continue };
-        let Some(drawing) = drawing_of(vp.view) else { continue };
+        let Some(drawing) = drawing_of(vp) else { continue };
         // View breaks leave their strips out here.
         let breaks: &[cc_core::CropBreak] =
             if view.kind.croppable() && view.crop.is_some() { &view.crop_settings.breaks } else { &[] };
@@ -125,6 +155,15 @@ pub fn compose(
         let map = |p: DVec2| vp.center + (p - anchor) * k;
         d.prims.extend(drawing.prims.iter().map(|prim| prim.mapped(map)));
         let half = (hi - lo) * 0.5 * k;
+        let plain = view.kind.croppable()
+            && !matches!(view.kind, ViewKind::ThreeD { .. })
+            && breaks.is_empty()
+            && view.crop_settings.rotation == 0.0
+            && view.crop_settings.shape.is_none();
+        let crop = plain
+            .then(|| view.crop.filter(CropBox::is_valid).unwrap_or(CropBox { min: lo, max: hi }))
+            .filter(CropBox::is_valid)
+            .map(|model| PlacedCrop { model, paper: CropBox { min: map(model.min), max: map(model.max) } });
         // The view's crop, when this sheet shows it (and the view's own
         // drawing does not carry it already).
         let settings = &view.crop_settings;
@@ -163,7 +202,7 @@ pub fn compose(
         }
         // A schedule's title is in its first row.
         if matches!(view.kind, ViewKind::Schedule { .. }) {
-            placed.push(PlacedViewport { index, view: vp.view, center: vp.center, half, title: None });
+            placed.push(PlacedViewport { index, view: vp.view, center: vp.center, half, title: None, crop: None });
             continue;
         }
         // Viewport title: name, scale (not for 3D views) and an underline,
@@ -182,7 +221,7 @@ pub fn compose(
         let min = title + DVec2::new(-1.0, if scale { -5.0 } else { -2.0 });
         let max = title + DVec2::new(name_w.max(line) + 1.0, TITLE_MM + 1.0);
         let placed_title = PlacedTitle { origin: start, line_end: end, min, max };
-        placed.push(PlacedViewport { index, view: vp.view, center: vp.center, half, title: Some(placed_title) });
+        placed.push(PlacedViewport { index, view: vp.view, center: vp.center, half, title: Some(placed_title), crop });
     }
     Some(Sheet { paper, drawing: d, viewports: placed })
 }
@@ -327,7 +366,7 @@ mod tests {
 
     #[test]
     fn viewport_titles_write_the_scale_as_the_project_does() {
-        use cc_core::{MeasurementSystem, Viewport};
+        use cc_core::MeasurementSystem;
         for (system, expected) in [(MeasurementSystem::Metric, "1:50"), (MeasurementSystem::Imperial, "1/4\" = 1'-0\"")]
         {
             let p = Project::from_template_system(system, &|_| None);

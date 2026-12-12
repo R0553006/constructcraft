@@ -89,6 +89,19 @@ fn slanted_walls_are_written_as_leaning_shells_and_come_back() {
         let (mesh, volume) = (closed.to_solid([0; 3]).volume(), geom.volume(*id));
         assert!(volume > 0.5 && (mesh - volume).abs() < 1e-9 * volume, "{id:?}: {mesh} vs {volume}");
     }
+    // The upright wall ends on a slanted one, which pulls its end; written as a standard
+    // swept body, its quantity is that body's volume, not the pulled solid's.
+    let upright = original.walls().map(|(e, _)| e.id).find(|id| !slanted.contains(id)).unwrap();
+    let g = &geom.walls[&upright];
+    assert!(g.is_pulled() && g.pulled_volume().abs() > 0.05);
+    let swept = 2.0 * g.half * g.length * (g.top_z - g.base_z);
+    assert!((geom.volume(upright) - g.pulled_volume() - swept).abs() < 1e-9);
+    let volumes: Vec<f64> = text
+        .lines()
+        .filter(|l| l.contains("IFCQUANTITYVOLUME('NetVolume'"))
+        .filter_map(|l| l.split(',').nth(3)?.trim_end_matches('.').parse().ok())
+        .collect();
+    assert!(volumes.iter().any(|v| (v - swept).abs() < 1e-6), "no {swept} among {volumes:?}");
     // It reads back: the slanted walls as components of the same volume.
     let (imported, report) = import(&text, Project::from_template()).unwrap();
     assert_eq!(report.skipped_total(), 0, "{:?}", report.skipped);

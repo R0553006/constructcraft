@@ -1,6 +1,6 @@
 //! Fallback fonts for the scripts Inter lacks (Chinese, Japanese, Korean,
-//! Lao), found among the fonts operating systems usually ship (and Noto Sans
-//! Lao where it is installed, which goes first) and read once.
+//! Lao, Thai), found among the fonts operating systems usually ship (and
+//! Noto Sans Lao where it is installed, which goes first) and read once.
 //! Nothing is bundled, so a system without them shows missing glyphs as
 //! boxes, as before.
 
@@ -43,9 +43,23 @@ pub fn lao() -> &'static [FontFile] {
     LAO.get_or_init(|| load_covering(&lao_candidates(), &[LAO_PROBE]))
 }
 
-/// Every fallback font, in order: CJK, then Lao.
+/// A Thai letter ("ก"), to find a font that covers the script.
+const THAI_PROBE: char = '\u{0E01}';
+
+/// The system's Thai font: none when there is none, or when the Lao font
+/// has the Thai letters too (Leelawadee UI has both).
+pub fn thai() -> &'static [FontFile] {
+    use skrifa::MetadataProvider;
+    static THAI: OnceLock<Vec<FontFile>> = OnceLock::new();
+    THAI.get_or_init(|| {
+        let covered = lao().iter().filter_map(|f| f.font_ref()).any(|f| f.charmap().map(THAI_PROBE).is_some());
+        if covered { Vec::new() } else { load_covering(&thai_candidates(), &[THAI_PROBE]) }
+    })
+}
+
+/// Every fallback font, in order: CJK, then Lao, then Thai.
 pub fn fallbacks() -> impl Iterator<Item = &'static FontFile> {
-    cjk().iter().chain(lao())
+    cjk().iter().chain(lao()).chain(thai())
 }
 
 /// Readable faces among `candidates`, in order, each kept when it has one
@@ -120,6 +134,54 @@ fn candidates() -> Vec<(PathBuf, u32)> {
         }
     }
     out
+}
+
+/// Usual fonts with Thai letters (issue #641): the ones the system ships,
+/// then Noto Sans Thai and the Thai fonts Linux distributions package.
+fn thai_candidates() -> Vec<(PathBuf, u32)> {
+    let env = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let mut out: Vec<PathBuf> = Vec::new();
+    if cfg!(windows) {
+        let fonts = env("WINDIR").unwrap_or_else(|| PathBuf::from(r"C:\Windows")).join("Fonts");
+        // Leelawadee UI (Windows 10 and later), Leelawadee (7 and 8), Tahoma (every version).
+        out.extend(["LeelawUI.ttf", "leelawad.ttf", "tahoma.ttf"].iter().map(|n| fonts.join(n)));
+        let user = env("LOCALAPPDATA").map(|d| d.join("Microsoft").join("Windows").join("Fonts"));
+        out.extend(user.into_iter().chain([fonts]).map(|d| d.join("NotoSansThai-Regular.ttf")));
+    } else if cfg!(target_os = "macos") {
+        out.extend(
+            [
+                "/System/Library/Fonts/Supplemental/Thonburi.ttc",
+                "/System/Library/Fonts/Thonburi.ttc",
+                "/System/Library/Fonts/Supplemental/Ayuthaya.ttf",
+                "/Library/Fonts/NotoSansThai-Regular.ttf",
+            ]
+            .iter()
+            .map(PathBuf::from),
+        );
+        out.extend(env("HOME").map(|d| d.join("Library").join("Fonts").join("NotoSansThai-Regular.ttf")));
+    } else {
+        let home = env("HOME");
+        let user = [".local/share/fonts", ".fonts"].iter().filter_map(|d| Some(home.as_ref()?.join(d)));
+        let shared = [
+            "/usr/local/share/fonts",
+            "/usr/share/fonts/truetype/noto",
+            "/usr/share/fonts/noto",
+            "/usr/share/fonts/google-noto",
+            "/usr/share/fonts/google-noto-sans-thai-fonts",
+        ];
+        out.extend(user.chain(shared.iter().map(PathBuf::from)).map(|d| d.join("NotoSansThai-Regular.ttf")));
+        out.extend(
+            [
+                "/usr/share/fonts/truetype/tlwg/Garuda.ttf",
+                "/usr/share/fonts/truetype/tlwg/Loma.ttf",
+                "/usr/share/fonts/thai-scalable/Garuda.ttf",
+                "/usr/share/fonts/tlwg/Garuda.ttf",
+            ]
+            .iter()
+            .map(PathBuf::from),
+        );
+    }
+    out.into_iter().map(|p| (p, 0)).collect()
 }
 
 /// The file names Noto Sans Lao is installed under: the static regular
@@ -229,8 +291,25 @@ mod tests {
         use skrifa::MetadataProvider;
         if let Some(font) = lao().first().and_then(|f| f.font_ref()) {
             assert!(font.charmap().map(LAO_PROBE).is_some());
-            assert_eq!(fallbacks().count(), cjk().len() + lao().len());
+            assert_eq!(fallbacks().count(), cjk().len() + lao().len() + thai().len());
         }
+    }
+
+    /// Issue #641: a system with a Thai font (Windows has Leelawadee UI or
+    /// Tahoma) gives the Thai letters from one of the fallbacks, whichever
+    /// font the Lao letters come from, and the font is not read twice.
+    #[test]
+    fn thai_letters_come_from_a_system_font() {
+        use skrifa::MetadataProvider;
+        let has = |fonts: &[FontFile]| {
+            fonts.iter().filter_map(|f| f.font_ref()).any(|f| f.charmap().map(THAI_PROBE).is_some())
+        };
+        assert!(!(has(lao()) && !thai().is_empty()), "the Lao font already has Thai");
+        assert!(thai().is_empty() || has(thai()));
+        if cfg!(windows) {
+            assert!(has(lao()) || has(thai()), "Windows ships a Thai font");
+        }
+        assert!(thai_candidates().iter().all(|(p, i)| p.is_absolute() && *i == 0));
     }
 
     /// A system with CJK fonts draws every character of the Chinese

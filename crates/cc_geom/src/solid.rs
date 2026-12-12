@@ -558,6 +558,30 @@ impl Solid {
         }
     }
 
+    /// Moves each point of the solid to where `to` puts it; the faces that
+    /// change take the normal of their new plane, on the side they faced. The caller keeps the
+    /// faces flat (see [`crate::WallGeom::to_solid`]).
+    pub fn slide(&mut self, to: impl Fn(DVec3) -> DVec3) {
+        for f in self.faces.iter_mut().chain(self.joined.iter_mut()) {
+            let mut moved = false;
+            for v in &mut f.verts {
+                let p = to(*v);
+                if p.is_finite() && p != *v {
+                    *v = p;
+                    moved = true;
+                }
+            }
+            if moved {
+                // The plane the points are on now, facing the way the face did (a face's
+                // points need not wind the way its normal says).
+                let n = newell(&f.verts);
+                if n != DVec3::ZERO {
+                    f.normal = if n.dot(f.normal) < 0.0 { -n } else { n };
+                }
+            }
+        }
+    }
+
     pub fn add_polygons(&mut self, polygons: impl IntoIterator<Item = Vec<DVec3>>) {
         self.faces.extend(polygons.into_iter().filter_map(Face::of_polygon));
     }

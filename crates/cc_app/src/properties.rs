@@ -86,8 +86,12 @@ fn wall_opening_size_row(ui: &mut Ui, state: &mut AppState, id: ElementId, field
         let pending = ui.data_mut(|m| m.remove_temp::<f64>(key));
         if let Some(v) = pending.filter(|v| v.is_finite() && (v - value).abs() > 1e-9) {
             let (width, height) = if field == "width" { (Some(v), None) } else { (None, Some(v)) };
-            let command =
-                cc_engine::commands::wall_opening::WallOpeningSet { ids: vec![id.0], width, height, sill: None };
+            let command = cc_engine::commands::wall_opening::WallOpeningSet {
+                ids: vec![id.0],
+                width,
+                height,
+                ..Default::default()
+            };
             actions::run_command(state, command);
         }
     }
@@ -1145,6 +1149,12 @@ fn element_props(ui: &mut Ui, state: &mut AppState, id: ElementId) {
                 readonly_row(ui, &t!("prop-length"), format::length(g.start.distance(g.end)));
             });
         }
+        ElementKind::RoomSeparator(l) => {
+            section(ui, "dimensions", t!("section-dimensions"), |ui| {
+                readonly_row(ui, &t!("prop-length"), format::length(l.length()));
+            });
+        }
+        ElementKind::PropertyLine(l) => property_line_props(ui, state, id, l),
         ElementKind::Text(note) => text_props(ui, state, id, note),
         ElementKind::LevelMark(m) => crate::level_mark_ui::props(ui, state, id, m),
         // Placed and changed through bar_tag_create and element_set.
@@ -1586,8 +1596,23 @@ pub fn param_editor(
         }
         ParamKind::Length | ParamKind::Angle | ParamKind::Number => {
             let mut v = number;
+            // A parameter with both ends of a range has a slider before its value.
+            let slider = match p.range() {
+                (Some(lo), Some(hi)) if hi > lo => {
+                    let label = p.display().to_string();
+                    let r = ui.add(egui::Slider::new(&mut v, lo..=hi).show_value(false));
+                    r.widget_info(|| egui::WidgetInfo::slider(true, v, label.as_str()));
+                    Some(r)
+                }
+                _ => None,
+            };
             let r = ui.add(param_value(&mut v, p.kind));
-            let changed = r.changed().then_some(ParamEdit::Number(v));
+            let r = match slider {
+                Some(s) => s.union(r),
+                None => r,
+            };
+            // The value stays in its range, typed or dragged.
+            let changed = r.changed().then_some(ParamEdit::Number(p.clamped(v)));
             (r, changed)
         }
     }
@@ -1711,6 +1736,16 @@ fn valve_props(ui: &mut Ui, state: &mut AppState, el: &Element, v: &cc_core::Val
                 v.at = x.clamp(0.0, length);
             }
         });
+        let mut rot = v.rotation_deg;
+        let r = row(ui, &t!("prop-rotation"), |ui| ui.add(DragValue::new(&mut rot).speed(1.0).suffix("°")));
+        if r.changed() {
+            modify(state, id, "valve-rotation", |e| {
+                if let ElementKind::Valve(v) = &mut e.kind {
+                    v.rotation_deg = rot.rem_euclid(360.0);
+                }
+            });
+        }
+        finish(state, &r);
     });
     section(ui, "mep-system", t!("section-mep"), |ui| {
         if let Some(kind) = kind {
@@ -1985,7 +2020,7 @@ fn slope_row(
 }
 
 /// A conceptual mass: its level, base offset and height, whether it is a
-/// loft, and its mass floors (a box per level it spans, with the area of
+/// loft, its own material (or its type's), and its mass floors (a box per level it spans, with the area of
 /// each and the totals).
 fn mass_props(ui: &mut Ui, state: &mut AppState, el: &Element, m: &cc_core::mass::Mass) {
     let id = el.id;
@@ -2003,6 +2038,33 @@ fn mass_props(ui: &mut Ui, state: &mut AppState, el: &Element, m: &cc_core::mass
         });
         let shape = if m.top.is_some() { t!("mass-loft") } else { t!("mass-extrusion") };
         readonly_row(ui, &t!("prop-mass-shape"), shape);
+    });
+    // Its own material, or its type's (#626).
+    section(ui, "materials", t!("section-materials"), |ui| {
+        let of_type = state.project().element_type(el.type_id).map_or("", |t| t.main_material()).to_string();
+        let mut by_type = m.material.is_none();
+        let mut material = m.material.clone().unwrap_or(of_type);
+        let (toggled, picked) = row(ui, &t!("prop-material"), |ui| {
+            ui.horizontal(|ui| {
+                let toggled = crate::table::labeled_checkbox(ui, &mut by_type, t!("prop-by-type")).changed();
+                let picked = ui
+                    .add_enabled_ui(!by_type, |ui| {
+                        crate::dialogs::material_combo(ui, state, ("mass-material", id.0), &mut material)
+                    })
+                    .inner;
+                (toggled, picked)
+            })
+            .inner
+        });
+        if toggled || picked {
+            let own = (!by_type && !material.is_empty()).then_some(material);
+            modify(state, id, "mass-material", |e| {
+                if let ElementKind::Mass(m) = &mut e.kind {
+                    m.material = own;
+                }
+            });
+            state.session.doc.break_merge();
+        }
     });
     let geom = state.session.geom().masses.get(&id).cloned();
     section(ui, "mass-floors", t!("section-mass-floors"), |ui| {
@@ -2105,7 +2167,11 @@ fn component_props(ui: &mut Ui, state: &mut AppState, el: &Element, c: &cc_core:
             }
         });
     }
-    let instance: Vec<_> = def.params.iter().filter(|p| p.instance).cloned().collect();
+    // The options of the placed component: its instance parameters, but the hidden ones
+    // (values it computes with, set in its editor or by its actions).
+    let instance: Vec<_> = def.params.iter().filter(|p| p.instance && !p.hidden).cloned().collect();
+    let actions: Vec<(String, String)> =
+        def.actions.iter().map(|a| (a.name.clone(), a.display().to_string())).collect();
     let shared: Vec<_> = def.params.iter().filter(|p| !p.instance && p.from_script).cloned().collect();
     let materials: Vec<String> = state.project().materials.iter().map(|m| m.name.clone()).collect();
     if def.has_script()
@@ -2122,8 +2188,37 @@ fn component_props(ui: &mut Ui, state: &mut AppState, el: &Element, c: &cc_core:
             });
         }
     }
-    if !instance.is_empty() {
-        section(ui, "comp-params", t!("section-instance-params"), |ui| {
+    // What a click with the Interact tool does, as buttons named after the actions.
+    if !actions.is_empty() {
+        section(ui, "comp-actions", t!("section-actions"), |ui| {
+            for (name, label) in actions {
+                let clicked =
+                    row(ui, &t!("action-run"), |ui| ui.button(label.as_str()).on_hover_text(t!("hint-action-run")))
+                        .clicked();
+                if clicked {
+                    let command =
+                        cc_engine::commands::component_script::ComponentInteract { element: id.0, action: Some(name) };
+                    crate::actions::run_command(state, command);
+                }
+            }
+        });
+    }
+    // Ungrouped options first, then one section per group, in the order the component lists them.
+    let mut groups: Vec<String> = Vec::new();
+    for p in &instance {
+        if !groups.contains(&p.group) {
+            groups.push(p.group.clone());
+        }
+    }
+    groups.sort_by_key(|g| !g.is_empty());
+    for group in groups {
+        let instance: Vec<_> = instance.iter().filter(|p| p.group == group).cloned().collect();
+        let (section_id, title) = if group.is_empty() {
+            ("comp-params".to_string(), t!("section-instance-params"))
+        } else {
+            (format!("comp-params-{group}"), group.clone())
+        };
+        section(ui, &section_id, title, |ui| {
             for p in instance {
                 let number = c.overrides.get(&p.name).copied();
                 let text = c.text_overrides.get(&p.name).filter(|t| p.accepts_text(t)).cloned();
@@ -3815,6 +3910,9 @@ fn viewport_props(ui: &mut Ui, state: &mut AppState, sheet: ViewId, index: usize
             });
         }
     });
+    if matches!(state.project().view(vp.view).map(|v| &v.kind), Some(ViewKind::Schedule { .. })) {
+        section(ui, "schedule-split", t!("section-schedule-split"), |ui| schedule_split(ui, state, sheet, index, &vp));
+    }
     padded(ui, |ui| {
         ui.horizontal(|ui| {
             if ui.button(t!("browser-open")).clicked() {
@@ -3830,10 +3928,97 @@ fn viewport_props(ui: &mut Ui, state: &mut AppState, sheet: ViewId, index: usize
     view_sections(ui, state, vp.view);
 }
 
+/// A schedule's split into columns on a sheet: the tallest column and the
+/// number of columns, each on or off.
+fn schedule_split(ui: &mut Ui, state: &mut AppState, sheet: ViewId, index: usize, vp: &cc_core::Viewport) {
+    use cc_core::{MAX_SPLIT_COLUMNS, MAX_SPLIT_HEIGHT, MIN_SPLIT_HEIGHT};
+    let set = |state: &mut AppState, field: u8, f: &dyn Fn(&mut cc_core::Viewport)| {
+        crate::engine_edit::view(state, sheet, Some(key((sheet, index, "split", field))), |x| {
+            if let ViewKind::Sheet { viewports, .. } = &mut x.kind
+                && let Some(vp) = viewports.get_mut(index)
+            {
+                f(vp);
+            }
+        });
+    };
+    let mut on = vp.max_height.is_some();
+    let mut height = vp.max_height.unwrap_or(150.0);
+    let r = row(ui, &t!("prop-split-max-height"), |ui| {
+        ui.horizontal(|ui| {
+            let c = crate::table::checkbox(ui, &mut on);
+            let d = ui.add_enabled(on, paper_drag(&mut height).speed(1.0).range(MIN_SPLIT_HEIGHT..=MAX_SPLIT_HEIGHT));
+            (c, d)
+        })
+        .inner
+    });
+    if r.0.changed() || r.1.changed() {
+        let new = on.then_some(height);
+        set(state, 0, &|vp| vp.max_height = new);
+    }
+    if r.0.changed() {
+        state.session.doc.break_merge();
+    }
+    finish(state, &r.1);
+    let mut on = vp.columns.is_some();
+    let mut columns = vp.columns.unwrap_or(2);
+    let r = row(ui, &t!("prop-split-columns"), |ui| {
+        ui.horizontal(|ui| {
+            let c = crate::table::checkbox(ui, &mut on);
+            let d = ui.add_enabled(on, egui::DragValue::new(&mut columns).speed(0.1).range(1..=MAX_SPLIT_COLUMNS));
+            (c, d)
+        })
+        .inner
+    });
+    if r.0.changed() || r.1.changed() {
+        let new = on.then_some(columns);
+        set(state, 1, &|vp| vp.columns = new);
+    }
+    if r.0.changed() {
+        state.session.doc.break_merge();
+    }
+    finish(state, &r.1);
+}
+
 /// A stair side's name, walking up.
 fn side_name(side: cc_core::StairSide) -> String {
     match side {
         cc_core::StairSide::Left => t!("stair-turn-left"),
         cc_core::StairSide::Right => t!("stair-turn-right"),
     }
+}
+
+/// A property line: its area (closed lines), perimeter and misclosure, the
+/// labels in plans, and *Edit Table…* (distances and bearings).
+fn property_line_props(ui: &mut Ui, state: &mut AppState, id: ElementId, l: &cc_core::property_line::PropertyLine) {
+    let north = cc_core::property_line::true_north(state.project());
+    let closure = l.closure(north);
+    section(ui, "dimensions", t!("section-dimensions"), |ui| {
+        let area = l.area().map_or_else(|| t!("pl-open"), format::area);
+        readonly_row(ui, &t!("pl-area"), area);
+        readonly_row(ui, &t!("pl-perimeter"), format::length(l.perimeter()));
+        readonly_row(ui, &t!("pl-courses"), (l.vertices.len().saturating_sub(1)).to_string());
+        let gap = match closure.azimuth {
+            Some(a) => format!("{}  {}", format::length(closure.distance), cc_core::bearing::format_quadrant(a)),
+            None => format::length(closure.distance),
+        };
+        readonly_row(ui, &t!("pl-misclosure"), gap);
+        let precision = closure.precision.map_or_else(|| "—".to_string(), |p| format!("1 : {p:.0}"));
+        readonly_row(ui, &t!("pl-precision"), precision);
+    });
+    section(ui, "graphics", t!("section-graphics"), |ui| {
+        let mut on = l.labels;
+        if row(ui, &t!("pl-labels"), |ui| crate::table::checkbox(ui, &mut on)).changed() {
+            let command = cc_engine::commands::property_line::PropertyLineSet {
+                id: id.0,
+                labels: Some(on),
+                ..Default::default()
+            };
+            actions::run_command(state, command);
+        }
+    });
+    crate::table::button_row(ui, |ui| {
+        if ui.button(t!("pl-edit-table")).clicked() {
+            crate::property_line_ui::open_edit(state, id);
+        }
+    });
 }

@@ -121,3 +121,77 @@ fn component_pieces_show_at_their_levels() {
         ErrorCode::InvalidArguments
     );
 }
+
+/// The fill colors of element `id`'s cut regions in the view's drawing.
+fn cut_colors(s: &mut Session, view: u64, id: u64) -> Vec<[u8; 4]> {
+    let d = s.drawing(cc_core::ViewId(view)).unwrap();
+    d.prims
+        .iter()
+        .filter_map(|p| match p {
+            Prim::Fill { element: Some(e), cut: true, color, .. } if e.0 == id => Some(*color),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Issue #629: a layered type's coarse fill (pattern and colors) fills its
+/// cut at the coarse level, in plans and in sections; `none` brings back
+/// the poche; only layered types take one.
+#[test]
+fn coarse_fills_of_layered_types_fill_their_cuts_at_the_coarse_level() {
+    let mut s = Session::default();
+    let view = plan(&mut s);
+    run(&mut s, "view_set", json!({"view": view, "detail": "coarse"}));
+    let wall = run(&mut s, "wall_create", json!({"start": [0, 0], "end": [5, 0]}));
+    let id = wall["id"].as_u64().unwrap();
+    let ty = wall["type"]["id"].clone();
+    let poche = cut_colors(&mut s, view, id);
+    assert_eq!(poche.len(), 1);
+    assert_eq!(wall_marks(&mut s, view, id), (1, 0));
+
+    let out = run(
+        &mut s,
+        "type_set",
+        json!({"type": ty, "coarse_fill": {"pattern": "diagonal", "color": [200, 0, 0], "background": [250, 220, 120]}}),
+    );
+    assert_eq!(out["info"]["coarse_fill"]["foreground"], "Diagonal", "{out}");
+    assert_eq!(cut_colors(&mut s, view, id), vec![[250, 220, 120, 255]]);
+    let (fills, hatch) = wall_marks(&mut s, view, id);
+    assert!(fills == 1 && hatch > 0, "{fills} {hatch}");
+    // Above the coarse level the layers are drawn as before.
+    run(&mut s, "view_set", json!({"view": view, "detail": "medium"}));
+    assert!(!cut_colors(&mut s, view, id).contains(&[250, 220, 120, 255]));
+    run(&mut s, "view_set", json!({"view": view, "detail": "coarse"}));
+
+    // Only the color changes: the pattern stays.
+    run(&mut s, "type_set", json!({"type": ty, "coarse_fill": {"pattern": "solid", "color": [10, 90, 200]}}));
+    assert_eq!(cut_colors(&mut s, view, id), vec![[10, 90, 200, 255]]);
+    // Cleared: the poche again; undo brings the fill back.
+    run(&mut s, "type_set", json!({"type": ty, "coarse_fill": {"pattern": "none"}}));
+    assert_eq!(cut_colors(&mut s, view, id), poche);
+    assert!(run(&mut s, "type_get", json!({"type": ty}))["info"].get("coarse_fill").is_none());
+    run(&mut s, "undo", json!({}));
+    assert_eq!(cut_colors(&mut s, view, id), vec![[10, 90, 200, 255]]);
+
+    // A floor cut by a coarse section.
+    let floor = run(&mut s, "floor_create", json!({"boundary": [[0, 2], [6, 2], [6, 8], [0, 8]]}));
+    let floor_id = floor["id"].as_u64().unwrap();
+    let section = run(&mut s, "view_create", json!({"kind": "section", "start": [3.0, 0.0], "end": [3.0, 10.0]}))["id"]
+        .as_u64()
+        .unwrap();
+    run(&mut s, "view_set", json!({"view": section, "detail": "coarse"}));
+    run(
+        &mut s,
+        "type_set",
+        json!({"type": floor["type"]["id"], "coarse_fill": {"pattern": "solid", "color": [0, 160, 0]}}),
+    );
+    assert_eq!(cut_colors(&mut s, section, floor_id), vec![[0, 160, 0, 255]]);
+
+    // Other types take none; unknown patterns are refused.
+    let types = run(&mut s, "types_list", json!({"category": "door"}));
+    let door = types[0]["id"].clone();
+    let bad = json!({"type": door, "coarse_fill": {"pattern": "solid"}});
+    assert_eq!(fails(&mut s, "type_set", bad), ErrorCode::InvalidArguments);
+    let bad = json!({"type": ty, "coarse_fill": {"pattern": "no such pattern"}});
+    assert_eq!(fails(&mut s, "type_set", bad), ErrorCode::InvalidArguments);
+}

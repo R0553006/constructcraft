@@ -42,6 +42,8 @@ pub enum Tool {
     Room {
         type_id: ElementTypeId,
     },
+    /// Room separation lines, drawn by two clicks (their type is made by the engine).
+    RoomSeparator,
     Grid {
         type_id: ElementTypeId,
     },
@@ -168,6 +170,8 @@ pub enum Tool {
     },
     /// Click elements to demolish them in the view's phase.
     Demolish,
+    /// Click placed components to run their actions (see [`crate::interact`]).
+    Interact,
     /// Click curtain walls to edit their grids and panels (options in `AppState::curtain`).
     CurtainGrid,
     /// Click faces in a 3D view to paint them with `AppState::paint_material`
@@ -220,6 +224,7 @@ impl Tool {
             Tool::Callout => "tool-callout",
             Tool::InteriorElevation => "tool-interior-elevation",
             Tool::Room { .. } => "tool-room",
+            Tool::RoomSeparator => "tool-room-separator",
             Tool::Grid { .. } => "tool-grid",
             Tool::Dimension { mode, .. } => mode.key(),
             Tool::Column { .. } => "tool-column",
@@ -259,6 +264,7 @@ impl Tool {
             Tool::PlaceGroup { .. } => "action-place-group",
             Tool::MatchType => "tool-match-type",
             Tool::Demolish => "tool-demolish",
+            Tool::Interact => "tool-interact",
             Tool::CurtainGrid => "tool-curtain-grid",
             Tool::Paint { remove: false } => "tool-paint",
             Tool::Paint { remove: true } => "tool-remove-paint",
@@ -315,6 +321,7 @@ impl Tool {
             Tool::Wall { .. } => Some(Category::Wall),
             Tool::Hosted { category, .. } | Tool::Sketch { category, .. } => Some(*category),
             Tool::Room { .. } => Some(Category::Room),
+            Tool::RoomSeparator => Some(Category::RoomSeparator),
             Tool::Grid { .. } => Some(Category::Grid),
             Tool::Dimension { .. } => Some(Category::Dimension),
             Tool::Column { .. } => Some(Category::Column),
@@ -412,6 +419,10 @@ impl Tool {
             // Bars are added to beams and columns, not drawn.
             return None;
         }
+        if category == Category::RoomSeparator {
+            // The engine makes the type with the first line.
+            return Some(Tool::RoomSeparator);
+        }
         let type_id = project.default_type(category)?;
         Some(match category {
             Category::Wall => Tool::Wall { type_id },
@@ -425,9 +436,11 @@ impl Tool {
             | Category::Shaft
             | Category::Topography
             | Category::Pad
+            | Category::PropertyLine
             | Category::FilledRegion
             | Category::MaskingRegion => Tool::Sketch { category, type_id },
             Category::Room => Tool::Room { type_id },
+            Category::RoomSeparator => Tool::RoomSeparator,
             Category::Grid => Tool::Grid { type_id },
             Category::Dimension => Tool::Dimension { type_id, mode: DimensionMode::Aligned },
             Category::Column => Tool::Column { type_id, material: None },
@@ -595,6 +608,15 @@ pub enum Drag {
         part: crate::callout_ui::Part,
         start: DVec2,
     },
+    /// A side of an interior elevation's crop region (as
+    /// [`crate::interior_ui::crop_handles`] counts them), dragged from `rect`.
+    InteriorCrop {
+        view: ViewId,
+        side: usize,
+        rect: cc_core::CropBox,
+    },
+    /// A handle of the wall opening selected alone (see [`crate::opening_handles`]).
+    Opening(crate::opening_handles::Held),
     /// An edge grip of a view's crop region (see [`crate::crop_ui`]).
     CropEdge {
         view: ViewId,
@@ -1308,6 +1330,17 @@ fn model_snaps(project: &Project, geom: &ModelGeometry, level: Option<LevelId>) 
     });
     lines.extend(grids);
     ends.extend(grid_crossings(project));
+    // Room separation lines of the level: chains start and end on them.
+    let separators =
+        project.elements.values().filter(|e| level.is_none_or(|l| e.level == l)).filter_map(|e| match &e.kind {
+            ElementKind::RoomSeparator(l) if l.is_valid() => Some((l.start, l.end)),
+            _ => None,
+        });
+    for (a, b) in separators {
+        lines.push((a, b));
+        ends.extend([a, b]);
+        mids.push((a + b) * 0.5);
+    }
     // Risers of other floors passing through the level.
     if let Some(level) = level {
         let risers = project.segments_at(level).filter(|(e, _)| e.level != level);
@@ -1786,6 +1819,12 @@ pub fn handle(
     drawing: &Drawing2D,
 ) {
     let is_plan = matches!(view.kind, ViewKind::FloorPlan { .. } | ViewKind::CeilingPlan { .. });
+    // A group dragged from the project browser is placed where it is dropped on a plan.
+    if let Some(level) = view.level().filter(|_| is_plan)
+        && crate::group_ui::browser_drop(ui, resp, painter, state, view.id, level, xf)
+    {
+        return;
+    }
     let tool = state.tool.clone();
     // The crop region shows with any tool and is picked with the Select tool.
     if crate::crop_ui::handle(ui, resp, painter, state, view, xf, tool == Tool::Select) {
@@ -1797,6 +1836,8 @@ pub fn handle(
         (Tool::MatchType, _) => crate::clipboard::match_type_tool(resp, painter, state, xf, drawing),
         // Demolishing works in plans, elevations and sections.
         (Tool::Demolish, _) => crate::phases_dialog::demolish_tool(resp, painter, state, view, xf, drawing),
+        // Components are clicked wherever they are drawn.
+        (Tool::Interact, _) => crate::interact::tool(ui, resp, painter, state, xf, drawing),
         // Curtain grids are edited in plans, elevations and sections.
         (Tool::CurtainGrid, _) => crate::curtain_ui::grid_tool(resp, painter, state, view, xf),
         // Dimensions work in any 2D view.
@@ -1911,6 +1952,7 @@ pub fn handle(
         }
         (Tool::Room { type_id }, Some(level)) => room_tool(resp, painter, state, level, *type_id, xf),
         (Tool::InteriorElevation, Some(level)) => crate::interior_ui::tool(resp, painter, state, level, xf),
+        (Tool::RoomSeparator, Some(level)) => room_separator_tool(ui, resp, painter, state, level, xf),
         (Tool::Grid { type_id }, Some(level)) => grid_tool(ui, resp, painter, state, level, *type_id, xf),
         (Tool::Column { type_id, .. }, Some(level)) => column_tool(ui, resp, painter, state, level, *type_id, xf),
         (Tool::Beam { type_id, .. }, Some(level)) => beam_tool(ui, resp, painter, state, level, *type_id, xf),
@@ -3211,6 +3253,11 @@ fn grid_tool(
     type_id: ElementTypeId,
     xf: &Xf,
 ) {
+    if state.grid_pick_walls {
+        state.interaction.anchor = None;
+        grid_pick_walls(resp, painter, state, level, xf);
+        return;
+    }
     let Some(raw) = resp.hover_pos().map(|p| xf.to_world(p)) else { return };
     let shift = ui.input(|i| i.modifiers.shift);
     let anchor = state.interaction.anchor;
@@ -3248,6 +3295,73 @@ fn grid_tool(
                 };
                 run_create(state, command);
                 state.interaction.anchor = None;
+                state.typed.clear();
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The grid tool's *Pick Walls* mode: a click on a wall runs `grid_from_walls`
+/// on it, which puts a grid on its location line (issue #551).
+fn grid_pick_walls(resp: &Response, painter: &Painter, state: &mut AppState, level: LevelId, xf: &Xf) {
+    let Some(raw) = resp.hover_pos().map(|p| xf.to_world(p)) else { return };
+    let project = state.project();
+    let hovered = wall_under(project, state.session.geom(), level, raw, SNAP_PX / xf.scale)
+        .and_then(|(id, _, _)| Some((id, project.element(id)?.as_wall()?)));
+    let Some((wall_id, wall)) = hovered else {
+        painter.circle_stroke(xf.to_screen(raw), 4.0, Stroke::new(1.0, Color32::GRAY));
+        return;
+    };
+    if !wall.is_curved() {
+        // The grid the click makes: the location line, 1 m past each end (the command's default).
+        let dir = (wall.end - wall.start).normalize_or_zero();
+        let (a, b) = (wall.start - dir, wall.end + dir);
+        let line = [xf.to_screen(a), xf.to_screen(b)];
+        painter.extend(egui::Shape::dashed_line(&line, Stroke::new(1.5, PREVIEW), 10.0, 4.0));
+        let name = cc_core::grid::next_name(create::grids(project), a, b);
+        label(painter, xf.to_screen(raw), format!("{} {name}", t!("tool-grid")));
+    }
+    if resp.clicked() {
+        let command =
+            create::GridFromWalls { walls: vec![wall_id.0], level: Some(Ref::Id(level.0)), ..Default::default() };
+        let Some(out) = crate::actions::run_command(state, command) else { return };
+        let ids: std::collections::BTreeSet<ElementId> =
+            out["ids"].as_array().into_iter().flatten().filter_map(|v| v.as_u64()).map(ElementId).collect();
+        if ids.is_empty() {
+            state.message = t!("msg-grid-on-wall");
+        } else {
+            state.selection = ids;
+        }
+    }
+}
+
+/// Room separation lines: two clicks (or a typed length) draw a line that
+/// bounds rooms; the next one starts where the last ended, so a chain
+/// closes a space, until Esc.
+fn room_separator_tool(ui: &Ui, resp: &Response, painter: &Painter, state: &mut AppState, level: LevelId, xf: &Xf) {
+    let Some(raw) = resp.hover_pos().map(|p| xf.to_world(p)) else { return };
+    let shift = ui.input(|i| i.modifiers.shift);
+    let anchor = state.interaction.anchor;
+    let s = snap_at(state, Some(level), raw, anchor, &[], xf.scale, shift);
+    draw_snap(painter, xf, s);
+    let p = anchor.map_or(s.point, |a| typed_end(state, a, s.point));
+    if let Some(a) = anchor {
+        painter.line_segment([xf.to_screen(a), xf.to_screen(p)], Stroke::new(1.5, PREVIEW));
+        temp_dimension(painter, xf, a, p, None, Some(&state.typed), 0.0);
+    }
+    let enter = ui.input(|i| i.key_pressed(Key::Enter)) && !state.typed.is_empty();
+    if resp.clicked() || enter {
+        match state.interaction.anchor {
+            None => state.interaction.anchor = Some(p),
+            Some(a) if a.distance(p) > 0.01 => {
+                let command = create::RoomSeparatorCreate {
+                    start: a.to_array(),
+                    end: p.to_array(),
+                    level: Some(Ref::Id(level.0)),
+                };
+                run_create(state, command);
+                state.interaction.anchor = Some(p);
                 state.typed.clear();
             }
             _ => {}
@@ -4804,6 +4918,11 @@ fn select(
     if crate::callout_ui::select(ui, resp, painter, state, xf, drawing) {
         return;
     }
+    // The crop region of an interior elevation (the view itself, never a
+    // plan: `movable` is for marks in plans), resized by its sides.
+    if crate::interior_ui::crop_handles(ui, resp, painter, state, xf, drawing) {
+        return;
+    }
     // A double click on an interior elevation marker's arrow opens its view.
     if crate::interior_ui::open_arrow(resp, state, xf, drawing) {
         return;
@@ -4821,6 +4940,12 @@ fn select(
     }
     // Tags, grid bubbles and elevation markers are dragged on their own.
     if annotation_handles(ui, resp, painter, state, movable, xf, drawing) {
+        return;
+    }
+    // The jambs, sill and head of a wall opening selected alone, and the opening itself.
+    if let Some(view) = cycling
+        && crate::opening_handles::canvas(ui, resp, painter, state, view, xf, drawing)
+    {
         return;
     }
     let raw = resp.hover_pos().map(|p| xf.to_world(p));
@@ -5172,12 +5297,14 @@ fn select(
                 | Drag::Bend { .. }
                 | Drag::Knot { .. }
                 | Drag::Hotspot { .. }
+                | Drag::Opening(_)
                 | Drag::Section { .. }
                 | Drag::Callout { .. }
                 | Drag::CropEdge { .. }
                 | Drag::CropVertex { .. }
                 | Drag::CropBreak { .. }
                 | Drag::CropAnnotation { .. }
+                | Drag::InteriorCrop { .. }
                 | Drag::Tag { .. }
                 | Drag::TagRotate { .. }
                 | Drag::FittingTag { .. }

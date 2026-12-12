@@ -1690,6 +1690,11 @@ fn params(ui: &mut Ui, state: &mut AppState, def: &ComponentDef) {
             kind: Some("text".into()),
             instance: Some(true),
             text: Some(String::new()),
+            label: None,
+            group: None,
+            hidden: None,
+            min: None,
+            max: None,
         };
         crate::actions::run_command(state, command);
     }
@@ -2252,6 +2257,11 @@ mod tests {
                 kind: Some("number".into()),
                 instance: None,
                 text: None,
+                label: None,
+                group: None,
+                hidden: None,
+                min: None,
+                max: None,
             };
             state.session.run(command).unwrap();
             let gap = |s: &AppState| {
@@ -2373,6 +2383,11 @@ mod tests {
             kind: Some("text".into()),
             instance: Some(true),
             text: Some(String::new()),
+            label: None,
+            group: None,
+            hidden: None,
+            min: None,
+            max: None,
         };
         crate::actions::run_command(&mut state, command).unwrap();
         crate::engine_edit::info(&mut state, None, |i| {

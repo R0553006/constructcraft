@@ -246,7 +246,8 @@ pub fn outline(sketch: &Sketch) -> Result<Vec<DVec2>> {
 /// its elevation profile in the wall's elevation frame (`[u, z]`: meters
 /// along its location line from its start and above its base; `frame` is
 /// `wall_elevation`), or the rectangle of its length and height when it has
-/// none (`profile` false).
+/// none (`profile` false). For a property line, its segments in order
+/// (lines and arcs, open or closed).
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SketchGet {
@@ -281,6 +282,10 @@ impl Command for SketchGet {
                 "profile": w.profile.is_some(),
             }));
         }
+        if let ElementKind::PropertyLine(l) = &e.kind {
+            let curves: Vec<CurveArg> = l.segments().map(|c| CurveArg::of(&c)).collect();
+            return Ok(json!({ "id": id.0, "curves": curves, "drawn": true }));
+        }
         let (outline, openings) =
             e.sketched_profile().ok_or_else(|| EngineError::invalid("the element has no sketched outline"))?;
         let (sketch, drawn) = match e.drawn_sketch() {
@@ -297,12 +302,13 @@ impl Command for SketchGet {
 /// and masses take one loop. The element keeps the curves, so `sketch_get`
 /// gives them back. A terrain's measured points can change in the same
 /// step (`points`). A wall takes the curves as its elevation profile, in its
-/// elevation frame (as `wall_profile_set` does).
+/// elevation frame (as `wall_profile_set` does). A property line takes
+/// the curves as its chain of segments, open or closed.
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SketchSet {
     /// Element id (a floor, ceiling, roof, mass, shaft, terrain, pad, a
-    /// filled or masking region, or a wall).
+    /// filled or masking region, a property line, or a wall).
     pub id: u64,
     /// The curves, closed into loops.
     pub curves: Vec<CurveArg>,
@@ -369,6 +375,12 @@ impl Command for SketchSet {
                 pad.sketch = Some(sketch);
             }
             ElementKind::FilledRegion(r) | ElementKind::MaskingRegion(r) => super::region::redraw(r, sketch)?,
+            ElementKind::PropertyLine(l) => {
+                let labels = l.labels;
+                *l = cc_core::property_line::PropertyLine::from_curves(&sketch.curves)
+                    .map_err(|e| EngineError::invalid(e.to_string()))?;
+                l.labels = labels;
+            }
             ElementKind::Topography(t) => {
                 t.boundary = outline(&sketch)?;
                 t.sketch = Some(sketch);
@@ -378,7 +390,7 @@ impl Command for SketchSet {
             }
             _ => {
                 return Err(EngineError::invalid(
-                    "only floors, ceilings, roofs, masses, shafts, terrain, pads, regions and walls have a sketched outline",
+                    "only floors, ceilings, roofs, masses, shafts, terrain, pads, regions, property lines and walls have a sketched outline",
                 ));
             }
         }

@@ -249,6 +249,11 @@ mod tests {
             kind: Some("text".into()),
             instance: Some(instance),
             text: Some("Equipe".into()),
+            label: None,
+            group: None,
+            hidden: None,
+            min: None,
+            max: None,
         };
         state.session.run(add("Drawn", true)).unwrap();
         state.session.run(add("Firm", false)).unwrap();

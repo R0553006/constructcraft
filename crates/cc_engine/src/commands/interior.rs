@@ -9,7 +9,8 @@ use crate::registry::{Command, CommandKind};
 use crate::session::Session;
 use crate::t;
 use cc_core::interior::{
-    DEFAULT_DISTANCE, DEFAULT_MIN_LENGTH, Face, FaceMode, InteriorMarker, MAX_DISTANCE, Side, next_number,
+    Arrows, DEFAULT_DISTANCE, DEFAULT_MIN_LENGTH, Face, FaceMode, InteriorMarker, Labels, MAX_DISTANCE, Side,
+    next_number,
 };
 use cc_core::{
     Category, EditCtx, ElementId, ElementKind, ElementType, ElementTypeId, LevelId, Project, TypeData, View, ViewId,
@@ -136,15 +137,17 @@ fn faces_of(
 }
 
 /// The name of view number `number` of a marker: the room's name and the
-/// number, or a generic name and the number with no room.
-fn view_name(p: &Project, room: Option<ElementId>, number: u32) -> String {
-    let room = room.and_then(|r| match p.element(r).map(|e| &e.kind) {
+/// view's label (its number or letter), or a generic name and the label
+/// with no room.
+fn view_name(p: &Project, m: &InteriorMarker, number: u32) -> String {
+    let label = m.label(number);
+    let room = m.room.and_then(|r| match p.element(r).map(|e| &e.kind) {
         Some(ElementKind::Room(r)) if !r.name.trim().is_empty() => Some(r.name.trim().to_string()),
         _ => None,
     });
     match room {
-        Some(name) => format!("{name} {number}"),
-        None => format!("{} {number}", t!("default-interior-elevation-name")),
+        Some(name) => format!("{name} {label}"),
+        None => format!("{} {label}", t!("default-interior-elevation-name")),
     }
 }
 
@@ -186,8 +189,17 @@ fn add_faces(e: &mut EditCtx, marker: ElementId, faces: &[Shown]) -> Vec<ViewId>
         let Some((origin, look)) = e.project().interior_frame(&m, face, left) else { continue };
         let number = next_number(&taken);
         taken.push(number);
-        let name = view_name(e.project(), m.room, number);
-        let kind = ViewKind::InteriorElevation { marker, face, left, number, origin, look, auto_extents: true };
+        let name = view_name(e.project(), &m, number);
+        let kind = ViewKind::InteriorElevation {
+            marker,
+            face,
+            left,
+            number,
+            origin,
+            look,
+            auto_extents: true,
+            surroundings: true,
+        };
         let id = ViewId(e.alloc_id());
         made.push(e.add_view(View::new(id, name, DEFAULT_SCALE, kind)));
     }
@@ -237,8 +249,10 @@ fn marker_of(p: &Project, id: u64) -> Result<(ElementId, LevelId, InteriorMarker
 /// space. Every view is cropped across to what it shows and from the level
 /// to the ceiling or what covers the space above (else the room's height,
 /// else the level above), and follows the walls, the marker and the room
-/// as they change. Views are named after the room and numbered clockwise
-/// from north ("Kitchen 1", "Kitchen 2"…), at 1:50.
+/// as they change, taking in the walls, floor and ceiling cut around the
+/// space (the view's `surroundings`). Views are named after the room and
+/// numbered clockwise from north ("Kitchen 1", "Kitchen 2"…, or "Kitchen A",
+/// "Kitchen B"… with `labels: letters`), at 1:50.
 #[derive(Debug, Deserialize, Serialize, JsonSchema, Default)]
 #[serde(deny_unknown_fields)]
 pub struct InteriorElevationsCreate {
@@ -273,6 +287,15 @@ pub struct InteriorElevationsCreate {
     /// view, meters (default 0.3), leaving out column faces and short returns.
     #[serde(default)]
     pub min_length: Option<f64>,
+    /// How the marker labels its views at the arrows and in the names of
+    /// new views: `numbers` (default) or `letters` (A, B, C… in the order
+    /// of the numbers). Later through `element_set` (`{"labels": "Letters"}`).
+    #[serde(default)]
+    pub labels: Option<String>,
+    /// How the marker's arrows are drawn: `filled` (default) or `outlined`.
+    /// Later through `element_set` (`{"arrows": "Outlined"}`).
+    #[serde(default)]
+    pub arrows: Option<String>,
 }
 
 impl Command for InteriorElevationsCreate {
@@ -295,7 +318,17 @@ impl Command for InteriorElevationsCreate {
         };
         let mode = mode_of(self.mode.as_deref(), self.distance, self.min_length)?;
         let rotation_deg = finite(self.rotation.unwrap_or(0.0), "rotation")?.rem_euclid(360.0);
-        let marker = InteriorMarker { position, room, rotation_deg, mode };
+        let labels = match self.labels.as_deref() {
+            None => Labels::default(),
+            Some(code) => Labels::from_code(code)
+                .ok_or_else(|| EngineError::invalid(format!("unknown labels '{code}' (numbers or letters)")))?,
+        };
+        let arrows = match self.arrows.as_deref() {
+            None => Arrows::default(),
+            Some(code) => Arrows::from_code(code)
+                .ok_or_else(|| EngineError::invalid(format!("unknown arrows '{code}' (filled or outlined)")))?,
+        };
+        let marker = InteriorMarker { position, room, rotation_deg, mode, labels, arrows };
         if !marker.is_valid() {
             return Err(EngineError::invalid("the position is out of bounds"));
         }
