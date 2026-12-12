@@ -11,14 +11,15 @@ use std::fmt::Write as _;
 
 const TEXT_GRAY: u8 = 20;
 
-/// Baseline offset (in text heights) from the anchor point, and the
-/// horizontal fraction of the text width left of it.
+/// How far under the baseline the anchor point is (in text heights; negative:
+/// over it), as the views show the text, and the horizontal fraction of the
+/// text's width left of the point.
 fn anchor_offsets(anchor: Anchor) -> (f64, f64) {
     match anchor {
-        Anchor::LeftBottom => (0.28, 0.0),
-        Anchor::CenterBottom => (0.28, 0.5),
-        Anchor::RightBottom => (0.28, 1.0),
-        Anchor::Center => (-0.35, 0.5),
+        Anchor::LeftBottom => (-0.28, 0.0),
+        Anchor::CenterBottom => (-0.28, 0.5),
+        Anchor::RightBottom => (-0.28, 1.0),
+        Anchor::Center => (0.35, 0.5),
     }
 }
 
@@ -130,8 +131,12 @@ fn svg(drawing: &Drawing2D, paper: DVec2, fonts: &[skrifa::FontRef]) -> String {
                     }
                     continue;
                 }
-                let (base, frac) = anchor_offsets(*anchor);
-                let text_anchor = if frac == 0.0 { "start" } else { "middle" };
+                let (base, _) = anchor_offsets(*anchor);
+                let text_anchor = match anchor {
+                    Anchor::LeftBottom => "start",
+                    Anchor::CenterBottom | Anchor::Center => "middle",
+                    Anchor::RightBottom => "end",
+                };
                 // Offset the baseline in the text's own (rotated) frame.
                 let up = DVec2::new(-angle.sin(), angle.cos());
                 let p = *pos - up * (base * size);
@@ -1842,5 +1847,44 @@ endstream",
         assert!(!text.contains("/F2") && !text.contains("Inter") && !text.contains("FontFile2"));
         assert_eq!(text.matches(" 0 obj").count(), 6, "catalog, pages, page, contents, Helvetica, info");
         assert_eq!(pdf_texts(&pdf).len(), 1);
+    }
+
+    /// The smallest and largest coordinates of the outlines of an SVG.
+    fn outline_box(svg: &str) -> (DVec2, DVec2) {
+        let d = svg.split("<path d=\"").nth(1).unwrap().split('"').next().unwrap();
+        let n: Vec<f64> =
+            d.split(|c: char| c.is_ascii_alphabetic() || c == ' ').filter_map(|v| v.parse().ok()).collect();
+        n.chunks(2).fold((DVec2::INFINITY, DVec2::NEG_INFINITY), |(lo, hi), p| {
+            (lo.min(DVec2::new(p[0], p[1])), hi.max(DVec2::new(p[0], p[1])))
+        })
+    }
+
+    /// Text in the default font stands where the views show it: over its
+    /// point, or centered on it, in the PDF, the SVG and the PNG's outlines.
+    #[test]
+    fn default_text_stands_on_its_point() {
+        let paper = DVec2::splat(100.0);
+        let inter = skrifa::FontRef::new(INTER).unwrap();
+        for (anchor, baseline, side) in [
+            (Anchor::LeftBottom, 52.8, "start"),
+            (Anchor::CenterBottom, 52.8, "middle"),
+            (Anchor::RightBottom, 52.8, "end"),
+            (Anchor::Center, 46.5, "middle"),
+        ] {
+            let mut d = Drawing2D::default();
+            d.text_at(DVec2::splat(50.0), "HALL", 10.0, anchor, 0.0);
+            // SVG's y runs down the page, PDF's up.
+            let svg = to_svg(&d, paper);
+            let at = format!(r#"y="{}""#, num(100.0 - baseline));
+            assert!(svg.contains(&at) && svg.contains(&format!(r#"text-anchor="{side}""#)), "{anchor:?}: {svg}");
+            let pdf = to_pdf(&d, paper);
+            let pdf = String::from_utf8_lossy(&pdf);
+            assert!(pdf.contains(&format!(" {} Tm ", num(baseline))), "{anchor:?}: {pdf}");
+            let (lo, hi) = outline_box(&super::svg(&d, paper, std::slice::from_ref(&inter)));
+            assert!((hi.y - (100.0 - baseline)).abs() < 0.2, "{anchor:?}: {lo} {hi}");
+            if anchor == Anchor::Center {
+                assert!(((lo.y + hi.y) / 2.0 - 50.0).abs() < 0.3, "{lo} {hi}");
+            }
+        }
     }
 }
