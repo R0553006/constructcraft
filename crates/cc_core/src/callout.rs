@@ -113,8 +113,8 @@ impl CropOffsets {
     }
 }
 
-/// How a view uses its crop ([`View::crop`]) through Clip to Crop, Crop
-/// Region Visible and Annotation Margin: whether it clips the model, whether
+/// How a view uses its crop ([`View::crop`]) through Clip to Crop, Show
+/// Crop Outline and Annotation Margin: whether it clips the model, whether
 /// its boundary shows on screen, and whether annotations are clipped at a
 /// second boundary outside it. The boundary is drawn over the view in the
 /// application only, so it never reaches sheets, prints or exports unless
