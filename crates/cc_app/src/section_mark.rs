@@ -171,7 +171,16 @@ pub fn select(ui: &Ui, resp: &Response, painter: &Painter, state: &mut AppState,
                     moved = (d.length() > 1e-6).then_some((s.start + d, s.end + d, s.segments));
                 }
                 Part::End { at_start, fixed } => {
-                    let snap = crate::tools::snap_at(state, level, raw, Some(fixed), &[], xf.scale, shift);
+                    // Shift holds the end on the section's own line, as a wall's:
+                    // the line only gets longer or shorter and the cut stays in its plane.
+                    let moving = if at_start { s.start } else { s.end };
+                    let line = if shift { (moving - fixed).try_normalize() } else { None };
+                    let free_lock = shift && line.is_none();
+                    let snap = crate::tools::snap_at(state, level, raw, Some(fixed), &[], xf.scale, free_lock);
+                    let snap = match line {
+                        Some(dir) => crate::tools::along_line(snap, fixed, dir, crate::tools::round_step(xf.scale)),
+                        None => snap,
+                    };
                     crate::tools::draw_snap(painter, xf, snap);
                     let (a, b) = if at_start { (snap.point, fixed) } else { (fixed, snap.point) };
                     preview(painter, xf, &s, a, b, s.segments);

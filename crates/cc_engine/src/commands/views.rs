@@ -376,10 +376,10 @@ pub struct ViewSet {
     pub crop: Option<Option<[Point; 2]>>,
     /// How the view uses its crop (plans, sections and elevations): the
     /// fields to change, shaped like `crop_settings` in `view_get`:
-    /// `active` (Crop View: the crop clips the model; off, it is kept but
-    /// clips nothing), `visible` (Crop Region Visible: its boundary shows in
+    /// `active` (Clip to Crop: the crop clips the model; off, it is kept but
+    /// clips nothing), `visible` (Show Crop Outline: its boundary shows in
     /// the view, never on sheets or exports unless `printed`), `annotation`
-    /// (Annotation Crop: annotations are kept within a second boundary
+    /// (Annotation Margin: annotations are kept within a second boundary
     /// `offsets` outside the crop, and dropped whole beyond it, instead of
     /// being cut at the crop), `offsets` (`left`, `bottom`, `right`, `top`,
     /// paper millimeters, 0 to 200; default 10), `printed`, `rotation` (turns
@@ -387,7 +387,7 @@ pub struct ViewSet {
     /// on the model and the view is drawn turned back, so the crop stays
     /// upright and the model shows turned; degrees, -180 to 180; its breaks
     /// stay where they were on the crop), `shape` (Edit
-    /// Crop: a simple polygon `[[x, y], …]` of 3 to 256 points the view is
+    /// Crop Shape: a simple polygon `[[x, y], …]` of 3 to 256 points the view is
     /// clipped to instead, its bounds becoming the crop; `null` goes back to
     /// the rectangle; moving the crop moves it, resizing it drops it),
     /// `breaks` (view breaks, at most 8: `{"axis": "vertical" | "horizontal",

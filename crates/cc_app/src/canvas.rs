@@ -355,6 +355,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId) {
             || crate::dim_edit::canvas(ui, &resp, &painter, state, view_id, &xf, px_per_mm, &drawing));
     if !zooming && !editing {
         crate::tools::handle(ui, &resp, &painter, state, &view, &xf, &drawing);
+        crate::nudge::canvas(ui, state, &view, &xf, &drawing);
     }
     crate::context_menu::tool(&resp, state, view_id);
     crate::dim_edit::show(ui, state, view_id);
@@ -428,7 +429,7 @@ pub struct ViewBar {
     pub scale: Option<u32>,
     pub detail: Option<cc_core::DetailLevel>,
     pub style: Option<cc_core::VisualStyle>,
-    /// Crop View and Crop Region Visible, for views that can be cropped.
+    /// Clip to Crop and Show Crop Outline, for views that can be cropped.
     pub crop: Option<(bool, bool)>,
 }
 
@@ -585,7 +586,7 @@ pub fn view_toolbar(
         }
     }
 
-    // Crop View and Crop Region Visible: toggles, lit while on (the same
+    // Clip to Crop and Show Crop Outline: toggles, lit while on (the same
     // switches as the view's Graphics properties).
     if let Some((crop_on, region_on)) = bar_of.crop {
         for (what, icon, on, name) in [
