@@ -5502,6 +5502,12 @@ fn every_dialog_keeps_its_body_inside() {
         ("lightning check".into(), Box::new(|s| s.dialogs.lps_check = true)),
         ("cabling".into(), Box::new(|s| s.dialogs.cabling = true)),
         ("error".into(), Box::new(|s| s.dialogs.error = Some("The file could not be read. ".repeat(12)))),
+        (
+            "fonts".into(),
+            Box::new(|s| {
+                s.dialogs.fonts = Some("Fonts this computer lacks: Architects Daughter, Source Serif. ".repeat(4))
+            }),
+        ),
         ("design options".into(), Box::new(crate::design_options_ui::open)),
         ("browser organization".into(), Box::new(crate::browser_org_dialog::open)),
         ("line styles".into(), Box::new(crate::line_styles_dialog::open)),

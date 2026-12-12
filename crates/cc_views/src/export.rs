@@ -12,20 +12,15 @@ use std::fmt::Write as _;
 const TEXT_GRAY: u8 = 20;
 
 /// How far under the baseline the anchor point is (in text heights; negative:
-/// over it), as the views show the text, and the horizontal fraction of the
-/// text's width left of the point.
+/// over it), as the views show the text (see [`crate::text_fonts::baseline`]),
+/// and the horizontal fraction of the text's width left of the point.
 fn anchor_offsets(anchor: Anchor) -> (f64, f64) {
-    match anchor {
-        Anchor::LeftBottom => (-0.28, 0.0),
-        Anchor::CenterBottom => (-0.28, 0.5),
-        Anchor::RightBottom => (-0.28, 1.0),
-        Anchor::Center => (0.35, 0.5),
-    }
-}
-
-/// [`anchor_offsets`] for text in a chosen font: where the views show it.
-fn chosen_offsets(anchor: Anchor) -> (f64, f64) {
-    (-crate::text_fonts::baseline(anchor), anchor_offsets(anchor).1)
+    let frac = match anchor {
+        Anchor::LeftBottom => 0.0,
+        Anchor::CenterBottom | Anchor::Center => 0.5,
+        Anchor::RightBottom => 1.0,
+    };
+    (-crate::text_fonts::baseline(anchor), frac)
 }
 
 fn num(v: f64) -> String {
@@ -119,7 +114,7 @@ fn svg(drawing: &Drawing2D, paper: DVec2, fonts: &[skrifa::FontRef]) -> String {
                     let place = |offsets| (*pos, *size, offsets, *angle);
                     let d = match &own {
                         Some(own) => {
-                            let place = place(chosen_offsets(*anchor));
+                            let place = place(anchor_offsets(*anchor));
                             glyph_path(own, &Default::default(), text, place, &page, PathFormat::Svg)
                         }
                         None => {
@@ -301,7 +296,7 @@ pub fn to_pdf(drawing: &Drawing2D, paper: DVec2) -> Vec<u8> {
                     && pdf_use(font) == PdfUse::Outlines
                 {
                     let faces = crate::text_fonts::faces_for(text, font);
-                    let place = (*pos, *size, chosen_offsets(*anchor), *angle);
+                    let place = (*pos, *size, anchor_offsets(*anchor), *angle);
                     let path = glyph_path(&faces, &Default::default(), text, place, &|p| p, PathFormat::Pdf);
                     if !path.is_empty() {
                         let _ = writeln!(Utf8(&mut content), "q {ink} {path}f Q");
@@ -334,7 +329,7 @@ pub fn to_pdf(drawing: &Drawing2D, paper: DVec2) -> Vec<u8> {
                         (vec![("F1".to_string(), show)], helvetica_width(&bytes))
                     }
                 };
-                let (base, frac) = if font.is_some() { chosen_offsets(*anchor) } else { anchor_offsets(*anchor) };
+                let (base, frac) = anchor_offsets(*anchor);
                 let width = ems * size;
                 let (sin, cos) = angle.sin_cos();
                 let along = DVec2::new(cos, sin);
@@ -1847,16 +1842,6 @@ endstream",
         assert!(!text.contains("/F2") && !text.contains("Inter") && !text.contains("FontFile2"));
         assert_eq!(text.matches(" 0 obj").count(), 6, "catalog, pages, page, contents, Helvetica, info");
         assert_eq!(pdf_texts(&pdf).len(), 1);
-    }
-
-    /// The smallest and largest coordinates of the outlines of an SVG.
-    fn outline_box(svg: &str) -> (DVec2, DVec2) {
-        let d = svg.split("<path d=\"").nth(1).unwrap().split('"').next().unwrap();
-        let n: Vec<f64> =
-            d.split(|c: char| c.is_ascii_alphabetic() || c == ' ').filter_map(|v| v.parse().ok()).collect();
-        n.chunks(2).fold((DVec2::INFINITY, DVec2::NEG_INFINITY), |(lo, hi), p| {
-            (lo.min(DVec2::new(p[0], p[1])), hi.max(DVec2::new(p[0], p[1])))
-        })
     }
 
     /// Text in the default font stands where the views show it: over its
