@@ -8300,10 +8300,24 @@ fn an_end_grip_moves_joined_walls_only_with_alt() {
             let tip = crate::i18n::tr("tip-drag-joined");
             h.output().shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == tip))
         };
-        spline_hover(&mut h, [0.0, 0.0]);
+        // The label waits until the pointer has rested on the grip for 1.5 s.
+        let rest = |h: &mut Harness<'static, AppState>, seconds: f64| {
+            let until = h.ctx.input(|i| i.time) + seconds;
+            while h.ctx.input(|i| i.time) < until {
+                h.step();
+            }
+        };
+        h.input_mut().events.push(egui::Event::PointerMoved(spline_screen([0.0, 0.0])));
+        rest(&mut h, 1.0);
+        assert!(!labelled(&h), "not yet");
+        rest(&mut h, 1.0);
         assert!(labelled(&h), "the label over the joined end");
         spline_hover(&mut h, [-2.0, 0.0]);
+        rest(&mut h, 2.0);
         assert!(!labelled(&h), "none over the free end");
+        h.input_mut().events.push(egui::Event::PointerMoved(spline_screen([0.0, 0.0])));
+        rest(&mut h, 1.0);
+        assert!(!labelled(&h), "coming back starts over");
 
         h.input_mut().events.push(egui::Event::ModifiersChanged(held));
         let depth = h.state().session.doc.undo_depth();

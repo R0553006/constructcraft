@@ -4645,6 +4645,32 @@ fn tag_angle(center: DVec2, p: DVec2, shift: bool) -> f64 {
     ((deg / step).round() * step).rem_euclid(360.0)
 }
 
+/// Seconds the pointer rests on an end grip before its label shows.
+const GRIP_TIP_DELAY: f64 = 1.5;
+
+/// Whether the pointer has been on the end grip `grip` (the element, its
+/// start) for [`GRIP_TIP_DELAY`]; leaving it or moving to another starts over.
+fn rested_on_grip(ui: &Ui, grip: Option<(ElementId, bool)>) -> bool {
+    let key = egui::Id::new("end_grip_hovered_since");
+    let Some(grip) = grip else {
+        ui.data_mut(|d| d.remove::<((ElementId, bool), f64)>(key));
+        return false;
+    };
+    let now = ui.input(|i| i.time);
+    let since = match ui.data(|d| d.get_temp::<((ElementId, bool), f64)>(key)) {
+        Some((g, since)) if g == grip => since,
+        _ => {
+            ui.data_mut(|d| d.insert_temp(key, (grip, now)));
+            now
+        }
+    };
+    let left = GRIP_TIP_DELAY - (now - since);
+    if left > 0.0 {
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(left));
+    }
+    left <= 0.0
+}
+
 /// Whether `pos` (screen) is on an end grip of a selected element.
 fn near_grip(state: &AppState, xf: &Xf, pos: Pos2) -> bool {
     state.selection.iter().take(50).filter_map(|id| state.project().element(*id)).any(|e| {
@@ -5069,10 +5095,12 @@ fn select(
         let c = xf.to_screen(arc.point(arc.length() * 0.5));
         painter.circle(c, 4.5, Color32::WHITE, Stroke::new(1.5, HIGHLIGHT));
     }
-    if let Some((id, _, at, other)) = resp.hover_pos().and_then(grip_at) {
+    let hovered_grip = resp.hover_pos().and_then(grip_at);
+    let rested = rested_on_grip(ui, hovered_grip.map(|(id, at_start, ..)| (id, at_start)));
+    if let Some((id, _, at, other)) = hovered_grip {
         ui.ctx().set_cursor_icon(resize_cursor(xf.to_screen(other) - xf.to_screen(at)));
-        // Where walls are joined: the key that takes them along.
-        if !cc_core::wall_ops::connected_ends(state.project(), id, at).is_empty() {
+        // Where walls are joined, once the pointer rests there: the key that takes them along.
+        if rested && !cc_core::wall_ops::connected_ends(state.project(), id, at).is_empty() {
             label(painter, xf.to_screen(at), t!("tip-drag-joined"));
         }
     } else if let Some((.., arc)) = resp.hover_pos().and_then(bend_at) {

@@ -2,6 +2,9 @@
 Newest entries at the top. Bump the version on every merge into construct-craft-dev.
 Tag each entry with its area, e.g. [UI], [Export], [Core].
 
+## 1.9.1 – 2026-12-12
+- [UI] The label over a joined end's grip reads "ALT to also drag joined" and shows after the pointer rests there for 1.5 seconds.
+
 ## 1.9.0 – 2026-12-12
 - [UI] Dragging an end grip moves only the selected element; with Alt the walls joined at that end go along (as before). A label over such a grip says so, in every language.
 
@@ -57,7 +60,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Crop and visibility labels have names of their own: *Clip to Crop*, *Show Crop Outline*, *Annotation Margin* (with its four sides), *Edit Crop Shape*, *Reset Crop Shape*, *Depth Limit* and *Depth Limit Distance* (an elevation's far clip), and *Show in View* for elements hidden in a view, in every language. Commands and files are unchanged.
-- Dragging the end grip of a wall moves that wall alone; hold **Alt** to take the walls joined at that end along, as every drag did before. A small label over such a grip says so, and the preview shows the joined walls while Alt is held. `element_move_end` still takes the joined walls along unless `joined` is false.
+- Dragging the end grip of a wall moves that wall alone; hold **Alt** to take the walls joined at that end along, as every drag did before. A small label says so when the pointer rests on such a grip for 1.5 seconds, and the preview shows the joined walls while Alt is held. `element_move_end` still takes the joined walls along unless `joined` is false.
 
 ## [0.17.0] - 2026-12-11
 
