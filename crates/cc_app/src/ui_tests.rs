@@ -4899,6 +4899,46 @@ fn section_marks_are_picked_flipped_and_moved() {
     assert!(s.distance(end + shift) < 1e-6 && e.distance(start + shift) < 1e-6, "{s} {e}");
 }
 
+/// With Shift, a section's end grip stays on the section's own line, at any
+/// angle: the line gets longer and the cut keeps its plane.
+#[test]
+fn shift_holds_a_section_end_on_its_line() {
+    let mut state = sample_state();
+    let plan = state.project().views.values().find(|v| v.level().is_some()).map(|v| v.id).unwrap();
+    let section = state.project().views.values().find(|v| matches!(v.kind, cc_core::ViewKind::Section { .. }));
+    let section = section.expect("the sample's section").id;
+    let (start, end) = (glam::DVec2::new(-8.0, -4.0), glam::DVec2::new(0.0, 0.0));
+    let args = serde_json::json!({"view": section.0, "params": {"start": start.to_array(), "end": end.to_array()}});
+    state.session.execute("view_set", args).unwrap();
+    state.active_view = Some(plan);
+    state.section_selection = Some(section);
+    let mut h = themed_harness(state, egui::vec2(600.0, 400.0), egui::Theme::Light, |ui, state| {
+        let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::click_and_drag());
+        let (screen, origin) = (resp.rect.center(), glam::DVec2::ZERO);
+        let xf = crate::paint::Xf { screen, origin, scale: 20.0, turn: glam::DVec2::X };
+        if let Some(drawing) = state.active_view.and_then(|plan| state.drawing(plan)) {
+            crate::section_mark::select(ui, &resp, &painter, state, &xf, &drawing);
+        }
+    });
+    h.run();
+    h.input_mut().events.push(egui::Event::ModifiersChanged(egui::Modifiers::SHIFT));
+    let from = egui::pos2(300.0, 200.0);
+    spline_press(&mut h, from, true);
+    // Off the line, to the right and down.
+    for k in 1..=4 {
+        h.input_mut().events.push(egui::Event::PointerMoved(from + egui::vec2(25.0 * k as f32, 5.0 * k as f32)));
+        h.run();
+    }
+    spline_press(&mut h, from + egui::vec2(100.0, 20.0), false);
+    let cc_core::ViewKind::Section { start: a, end: b, .. } = h.state().project().view(section).unwrap().kind else {
+        panic!("a section")
+    };
+    assert!(a.distance(start) < 1e-9, "the other end stays: {a}");
+    let dir = (end - start).normalize();
+    assert!((b - start).perp_dot(dir).abs() < 1e-6, "on its line: {b}");
+    assert!(b.distance(start) > end.distance(start) + 1.0, "longer: {b}");
+}
+
 /// Issue #149: the Detail Line tool works in views that hold drawings; its
 /// curves become selected elements of the view, the style is changed in
 /// the properties and the Modify tools take them outside plans.

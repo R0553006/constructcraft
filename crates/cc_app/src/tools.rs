@@ -1029,7 +1029,7 @@ pub(crate) fn snap_on_level(
 /// `s` held on the line from `fixed` along the unit `dir`: the foot of the
 /// snapped point on it, at a length rounded to `step` unless the snapped
 /// point lies on the line already. A guide runs along the line.
-fn along_line(s: Snap, fixed: DVec2, dir: DVec2, step: f64) -> Snap {
+pub(crate) fn along_line(s: Snap, fixed: DVec2, dir: DVec2, step: f64) -> Snap {
     let t = (s.point - fixed).dot(dir);
     let foot = fixed + dir * t;
     if foot.distance(s.point) <= 1e-9 && !s.is_free() {

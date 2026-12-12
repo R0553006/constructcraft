@@ -2,6 +2,9 @@
 Newest entries at the top. Bump the version on every merge into construct-craft-dev.
 Tag each entry with its area, e.g. [UI], [Export], [Core].
 
+## 1.10.0 – 2026-12-12
+- [UI] Shift while dragging a section's end grip holds it on the section's own line, as for walls: the line only gets longer or shorter and the cut keeps its plane.
+
 ## 1.9.1 – 2026-12-12
 - [UI] The label over a joined end's grip reads "ALT to also drag joined" and shows after the pointer rests there for 1.5 seconds.
 
@@ -61,6 +64,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Crop and visibility labels have names of their own: *Clip to Crop*, *Show Crop Outline*, *Annotation Margin* (with its four sides), *Edit Crop Shape*, *Reset Crop Shape*, *Depth Limit* and *Depth Limit Distance* (an elevation's far clip), and *Show in View* for elements hidden in a view, in every language. Commands and files are unchanged.
 - Dragging the end grip of a wall moves that wall alone; hold **Alt** to take the walls joined at that end along, as every drag did before. A small label says so when the pointer rests on such a grip for 1.5 seconds, and the preview shows the joined walls while Alt is held. `element_move_end` still takes the joined walls along unless `joined` is false.
+- **Shift** while dragging the end grip of a section mark holds the end on the section's own line, at whatever angle it runs, as it does for walls: the line only gets longer or shorter and the cut keeps its plane. It used to lock the line horizontal or vertical.
 
 ## [0.17.0] - 2026-12-11
 
