@@ -560,7 +560,7 @@ fn align_section(
         return false;
     }
     let tol = 6.0 / xf.scale;
-    let Some(h) = drawing.section_at(raw, tol) else { return false };
+    let Some(h) = drawing.section_at(raw, tol).filter(|h| !h.upright) else { return false };
     // A detail view follows its parent section.
     if state.project().view(h.view).is_none_or(|v| v.is_detail()) {
         return false;

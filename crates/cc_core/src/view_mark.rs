@@ -232,6 +232,17 @@ impl MarkStyle {
     }
 }
 
+/// Whether views of `kind` draw the marks of sections: floor plans all of
+/// them, elevations and sections those that cut square to the view.
+pub fn shows_section_marks(kind: &ViewKind) -> bool {
+    matches!(kind, ViewKind::FloorPlan { .. }) || is_upright(kind)
+}
+
+/// Whether views of `kind` draw section marks upright: elevations and sections.
+pub fn is_upright(kind: &ViewKind) -> bool {
+    matches!(kind, ViewKind::Elevation { .. } | ViewKind::Section { .. })
+}
+
 /// Whether `ty` is a view mark type of `kind`.
 pub fn is_mark_type_of(ty: Option<&ElementType>, kind: MarkKind) -> bool {
     matches!(ty.map(|t| &t.data), Some(TypeData::ViewMark { kind: k, .. }) if *k == kind)
@@ -242,7 +253,8 @@ pub fn is_mark_type_of(ty: Option<&ElementType>, kind: MarkKind) -> bool {
 /// `sections` (the ids of its elevation and section views): a mark type on a view with no mark, or not of its kind, goes;
 /// offsets kept by a view that is no floor plan, of views that are no
 /// elevations, out of reach or not finite go, as do hidden heads of views
-/// that are no sections. Returns how many were fixed.
+/// that are no sections, or kept by a view that draws no section marks
+/// ([`shows_section_marks`]). Returns how many were fixed.
 pub fn repair_view_marks(
     view: &mut View,
     elevations: &BTreeSet<ViewId>,
@@ -263,7 +275,8 @@ pub fn repair_view_marks(
     });
     n += before - view.mark_offsets.len();
     let before = view.hidden_section_heads.len();
-    view.hidden_section_heads.retain(|id, ends| plan && sections.contains(id) && *ends != BubbleEnds::None);
+    let marks = shows_section_marks(&view.kind);
+    view.hidden_section_heads.retain(|id, ends| marks && sections.contains(id) && *ends != BubbleEnds::None);
     n + (before - view.hidden_section_heads.len())
 }
 

@@ -240,8 +240,12 @@ pub struct Drawing2D {
     /// sun path diagram, [`crate::sun_path`]): with no element, not picked
     /// or snapped to, but part of the extents to fit the view to.
     pub overlay: usize,
-    /// The marks of sections in a plan: picked, moved and flipped there.
+    /// The marks of sections in a plan, an elevation or a section: picked,
+    /// moved and flipped there.
     pub sections: Vec<SectionHandle>,
+    /// The section marks the view hides whole, where they would be drawn:
+    /// offered to be shown again.
+    pub hidden_sections: Vec<SectionHandle>,
     /// The marks of callouts drawn in the view: picked, moved and resized there.
     pub callouts: Vec<crate::callout::CalloutHandle>,
     /// The markers of elevations in a plan: picked and moved there.
@@ -284,13 +288,20 @@ pub struct FittingTagHandle {
     pub tag: TagHandle,
 }
 
-/// A section's mark in a plan, as drawn (meters on the plan).
+/// A section's mark in a plan, an elevation or a section, as drawn (meters
+/// on the view).
 #[derive(Debug, Clone, PartialEq)]
 pub struct SectionHandle {
     pub view: cc_core::ViewId,
     pub start: DVec2,
     pub end: DVec2,
-    /// The view's split line (see [`cc_core::ViewKind::Section`]).
+    /// Where the section looks in the view, square to the line.
+    pub look: DVec2,
+    /// Drawn upright in an elevation or a section (from the bottom up), not
+    /// along the section's line as in plans.
+    pub upright: bool,
+    /// The view's split line (see [`cc_core::ViewKind::Section`]); `None`
+    /// for an upright mark, whose pieces are not dragged.
     pub segments: Option<[f64; 2]>,
     /// The pieces of line drawn between the heads.
     pub pieces: Vec<(DVec2, DVec2)>,
@@ -321,10 +332,9 @@ impl SectionHandle {
     /// The head `p` is on (its circle or its triangle): whether the start's.
     pub fn head_at(&self, p: DVec2, tol: f64) -> Option<bool> {
         let dir = (self.end - self.start).normalize_or_zero();
-        let look = -dir.perp();
         let on = |c: DVec2| {
             let d = p - c;
-            let (along, out) = (d.dot(dir).abs(), d.dot(look));
+            let (along, out) = (d.dot(dir).abs(), d.dot(self.look));
             d.length() <= self.radius + tol || (out >= 0.0 && along + out / 0.7 <= self.head)
         };
         self.shown_heads().find(|(_, c)| on(*c)).map(|(at_start, _)| at_start)

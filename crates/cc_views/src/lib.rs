@@ -168,6 +168,9 @@ pub fn generate_temporary(
     let mut crop = view.drawn_crop();
     // The space an interior elevation is fitted to, whose floor and ceiling it draws.
     let mut space = None;
+    // What an elevation or a section sees, and how far up and down it draws,
+    // for its section marks.
+    let mut upright = None;
     let mut d = match &view.kind {
         ViewKind::FloorPlan { level, cut_height, .. } | ViewKind::CeilingPlan { level, cut_height, .. } => {
             let ceiling = matches!(view.kind, ViewKind::CeilingPlan { .. });
@@ -225,9 +228,11 @@ pub fn generate_temporary(
             });
             let mut d = elevation(project, geom, *direction, far, look);
             rebar_view::draw_all(&mut d, project, geom, view);
-            if let Some(frame) = projected::view_frame(view) {
+            if let Some(mut frame) = projected::view_frame(view) {
                 level_heads::draw(&mut d, project, view, &frame);
                 annotate::projected_grids(&mut d, project, &frame, view.scale, &view.tags);
+                frame.far = far;
+                upright = d.bounds().map(|span| (frame, span));
             }
             d
         }
@@ -257,6 +262,7 @@ pub fn generate_temporary(
             if let Some(frame) = projected::view_frame(view) {
                 level_heads::draw(&mut d, project, view, &frame);
                 annotate::projected_grids(&mut d, project, &frame, view.scale, &view.tags);
+                upright = d.bounds().map(|span| (frame, span));
             }
             d
         }
@@ -289,6 +295,10 @@ pub fn generate_temporary(
         }
         // Detail lines, on top of the model and the regions.
         detail::lines(&mut d, project, view.id);
+    }
+    // The section marks of elevations and sections, over the regions as in plans.
+    if let Some((frame, span)) = upright {
+        plan::upright_section_marks(&mut d, project, view, &frame, span);
     }
     annotate::dimensions(&mut d, project, view.id, view.scale);
     notes::notes(&mut d, project, view.id, view.scale);

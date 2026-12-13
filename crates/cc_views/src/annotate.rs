@@ -277,7 +277,7 @@ fn grid_line(
 
 /// How far a grid may lean from the direction an elevation or a section
 /// looks in and still show there: the sine of the angle (about half a degree).
-const GRID_LEAN: f64 = 0.01;
+pub(crate) const GRID_LEAN: f64 = 0.01;
 
 /// Grids in an elevation or a section looking through `frame` (issue #332):
 /// each grid running square to the view's plane, as a vertical line where it

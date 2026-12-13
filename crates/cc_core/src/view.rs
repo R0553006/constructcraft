@@ -643,8 +643,9 @@ pub struct View {
     /// where they sit, meters in plan, by elevation view.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub mark_offsets: std::collections::BTreeMap<ViewId, glam::DVec2>,
-    /// Floor plans: the ends of section lines whose head this plan hides, by
-    /// section view (of the heads its mark type draws).
+    /// Floor plans, elevations and sections: the ends of section lines whose
+    /// head this view hides, by section view (of the heads its mark type
+    /// draws). In elevations and sections a line starts at its bottom.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub hidden_section_heads: std::collections::BTreeMap<ViewId, crate::grid::BubbleEnds>,
     /// Elevations and sections: how the view shows each level (hidden,

@@ -2,6 +2,9 @@
 Newest entries at the top. Bump the version on every merge into construct-craft-dev.
 Tag each entry with its area, e.g. [UI], [Export], [Core].
 
+## 1.19.0 – 2026-12-13
+- [UI] Elevations and sections show section marks: every section that cuts square to the view is an upright line with a head over and under the drawing, inside the crop. The right-click menu hides and shows each head or the whole mark there, as in plans; a drag or the arrow keys move the section sideways, Space flips it and a double click opens it. *Section Marks* in Visibility/Graphics turns them off in a view. Views that already exist, and the sheets they are on, show them too.
+
 ## 1.18.0 – 2026-12-13
 - [UI] *Show All Section Heads* is now *Show Section Head* and brings back one head only: the hidden one nearest to the right click, marked by a dashed circle while the menu is open. The section mark's own menu has the same entry in place of *Show This Section Head* and *Show Section Heads*.
 - [UI] *Show All Level Heads* is likewise *Show Level Head*: only the hidden level, or level without a head, nearest in height to the click, marked by a dashed line.
@@ -89,6 +92,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Elevations and sections draw the marks of the sections that cut square to them: an upright line with a head above and below the drawing, pointing where the section looks. A section view shows those that cross what it sees, a crop keeps the heads inside it, and callout details show none. The marks are picked, moved sideways, flipped, opened and hidden (whole or one head) as in plans; *Section Marks* in Visibility/Graphics hides them all. `section_heads_hide` takes elevations and sections.
 - Hidden heads are shown again from the right-click menu: *Show Section Head* in a plan that hides heads or section marks, and *Show Level Head* in an elevation or section that hides levels or draws some without a head. Each shows only the one nearest to the click, marked while the menu is open.
 - A right click on a section head in a plan hides the head at that end in that plan (*Hide This Section Head*); the same menu on the section's line shows hidden heads again or hides the whole mark in the view. Command `section_heads_hide`.
 - In elevations and sections, the ends of level lines that show no head have a grip. Dragging one moves that end of every level's line in the view by the same distance, so they stay in line; with **Alt** only that one line moves, stopping in line with another level's end near it. **Alt** also moves the end under a level head alone, as Shift does.

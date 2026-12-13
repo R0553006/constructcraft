@@ -1,8 +1,9 @@
-//! Section marks in plans: picked with the Select tool, moved by dragging,
+//! Section marks in plans, elevations and sections: picked with the Select tool, moved by dragging,
 //! their ends and the pieces of a split line dragged by their handles,
-//! flipped with Space (through `view_set`). A right click on a head hides
-//! it in the plan, one where a hidden head was shows it again
-//! (`section_heads_hide`), as does the plan's menu for the nearest one.
+//! flipped with Space (through `view_set`). In elevations and sections, where
+//! a mark stands upright, a drag moves the section sideways. A right click on a
+//! head hides it in the view, one where a hidden head was shows it again
+//! (`section_heads_hide`), as does the view's menu for the nearest one.
 
 use crate::paint::{HIGHLIGHT, PREVIEW, Xf};
 use crate::state::AppState;
@@ -18,13 +19,35 @@ use glam::DVec2;
 
 /// Screen distance at which a handle is grabbed, points.
 const GRIP_PX: f32 = 7.0;
-/// Radius of the circle that marks a hidden head, paper millimeters.
-const HEAD_MM: f64 = 6.0;
 
 /// The selected section's mark in `drawing`.
 fn selected(state: &AppState, drawing: &Drawing2D) -> Option<SectionHandle> {
     let view = state.section_selection?;
     drawing.sections.iter().find(|s| s.view == view).cloned()
+}
+
+/// The section mark under `w`. An upright one lies over the model: where its
+/// line runs over an element the element is taken, unless the section is
+/// already selected; its heads always are.
+fn pick<'a>(state: &AppState, drawing: &'a Drawing2D, w: DVec2, tol: f64) -> Option<&'a SectionHandle> {
+    let mut free = None;
+    drawing.sections.iter().rev().find(|s| {
+        s.hits(w, tol)
+            && (!s.upright
+                || state.section_selection == Some(s.view)
+                || s.shown_heads().any(|(_, c)| c.distance(w) <= s.radius + tol)
+                || *free.get_or_insert_with(|| drawing.hit_test(w, tol).is_none()))
+    })
+}
+
+/// How far a section moves in plan when its mark moves by `delta` in the
+/// active view: sideways alone where it stands upright.
+pub fn plan_delta(state: &AppState, mark: &SectionHandle, delta: DVec2) -> DVec2 {
+    if !mark.upright {
+        return delta;
+    }
+    let view = state.active_view.and_then(|v| state.project().view(v));
+    view.and_then(|v| v.projection()).map_or(DVec2::ZERO, |p| p.right * delta.x)
 }
 
 /// A section mark's line pieces and head circles in one color.
@@ -100,14 +123,14 @@ pub fn open(resp: &Response, state: &mut AppState, xf: &Xf, drawing: &Drawing2D)
     }
     let Some(p) = resp.hover_pos().map(|p| xf.to_world(p)) else { return false };
     let tol = 5.0 / xf.scale.max(1e-9);
-    let view = drawing.section_at(p, tol).map(|h| h.view).or_else(|| drawing.mark_at(p).map(|m| m.view));
+    let view = pick(state, drawing, p, tol).map(|h| h.view).or_else(|| drawing.mark_at(p).map(|m| m.view));
     let Some(view) = view.filter(|v| state.project().view(*v).is_some()) else { return false };
     state.interaction.drag = None;
     state.open_view(view);
     true
 }
 
-/// Section marks under the Select tool in a plan. Returns `true` when they
+/// Section marks under the Select tool. Returns `true` when they
 /// took the pointer this frame (the element selection is left alone).
 pub fn select(ui: &Ui, resp: &Response, painter: &Painter, state: &mut AppState, xf: &Xf, drawing: &Drawing2D) -> bool {
     if drawing.sections.is_empty() && !matches!(state.interaction.drag, Some(Drag::Section { .. })) {
@@ -127,11 +150,13 @@ pub fn select(ui: &Ui, resp: &Response, painter: &Painter, state: &mut AppState,
     let mut grips: Vec<(Pos2, Drag)> = Vec::new();
     if let Some(s) = &current {
         mark_outline(painter, xf, s, HIGHLIGHT);
-        far_clip(painter, xf, state, s.view);
+        if !s.upright {
+            far_clip(painter, xf, state, s.view);
+        }
         if let Some(plan) = state.active_view {
             hidden_outline(painter, xf, s, hidden_heads(state, plan, s.view));
         }
-        if idle {
+        if idle && !s.upright {
             for (at_start, at, fixed) in [(true, s.start, s.end), (false, s.end, s.start)] {
                 let p = xf.to_screen(at);
                 let r = egui::Rect::from_center_size(p, egui::vec2(9.0, 9.0));
@@ -150,7 +175,7 @@ pub fn select(ui: &Ui, resp: &Response, painter: &Painter, state: &mut AppState,
 
     // Pre-selection highlight.
     if idle
-        && let Some(h) = raw.and_then(|p| drawing.section_at(p, tol))
+        && let Some(h) = raw.and_then(|p| pick(state, drawing, p, tol))
         && Some(h.view) != state.section_selection
     {
         mark_outline(painter, xf, h, HIGHLIGHT.gamma_multiply(0.7));
@@ -166,8 +191,9 @@ pub fn select(ui: &Ui, resp: &Response, painter: &Painter, state: &mut AppState,
             state.interaction.drag = Some(drag);
             return true;
         }
-        if let Some(h) = drawing.section_at(w, tol) {
+        if let Some(h) = pick(state, drawing, w, tol) {
             state.section_selection = Some(h.view);
+            state.level_selection = None;
             state.selection.clear();
             state.interaction.drag = Some(Drag::Section { view: h.view, part: Part::Body, start: w });
             return true;
@@ -188,12 +214,20 @@ pub fn select(ui: &Ui, resp: &Response, painter: &Painter, state: &mut AppState,
             match part {
                 Part::Body => {
                     let mut d = raw - start;
-                    if shift {
+                    if s.upright {
+                        d.y = 0.0;
+                    } else if shift {
                         d = if d.x.abs() >= d.y.abs() { DVec2::new(d.x, 0.0) } else { DVec2::new(0.0, d.y) };
                     }
                     let step = crate::tools::round_step(xf.scale);
                     let d = (d / step).round() * step;
-                    preview(painter, xf, &s, s.start + d, s.end + d, s.segments);
+                    if s.upright {
+                        let pieces = s.pieces.iter().map(|&(a, b)| (a + d, b + d)).collect();
+                        let moved = SectionHandle { start: s.start + d, end: s.end + d, pieces, ..s.clone() };
+                        mark_outline(painter, xf, &moved, PREVIEW);
+                    } else {
+                        preview(painter, xf, &s, s.start + d, s.end + d, s.segments);
+                    }
                     crate::tools::label(
                         painter,
                         xf.to_screen(raw),
@@ -235,16 +269,22 @@ pub fn select(ui: &Ui, resp: &Response, painter: &Painter, state: &mut AppState,
         }
         if resp.drag_stopped() {
             state.interaction.drag = None;
-            if let Some((a, b, segments)) = moved {
-                set(state, view, a, b, segments);
+            match moved {
+                Some((a, ..)) if s.upright => {
+                    let delta = plan_delta(state, &s, a - s.start);
+                    move_by(state, view, None, delta);
+                }
+                Some((a, b, segments)) => set(state, view, a, b, segments),
+                None => {}
             }
         }
         return true;
     }
 
     if resp.clicked() {
-        if let Some(h) = raw.and_then(|p| drawing.section_at(p, tol)) {
+        if let Some(h) = raw.and_then(|p| pick(state, drawing, p, tol)) {
             state.section_selection = Some(h.view);
+            state.level_selection = None;
             state.selection.clear();
             return true;
         }
@@ -262,6 +302,17 @@ pub enum Part {
     End { at_start: bool, fixed: DVec2 },
     /// The inner end of a split line's piece next to the start or the end.
     Segment { at_start: bool },
+}
+
+/// Move section `view` by `delta` in plan, merged with the last edit of the
+/// same `key`. Returns whether it did.
+pub fn move_by(state: &mut AppState, view: ViewId, key: Option<u64>, delta: DVec2) -> bool {
+    crate::engine_edit::view(state, view, key, |x| {
+        if let ViewKind::Section { start, end, .. } = &mut x.kind {
+            *start += delta;
+            *end += delta;
+        }
+    })
 }
 
 fn set(state: &mut AppState, view: ViewId, a: DVec2, b: DVec2, new_segments: Option<[f64; 2]>) {
@@ -302,30 +353,35 @@ pub struct HiddenHead {
     /// At the line's start (else its end).
     start: bool,
     at: DVec2,
-    /// The plan hides the section's whole mark.
+    radius: f64,
+    /// The view hides the section's whole mark.
     mark: bool,
 }
 
-/// The section head hidden in `plan` nearest to where its menu was opened
-/// (`Interaction::menu_at`), of `section` alone when given. A whole mark
-/// hidden counts with both its heads.
-pub fn hidden_head(state: &AppState, plan: ViewId, section: Option<ViewId>) -> Option<HiddenHead> {
-    let project = state.project();
-    let view = project.view(plan).filter(|v| matches!(v.kind, ViewKind::FloorPlan { .. }))?;
-    let marks = &view.graphics.hidden_marks;
-    let ids: std::collections::BTreeSet<ViewId> = view.hidden_section_heads.keys().chain(marks).copied().collect();
-    let heads = ids.into_iter().filter(|id| section.is_none_or(|s| s == *id)).flat_map(|id| {
-        let v = project.view(id).filter(|v| !v.is_detail());
-        let line = v.and_then(|v| match v.kind {
-            ViewKind::Section { start, end, .. } => Some((start, end)),
-            _ => None,
-        });
-        let (hidden, mark) = (hidden_heads(state, plan, id), marks.contains(&id));
-        let ends = line.map(|(a, b)| [(true, a, hidden.at_start()), (false, b, hidden.at_end())]);
-        let ends = ends.into_iter().flatten().filter(move |(_, _, gone)| *gone || mark);
-        ends.map(move |(start, at, _)| HiddenHead { section: id, start, at, mark })
-    });
-    let from = state.interaction.menu_at.unwrap_or_default();
+/// The section heads `view` hides, where its `drawing` would show them: a
+/// whole mark hidden counts with both its heads.
+pub fn hidden_in(state: &AppState, view: ViewId, drawing: &Drawing2D) -> Vec<HiddenHead> {
+    let graphics = state.project().view(view).map(|v| &v.graphics);
+    let marks = drawing.sections.iter().chain(&drawing.hidden_sections);
+    marks
+        .flat_map(|s| {
+            let hidden = hidden_heads(state, view, s.view);
+            let mark = graphics.is_some_and(|g| g.hidden_marks.contains(&s.view));
+            let ends = [(true, s.start, hidden.at_start()), (false, s.end, hidden.at_end())];
+            let ends = ends.into_iter().filter(move |(_, _, gone)| *gone || mark);
+            ends.map(move |(start, at, _)| HiddenHead { section: s.view, start, at, radius: s.radius, mark })
+        })
+        .collect()
+}
+
+/// The section head hidden in `view` nearest to where its menu was opened
+/// (`Interaction::menu_at`, when `Interaction::hidden_section_heads` were
+/// found), of `section` alone when given.
+pub fn hidden_head(state: &AppState, view: ViewId, section: Option<ViewId>) -> Option<HiddenHead> {
+    let i = &state.interaction;
+    let (_, heads) = i.hidden_section_heads.as_ref().filter(|(v, _)| *v == view)?;
+    let from = i.menu_at.unwrap_or_default();
+    let heads = heads.iter().filter(|h| section.is_none_or(|s| s == h.section)).copied();
     heads.min_by(|a, b| a.at.distance(from).total_cmp(&b.at.distance(from)))
 }
 
@@ -354,8 +410,7 @@ pub fn paint_hidden_head(painter: &Painter, xf: &Xf, state: &AppState, plan: Vie
         _ => return,
     };
     if let Some(head) = hidden_head(state, plan, section) {
-        let scale = state.project().view(plan).map_or(100, |v| v.scale);
-        dashed_circle(painter, xf, head.at, HEAD_MM * f64::from(scale.max(1)) / 1000.0, 2.5);
+        dashed_circle(painter, xf, head.at, head.radius, 2.5);
     }
 }
 
@@ -431,9 +486,11 @@ pub fn flip(state: &mut AppState) -> bool {
         x.kind.flip_section();
     });
     if done {
-        // The line's start and end changed places: the heads hidden stay where they are.
+        // The line's start and end changed places: the heads plans hide stay where
+        // they are (upright marks always start at the bottom).
         let mark = state.session.doc.history_mark();
-        let hidden = state.project().views.values().filter_map(|v| Some((v.id, *v.hidden_section_heads.get(&view)?)));
+        let plans = state.project().views.values().filter(|v| v.is_plan());
+        let hidden = plans.filter_map(|v| Some((v.id, *v.hidden_section_heads.get(&view)?)));
         let hidden: Vec<_> = hidden.filter(|(_, ends)| ends.reversed() != *ends).collect();
         for (plan, ends) in hidden {
             hide_heads(state, plan, view, ends.reversed());

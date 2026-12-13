@@ -2633,13 +2633,13 @@ No parameters.
 
 ### `section_heads_hide`
 
-*edit* — Hide the heads at some ends of a section's line in one floor plan: `ends` are the ends whose head is hidden (`start`, `end`, `both`), or `none` to show again what the section's mark type draws. The line stays, other plans still show the heads, and `element_hide_in_view` hides the whole mark.
+*edit* — Hide the heads at some ends of a section's line in one floor plan, elevation or section: `ends` are the ends whose head is hidden (`start`, `end`, `both`), or `none` to show again what the section's mark type draws. In elevations and sections, which draw the sections that cut square to them, the line starts at the bottom. The line stays, other views still show the heads, and `element_hide_in_view` hides the whole mark.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
 | `ends` | string | required | The ends whose head is hidden: `start`, `end`, `both` or `none`. |
-| `plan` | id or name | required | Floor plan id or name. |
-| `section` | id or name | required | The section view (id or name). |
+| `plan` | id or name | required | The floor plan, elevation or section (id or name) that hides them. |
+| `section` | id or name | required | The section view (id or name) whose heads to hide. |
 
 ### `dimension_chain_create`
 

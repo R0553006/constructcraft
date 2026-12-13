@@ -11,7 +11,7 @@ use crate::session::Session;
 use crate::t;
 use cc_core::grid::BubbleEnds;
 use cc_core::tag::{TagSymbol, is_detail_component};
-use cc_core::view_mark::{MarkKind, MarkStyle, is_mark_type_of};
+use cc_core::view_mark::{MarkKind, MarkStyle, is_mark_type_of, shows_section_marks};
 use cc_core::{ElementType, ElementTypeId, Project, TypeData, View, ViewKind};
 use glam::DVec2;
 use schemars::JsonSchema;
@@ -213,7 +213,7 @@ impl Command for MarkMove {
         match p.view(view) {
             Some(v) if matches!(v.kind, ViewKind::Elevation { .. }) && !v.is_detail() => {}
             Some(v) if v.is_detail() => {
-                return Err(EngineError::invalid("a detail view is marked by its callout, not in plans"));
+                return Err(EngineError::invalid("a detail view is marked by its callout, not by a section mark"));
             }
             _ => return Err(EngineError::invalid("only elevations have a marker to move")),
         }
@@ -240,17 +240,18 @@ impl Command for MarkMove {
     }
 }
 
-/// Hide the heads at some ends of a section's line in one floor plan:
-/// `ends` are the ends whose head is hidden (`start`, `end`, `both`), or
-/// `none` to show again what the section's mark type draws. The line stays,
-/// other plans still show the heads, and `element_hide_in_view` hides the
-/// whole mark.
+/// Hide the heads at some ends of a section's line in one floor plan,
+/// elevation or section: `ends` are the ends whose head is hidden (`start`, `end`, `both`), or
+/// `none` to show again what the section's mark type draws. In elevations
+/// and sections, which draw the sections that cut square to them, the line
+/// starts at the bottom. The line stays, other views still show the heads,
+/// and `element_hide_in_view` hides the whole mark.
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SectionHeadsHide {
-    /// Floor plan id or name.
+    /// The floor plan, elevation or section (id or name) that hides them.
     pub plan: Ref,
-    /// The section view (id or name).
+    /// The section view (id or name) whose heads to hide.
     pub section: Ref,
     /// The ends whose head is hidden: `start`, `end`, `both` or `none`.
     pub ends: String,
@@ -262,8 +263,8 @@ impl Command for SectionHeadsHide {
     fn run(self, s: &mut Session) -> Result<Value> {
         let p = s.project();
         let plan = refs::view(p, &self.plan)?;
-        if !p.view(plan).is_some_and(|v| matches!(v.kind, ViewKind::FloorPlan { .. })) {
-            return Err(EngineError::invalid("section heads are drawn in floor plans"));
+        if !p.view(plan).is_some_and(|v| shows_section_marks(&v.kind)) {
+            return Err(EngineError::invalid("section heads are drawn in floor plans, elevations and sections"));
         }
         let section = refs::view(p, &self.section)?;
         match p.view(section) {
@@ -272,6 +273,9 @@ impl Command for SectionHeadsHide {
             }
             Some(v) if matches!(v.kind, ViewKind::Section { .. }) => {}
             _ => return Err(EngineError::invalid("only sections have heads to hide")),
+        }
+        if plan == section {
+            return Err(EngineError::invalid("a section does not draw its own mark"));
         }
         let ends = BubbleEnds::from_code(&self.ends)
             .ok_or_else(|| EngineError::invalid(format!("ends is start, end, both or none, not {:?}", self.ends)))?;
@@ -288,9 +292,10 @@ impl Command for SectionHeadsHide {
     }
 }
 
-/// The section heads a floor plan hides, for `view_get` (null for other views).
+/// The section heads a floor plan, an elevation or a section hides, for
+/// `view_get` (null for other views).
 pub(crate) fn hidden_section_heads_json(v: &View) -> Value {
-    if !matches!(v.kind, ViewKind::FloorPlan { .. }) {
+    if !shows_section_marks(&v.kind) {
         return Value::Null;
     }
     v.hidden_section_heads.iter().map(|(id, ends)| json!({"section": id.0, "ends": ends.code()})).collect()

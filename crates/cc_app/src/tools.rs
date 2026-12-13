@@ -764,7 +764,9 @@ pub struct Interaction {
     pub fitting_menu: Option<(ViewId, String)>,
     /// The level a context menu was opened on in an elevation or a section: the view and the level.
     pub level_menu: Option<(ViewId, LevelId)>,
-    /// The section whose mark a context menu was opened on: the plan, the
+    /// The section heads the view of the last right click hides.
+    pub hidden_section_heads: Option<(ViewId, Vec<crate::section_mark::HiddenHead>)>,
+    /// The section whose mark a context menu was opened on: the view, the
     /// section, and the head under the pointer (whether the start's), if any.
     pub section_menu: Option<(ViewId, ViewId, Option<bool>)>,
     /// Where the last right click in a 2D view was, in its drawing.
@@ -4715,6 +4717,8 @@ fn annotation_handles(
     let projected = cc_core::view_mark::MarkKind::of_view(&view.kind).is_some();
     let (tags_ok, bubbles_ok, marks_ok) = (movable, movable || projected, movable && floor_plan);
     let levels_ok = cc_core::level_head::shows_levels(&view.kind);
+    let sections_ok = marks_ok
+        || (cc_core::view_mark::is_upright(&view.kind) && state.tool == Tool::Select && state.sketch.is_none());
     let shift = ui.input(|i| i.modifiers.shift);
     let raw = resp.hover_pos().map(|p| xf.to_world(p));
     let tag_set = |id: cc_core::ElementId| TagSet { view: Ref::Id(view_id.0), ids: vec![id.0], ..Default::default() };
@@ -4938,6 +4942,8 @@ fn annotation_handles(
     // A right click on a tag or a bubble: hide or reset it.
     if resp.secondary_clicked() {
         state.interaction.menu_at = raw;
+        state.interaction.hidden_section_heads =
+            sections_ok.then(|| (view_id, crate::section_mark::hidden_in(state, view_id, drawing)));
         let picked = raw.and_then(|w| {
             let tag = drawing.tag_at(w).filter(|_| tags_ok).map(|t| t.element);
             tag.or_else(|| drawing.bubble_at(w).filter(|_| bubbles_ok).map(|b| b.element))
@@ -4956,8 +4962,9 @@ fn annotation_handles(
         }
         // Else a section's mark.
         let free = state.interaction.level_menu.is_none() && picked.is_none() && fitting.is_none();
-        let section =
-            raw.filter(|_| marks_ok && free).and_then(|w| crate::section_mark::menu_at(state, view_id, drawing, w, xf));
+        let section = raw
+            .filter(|_| sections_ok && free)
+            .and_then(|w| crate::section_mark::menu_at(state, view_id, drawing, w, xf));
         state.interaction.section_menu = section.map(|(section, head)| (view_id, section, head));
         if let Some((section, _)) = section {
             state.selection.clear();
@@ -5045,7 +5052,9 @@ fn select(
     if crate::section_mark::open(resp, state, xf, drawing) {
         return;
     }
-    if movable && crate::section_mark::select(ui, resp, painter, state, xf, drawing) {
+    let upright =
+        cycling.and_then(|v| state.project().view(v)).is_some_and(|v| cc_core::view_mark::is_upright(&v.kind));
+    if (movable || upright) && crate::section_mark::select(ui, resp, painter, state, xf, drawing) {
         return;
     }
     // The grips of selected detail lines, in any view that holds them.

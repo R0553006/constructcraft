@@ -294,7 +294,9 @@ pub(crate) fn crop(d: &mut Drawing2D, project: &Project, view: ViewId, clip: &Cl
         l.b.x = l.b.x.max(span.min.x).min(span.max.x);
         l.heads.retain(|h| keep(h.point));
     }
-    d.sections.retain(|s| keep(s.start) || keep(s.end));
+    for sections in [&mut d.sections, &mut d.hidden_sections] {
+        sections.retain(|s| keep(s.start) || keep(s.end));
+    }
     d.callouts.retain(|c| keep(c.tag) || keep(c.rect.min) || keep(c.rect.max));
 }
 

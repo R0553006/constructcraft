@@ -164,3 +164,72 @@ fn a_plan_hides_one_head_of_a_section() {
     run(&mut s, "view_delete", json!({"view": section.0}));
     assert!(s.project().view(plan).unwrap().hidden_section_heads.is_empty());
 }
+
+/// Elevations and sections draw the sections that cut square to them,
+/// upright and pointing where those look, and hide their heads on their own.
+#[test]
+fn elevations_and_sections_show_the_sections_that_cross_them() {
+    let mut s = Session::default();
+    let level = s.project().levels[0].id;
+    for (a, b) in [([0.0, 0.0], [10.0, 0.0]), ([10.0, 0.0], [10.0, 8.0]), ([0.0, 8.0], [0.0, 0.0])] {
+        run(&mut s, "wall_create", json!({"level": level.0, "start": a, "end": b}));
+    }
+    let mut section = |start: [f64; 2], end: [f64; 2], depth: f64| {
+        let out = run(&mut s, "view_create", json!({"kind": "section", "start": start, "end": end, "depth": depth}));
+        ViewId(out["id"].as_u64().unwrap())
+    };
+    // Across the building looking east, along it looking north, one slanted, one out of reach.
+    let cross = section([4.0, 10.0], [4.0, -2.0], 3.0);
+    let long = section([12.0, 4.0], [-2.0, 4.0], 5.0);
+    let slanted = section([2.0, -2.0], [6.0, 10.0], 3.0);
+    let outside = section([20.0, 10.0], [20.0, -2.0], 3.0);
+    let look = |s: &Session, id| s.project().view(id).unwrap().projection().unwrap().right;
+    let elevation = |s: &Session, d: cc_core::Direction| {
+        let is = |v: &&cc_core::View| matches!(v.kind, ViewKind::Elevation { direction } if direction == d);
+        s.project().views.values().find(is).unwrap().id
+    };
+    let (south, north) = (elevation(&s, cc_core::Direction::South), elevation(&s, cc_core::Direction::North));
+    let listed =
+        |s: &mut Session, view| -> Vec<ViewId> { s.drawing(view).unwrap().sections.iter().map(|h| h.view).collect() };
+    assert_eq!(listed(&mut s, south), [cross, outside], "square to the view only");
+    assert_eq!(listed(&mut s, long), [cross], "only what the section sees");
+    assert_eq!(listed(&mut s, cross), [long]);
+    assert!(listed(&mut s, slanted).is_empty());
+
+    // Upright, its heads clear over and under the walls, looking east from either side.
+    let height = s.geometry().bounds().unwrap().1.z;
+    for view in [south, north] {
+        let m = mark(&mut s, view, cross);
+        let right = look(&s, view);
+        assert!(m.upright && (m.start.x - 4.0 * right.x).abs() < 1e-9 && m.start.x == m.end.x, "{m:?}");
+        assert!(m.start.y + m.head < 0.0 && m.end.y - m.head > height, "{m:?}");
+        let toward = -(DVec2::new(4.0, -2.0) - DVec2::new(4.0, 10.0)).perp().normalize();
+        assert!((m.look.x - toward.dot(right)).abs() < 1e-9, "{:?} {toward:?}", m.look);
+    }
+
+    // Split in plan, its line leaves the middle of the view clear.
+    run(&mut s, "view_set", json!({"view": cross.0, "params": {"segments": [20.0, 20.0]}}));
+    run(&mut s, "view_set", json!({"view": south.0, "scale": 20}));
+    assert_eq!(mark(&mut s, south, cross).pieces.len(), 2);
+
+    // A head hidden there, at the bottom or the top, is hidden there only.
+    let heads = |s: &mut Session, v| mark(s, v, cross).shown_heads().map(|(start, _)| start).collect::<Vec<_>>();
+    run(&mut s, "section_heads_hide", json!({"plan": south.0, "section": cross.0, "ends": "start"}));
+    assert_eq!(heads(&mut s, south), [false]);
+    assert_eq!(heads(&mut s, long), [true, false]);
+    let got = run(&mut s, "view_get", json!({"view": south.0}));
+    assert_eq!(got["hidden_section_heads"], json!([{"section": cross.0, "ends": "start"}]));
+
+    // A crop keeps the heads inside it.
+    run(&mut s, "view_set", json!({"view": long.0, "crop": [[-20.0, 0.5], [20.0, 2.8]], "scale": 50}));
+    let m = mark(&mut s, long, cross);
+    assert!(m.start.y - m.head > 0.5 && m.end.y + m.head < 2.8, "{m:?}");
+
+    // Hidden whole it is no longer drawn, only known of; the category hides them all.
+    run(&mut s, "element_hide_in_view", json!({"view": south.0, "ids": [cross.0]}));
+    let d = s.drawing(south).unwrap();
+    assert!(d.sections.iter().all(|h| h.view != cross) && d.hidden_sections.iter().any(|h| h.view == cross));
+    let set = json!({"view": south.0, "category": "sectionmark", "visible": false});
+    run(&mut s, "view_graphics_set", set);
+    assert!(listed(&mut s, south).is_empty());
+}

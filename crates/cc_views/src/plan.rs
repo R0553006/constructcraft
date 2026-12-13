@@ -1642,24 +1642,109 @@ fn ceiling_grid(d: &mut Drawing2D, boundary: &[DVec2], id: cc_core::ElementId) {
 /// say, each listed in `d.sections` to be picked, moved and flipped; those
 /// the plan's graphics hide, and the heads it hides, are left out.
 pub(crate) fn section_marks(d: &mut Drawing2D, project: &Project, plan: &cc_core::View) {
-    let (scale, graphics) = (plan.scale, &plan.graphics);
     let from = d.prims.len();
     for v in project.views.values() {
-        // A detail view of a section is drawn as a callout in it, not here.
-        if let ViewKind::Section { start, end, segments, .. } = v.kind
-            && !v.is_detail()
-            && graphics.shows_mark(cc_core::Category::SectionMark, v.id)
-            && let Some(style) = project.mark_style(v)
-        {
-            let fields = MarkFields::of(project, v);
-            let hidden = plan.hidden_section_heads.get(&v.id).copied().unwrap_or(BubbleEnds::None);
-            let heads =
-                BubbleEnds::at(style.heads.at_start() && !hidden.at_start(), style.heads.at_end() && !hidden.at_end());
-            let handle = section_mark(d, project, (start, end), (segments, heads), scale, (&style, &fields));
-            d.sections.push(crate::SectionHandle { view: v.id, ..handle });
+        if let ViewKind::Section { start, end, segments, .. } = v.kind {
+            let look = -(end - start).normalize_or_zero().perp();
+            view_section_mark(d, project, plan, v, (start, end, look), segments);
         }
     }
-    mark_graphics(d, from, graphics, cc_core::Category::SectionMark);
+    mark_graphics(d, from, &plan.graphics, cc_core::Category::SectionMark);
+}
+
+/// Clear space between what an elevation or a section draws and the section
+/// heads over and under it, paper millimeters.
+const UPRIGHT_GAP_MM: f64 = 2.0;
+
+/// The marks of the sections that cut square to `view`, an elevation or a
+/// section looking through `frame`: an upright line where the section cuts,
+/// with its heads over and under what the view draws, from `lo` to `hi`
+/// (within its crop), pointing where the section looks. A section view shows those that
+/// cross what it sees, as with grids ([`crate::annotate::projected_grids`]);
+/// detail views show none. Their line starts at the bottom.
+pub(crate) fn upright_section_marks(
+    d: &mut Drawing2D,
+    project: &Project,
+    view: &cc_core::View,
+    frame: &crate::projected::Frame,
+    (lo, hi): (DVec2, DVec2),
+) {
+    if view.is_detail() {
+        return;
+    }
+    let mm = f64::from(view.scale.max(1)) / 1000.0;
+    let crop = view.crop.filter(|r| r.is_valid() && view.crop_settings.active);
+    let from = d.prims.len();
+    for v in project.views.values().filter(|v| v.id != view.id) {
+        let ViewKind::Section { start, end, segments, .. } = v.kind else { continue };
+        let at = |p: DVec2| DVec3::new(p.x, p.y, 0.0);
+        let (a, b) = (frame.project(at(start)).x, frame.project(at(end)).x);
+        let length = start.distance(end);
+        if !(a.is_finite() && b.is_finite() && length > 1e-9) || (a - b).abs() > length * crate::annotate::GRID_LEAN {
+            continue;
+        }
+        let x = (a + b) * 0.5;
+        if frame.crop_x.is_some_and(|(x0, x1)| x < x0 - 1e-6 || x > x1 + 1e-6) {
+            continue;
+        }
+        let (near, far) = (frame.depth(at(start)), frame.depth(at(end)));
+        let (near, far) = (near.min(far), near.max(far));
+        if frame.near.is_some_and(|n| far < n - 1e-6) || frame.far.is_some_and(|f| near > f + 1e-6) {
+            continue;
+        }
+        let Some(style) = project.mark_style(v) else { continue };
+        let r = head_radius(&style, view.scale);
+        // A wide arrow's base runs along the line, twice the circle wide.
+        let wide = matches!(style.arrow, MarkArrow::Filled | MarkArrow::Open);
+        let reach = UPRIGHT_GAP_MM * mm + if wide { 2.0 * r } else { r };
+        let (mut bottom, mut top) = (lo.y - reach, hi.y + reach);
+        if let Some(c) = crop {
+            // Inside the crop, which would cut the heads off.
+            (bottom, top) = (bottom.max(c.min.y + reach), top.min(c.max.y - reach));
+        }
+        if !(bottom.is_finite() && top.is_finite() && top - bottom > 2.0 * r) {
+            continue;
+        }
+        let look = -(end - start).perp();
+        let look = DVec2::X * look.dot(DVec2::new(frame.right.x, frame.right.y)).signum();
+        // A split line leaves the middle of the view clear here too.
+        let quarter = (top - bottom) * 0.25;
+        let segments = segments.map(|s| s.map(|s| s.min(quarter)));
+        view_section_mark(d, project, view, v, (DVec2::new(x, bottom), DVec2::new(x, top), look), segments);
+    }
+    mark_graphics(d, from, &view.graphics, cc_core::Category::SectionMark);
+}
+
+/// Draw the mark of `section` in `view` along `line` (its start, its end and
+/// where the section looks) as its mark type says, without the heads the
+/// view hides, and list it in `d.sections`; a mark hidden whole is only
+/// listed, in `d.hidden_sections`. A detail view of a section is drawn as a
+/// callout in it, not here.
+fn view_section_mark(
+    d: &mut Drawing2D,
+    project: &Project,
+    view: &cc_core::View,
+    section: &cc_core::View,
+    line: (DVec2, DVec2, DVec2),
+    segments: Option<[f64; 2]>,
+) {
+    if section.is_detail() || !view.graphics.category(cc_core::Category::SectionMark).visible {
+        return;
+    }
+    let Some(style) = project.mark_style(section) else { return };
+    let fields = MarkFields::of(project, section);
+    let hidden = view.hidden_section_heads.get(&section.id).copied().unwrap_or(BubbleEnds::None);
+    let heads = BubbleEnds::at(style.heads.at_start() && !hidden.at_start(), style.heads.at_end() && !hidden.at_end());
+    let mut unseen = Drawing2D::default();
+    let shown = view.graphics.shows_mark(cc_core::Category::SectionMark, section.id);
+    let target = if shown { &mut *d } else { &mut unseen };
+    let mut handle = section_mark(target, project, line, (segments, heads), view.scale, (&style, &fields));
+    handle.view = section.id;
+    if cc_core::view_mark::is_upright(&view.kind) {
+        handle.upright = true;
+        handle.segments = None;
+    }
+    if shown { d.sections.push(handle) } else { d.hidden_sections.push(handle) }
 }
 
 /// Draw what was added to `d` since prim `from` (marks of views) as the
@@ -1767,18 +1852,16 @@ pub fn section_pieces(start: DVec2, end: DVec2, segments: Option<[f64; 2]>, head
 /// extent is left to the app. Sizes are on paper at 1:`scale`. That is the default
 /// style ([`cc_core::view_mark::MarkKind::default_style`]); a mark type's
 /// `style` changes the heads, their texts (`fields`), the arrow, the line's weight, pattern (or line style) and the color.
-/// `heads` are the ends with a head.
+/// `heads` are the ends with a head; the section looks along `look`.
 fn section_mark(
     d: &mut Drawing2D,
     project: &Project,
-    (start, end): (DVec2, DVec2),
+    (start, end, look): (DVec2, DVec2, DVec2),
     (segments, heads): (Option<[f64; 2]>, BubbleEnds),
     scale: u32,
     (style, fields): (&MarkStyle, &MarkFields),
 ) -> crate::SectionHandle {
     let r = head_radius(style, scale);
-    let dir = (end - start).normalize_or_zero();
-    let look = -dir.perp();
     // The triangle's base runs along the line, twice the circle wide.
     let half_base = 2.0 * r;
     let pieces = section_pieces(start, end, segments, half_base);
@@ -1794,7 +1877,18 @@ fn section_mark(
     }
     // The far clip extent is no part of the plan: the app shows it while
     // the section is selected (`section_far_line`), so sheets and exports leave it out.
-    crate::SectionHandle { view: cc_core::ViewId(0), start, end, segments, pieces, heads, radius: r, head: half_base }
+    crate::SectionHandle {
+        view: cc_core::ViewId(0),
+        start,
+        end,
+        look,
+        upright: false,
+        segments,
+        pieces,
+        heads,
+        radius: r,
+        head: half_base,
+    }
 }
 
 /// Steel buildings of a plan's level: their column lines' rectangle, thin

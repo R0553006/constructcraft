@@ -1150,6 +1150,7 @@ fn layout_on_paper(
             tags: Vec::new(),
             fitting_tags: Vec::new(),
             sections: Vec::new(),
+            hidden_sections: Vec::new(),
             callouts: Vec::new(),
             marks: Vec::new(),
             bubbles: Vec::new(),

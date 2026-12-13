@@ -11076,3 +11076,81 @@ fn hidden_levels_and_heads_are_shown_again() {
         assert_eq!(crate::level_head_ui::hidden_head(&state, view), None);
     }
 }
+
+/// In an elevation a section's head is hidden and shown from its menu, and
+/// a drag of the mark moves the section sideways.
+#[test]
+fn upright_section_marks_are_hidden_and_moved_in_elevations() {
+    use glam::DVec2;
+    let mut state = sample_state();
+    let views = &state.project().views;
+    let south =
+        |v: &&cc_core::View| matches!(v.kind, cc_core::ViewKind::Elevation { direction: cc_core::Direction::South });
+    let view = views.values().find(south).unwrap().id;
+    let args = serde_json::json!({"kind": "section", "start": [40.0, 20.0], "end": [40.0, -20.0]});
+    let section = cc_core::ViewId(state.session.execute("view_create", args).unwrap()["id"].as_u64().unwrap());
+    state.active_view = Some(view);
+    state.set_tool(crate::tools::Tool::Select);
+    let mark = |state: &mut AppState| {
+        let d = state.drawing(view).unwrap();
+        d.sections.iter().find(|s| s.view == section).cloned().unwrap()
+    };
+    let m = mark(&mut state);
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(700.0, 700.0)).center();
+    let scale = 500.0 / m.start.distance(m.end);
+    let xf = crate::paint::Xf { screen, origin: (m.start + m.end) * 0.5, scale, turn: DVec2::X };
+    let mut h = themed_harness(state, egui::vec2(700.0, 700.0), egui::Theme::Light, move |ui, state| {
+        crate::app::shortcuts(ui.ctx(), state);
+        let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::click_and_drag());
+        let Some(v) = state.project().view(view).cloned() else { return };
+        let Some(drawing) = state.drawing(view) else { return };
+        crate::tools::handle(ui, &resp, &painter, state, &v, &xf, &drawing);
+        crate::nudge::canvas(ui, state, &v, &xf, &drawing);
+    });
+    h.run();
+    let press = |h: &mut Harness<'static, AppState>, at: DVec2, button, pressed| {
+        let pos = xf.to_screen(at);
+        h.input_mut().events.push(egui::Event::PointerMoved(pos));
+        h.input_mut().events.push(egui::Event::PointerButton { pos, button, pressed, modifiers: Default::default() });
+        h.run();
+    };
+    let heads = |h: &mut Harness<'static, AppState>| -> Vec<bool> {
+        mark(h.state_mut()).shown_heads().map(|(start, _)| start).collect()
+    };
+    let right = egui::PointerButton::Secondary;
+
+    // The top head goes; a right click where it was brings it back.
+    for (label, left) in [("menu-hide-section-head", vec![true]), ("menu-show-section-head", vec![true, false])] {
+        press(&mut h, m.end, right, true);
+        press(&mut h, m.end, right, false);
+        assert_eq!(h.state().section_selection, Some(section));
+        h.get_by_label(&crate::i18n::tr(label)).click();
+        h.run();
+        assert_eq!(heads(&mut h), left);
+    }
+
+    // Dragged up and to the right: the section moves along the view only.
+    let line = |h: &Harness<'static, AppState>| match h.state().project().view(section).unwrap().kind {
+        cc_core::ViewKind::Section { start, end, .. } => (start, end),
+        _ => panic!("a section"),
+    };
+    let (a, b) = line(&h);
+    let to = m.start + DVec2::new(1.0, 0.5);
+    press(&mut h, m.start, egui::PointerButton::Primary, true);
+    for k in [0.5, 1.0] {
+        h.input_mut().events.push(egui::Event::PointerMoved(xf.to_screen(m.start.lerp(to, k))));
+        h.run();
+    }
+    press(&mut h, to, egui::PointerButton::Primary, false);
+    let (a2, b2) = line(&h);
+    assert!((a2 - a - DVec2::X).length() < 0.11 && (b2 - b) == (a2 - a) && a2.y == a.y, "{a2:?} {b2:?}");
+    assert!((mark(h.state_mut()).start.x - a2.x).abs() < 1e-9);
+
+    // The arrow keys move it sideways too, and not up.
+    h.key_press(egui::Key::ArrowUp);
+    h.run();
+    assert_eq!(line(&h), (a2, b2));
+    h.key_press(egui::Key::ArrowRight);
+    h.run();
+    assert!(line(&h).0.x > a2.x && line(&h).0.y == a2.y);
+}

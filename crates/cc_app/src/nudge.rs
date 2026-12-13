@@ -117,13 +117,12 @@ pub fn canvas(ui: &Ui, state: &mut AppState, view: &View, xf: &Xf, drawing: &Dra
         crate::engine_edit::view(state, mark, key, |x| {
             x.set_callout_rect(rect);
         })
-    } else if drawing.sections.iter().any(|s| s.view == mark) {
-        crate::engine_edit::view(state, mark, key, |x| {
-            if let ViewKind::Section { start, end, .. } = &mut x.kind {
-                *start += delta;
-                *end += delta;
-            }
-        })
+    } else if let Some(s) = drawing.sections.iter().find(|s| s.view == mark) {
+        let delta = crate::section_mark::plan_delta(state, s, delta);
+        if delta == DVec2::ZERO {
+            return;
+        }
+        crate::section_mark::move_by(state, mark, key, delta)
     } else {
         false
     };
