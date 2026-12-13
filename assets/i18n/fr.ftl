@@ -4361,6 +4361,7 @@ qat-empty = Cliquez avec le bouton droit sur un bouton du ruban pour l’ajouter
 backstage-back = Retour
 status-preselect-tab = { $label } · Tab pour alterner (1 sur { $count })
 tip-drag-joined = ALT pour déplacer aussi les éléments joints
+tip-drag-level-alone = ALT pour ne déplacer que cette ligne
 selection-filter-hint = Filtrer la sélection par catégorie
 selection-filter-title = Filtrer la sélection
 selection-filter-only = Seulement

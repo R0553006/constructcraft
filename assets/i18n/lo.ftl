@@ -4363,6 +4363,7 @@ qat-empty = ຄລິກຂວາໃສ່ປຸ່ມຂອງ ribbon ເພື
 backstage-back = ກັບຄືນ
 status-preselect-tab = { $label } · Tab ເພື່ອສະຫຼັບ (1 ຈາກ { $count })
 tip-drag-joined = ກົດ ALT ເພື່ອລາກອັນທີ່ເຊື່ອມຕໍ່ນຳ
+tip-drag-level-alone = ກົດ ALT ເພື່ອຍ້າຍສະເພາະເສັ້ນນີ້
 selection-filter-hint = ກັ່ນຕອງການເລືອກຕາມໝວດໝູ່
 selection-filter-title = ກັ່ນຕອງການເລືອກ
 selection-filter-only = ເທົ່ານັ້ນ

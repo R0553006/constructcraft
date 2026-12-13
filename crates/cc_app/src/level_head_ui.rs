@@ -3,13 +3,15 @@
 //! elbow, so the heads of levels close together do not overlap (dropped
 //! near the line it goes back onto it); the elbow's kink is dragged along
 //! the line; dragged sideways, the head stretches the line's end, and the
-//! ends of the levels aligned with it above and below go along (Shift
-//! drags the one end alone). A right click on a level's line or head opens
+//! ends of the levels aligned with it above and below go along (Shift or
+//! Alt drags the one end alone). An end without a head has a grip instead,
+//! which moves that end of every level's line by the same distance (Alt:
+//! that one line's alone). A right click on a level's line or head opens
 //! its menu: hide it in the view, choose the ends that carry a head and the
 //! level head type, edit the type, or put it back as by default. Every
 //! change is one `level_head_set` (or `level_set` for the type).
 
-use crate::paint::{PREVIEW, Xf};
+use crate::paint::{HIGHLIGHT, PREVIEW, Xf};
 use crate::state::AppState;
 use crate::t;
 use cc_core::level_head::LevelHeads;
@@ -17,8 +19,8 @@ use cc_core::{ElementTypeId, LevelId, ViewId};
 use cc_engine::Ref;
 use cc_engine::commands::level_heads::{LevelHeadSet, LevelHeadTypeCreate};
 use cc_engine::commands::levels::LevelSet;
-use cc_views::{Drawing2D, LevelHeadHandle};
-use egui::{Painter, Response, Stroke};
+use cc_views::{Drawing2D, LevelHandle, LevelHeadHandle};
+use egui::{Painter, Pos2, Response, Stroke, Ui};
 use glam::DVec2;
 
 /// Screen points within which a dragged head goes back onto its line.
@@ -72,7 +74,7 @@ fn elbow(head: &LevelHeadHandle, start: DVec2, end: DVec2, xf: &Xf) -> f64 {
 
 /// A head being dragged: its preview while `raw` is under the pointer, and
 /// its new elbow, kink or line end once the drag `stopped` at `end`
-/// (`alone`: Shift, the line's end moves without the aligned ones).
+/// (`alone`: Shift or Alt, the line's end moves without the aligned ones).
 #[allow(clippy::too_many_arguments)]
 pub fn drag(
     painter: &Painter,
@@ -157,6 +159,150 @@ pub fn drag(
             LevelHeadSet { elbow: e, ..set(view, level) }
         };
         crate::actions::run_command(state, command);
+    }
+}
+
+/// Screen points within which a press finds an end's grip.
+const GRIP_PX: f32 = 7.0;
+/// Shortest line a drag leaves, paper millimeters (views draw a shorter one
+/// as by default).
+const MIN_LENGTH_MM: f64 = 12.0;
+
+/// The grip of an end of a level's line that shows no head.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EndGrip {
+    pub level: LevelId,
+    /// At the line's start (else its end).
+    pub start: bool,
+    /// The line's end.
+    pub at: DVec2,
+    /// Whether the view draws other levels, which go along.
+    pub others: bool,
+}
+
+/// The line's end on one side.
+fn end_of(l: &LevelHandle, start: bool) -> DVec2 {
+    if start { l.a } else { l.b }
+}
+
+/// The grips of the level lines' ends that show no head.
+pub fn end_grips(drawing: &Drawing2D) -> Vec<EndGrip> {
+    let others = drawing.levels.len() > 1;
+    let sides = |l| [(l, true), (l, false)];
+    drawing
+        .levels
+        .iter()
+        .filter(|l| l.b.x - l.a.x > 1e-6)
+        .flat_map(sides)
+        .filter(|(l, start)| !l.heads.iter().any(|h| h.start == *start))
+        .map(|(l, start)| EndGrip { level: l.level, start, at: end_of(l, start), others })
+        .collect()
+}
+
+/// The grip under the screen point `p`.
+pub fn end_grip_at(grips: &[EndGrip], p: Pos2, xf: &Xf) -> Option<EndGrip> {
+    let distance = |g: &EndGrip| xf.to_screen(g.at).distance(p);
+    grips.iter().filter(|g| distance(g) <= GRIP_PX).min_by(|a, b| distance(a).total_cmp(&distance(b))).copied()
+}
+
+fn square(painter: &Painter, at: Pos2, color: egui::Color32) {
+    let r = egui::Rect::from_center_size(at, egui::vec2(7.0, 7.0));
+    painter.rect_filled(r, 1.5, egui::Color32::WHITE);
+    painter.rect_stroke(r, 1.5, Stroke::new(1.5, color), egui::StrokeKind::Middle);
+}
+
+/// Draw the grips and, once the pointer rests on one, the key that moves
+/// its line alone.
+pub fn show_end_grips(ui: &Ui, resp: &Response, painter: &Painter, xf: &Xf, grips: &[EndGrip]) {
+    for g in grips {
+        square(painter, xf.to_screen(g.at), HIGHLIGHT);
+    }
+    let hovered = resp.hover_pos().and_then(|p| end_grip_at(grips, p, xf));
+    let rested = crate::tools::rested_on_grip(ui, hovered.map(|g| (g.level, g.start)));
+    if let Some(g) = hovered.filter(|g| rested && g.others) {
+        crate::tools::label(painter, xf.to_screen(g.at), t!("tip-drag-level-alone"));
+    }
+}
+
+/// The levels whose ends a grip dragged along x by `dx` moves and how far:
+/// every level of the view, or (`alone`) the grip's own, which then stops
+/// in line with another level's end near it. No line gets too short.
+fn end_move(
+    drawing: &Drawing2D,
+    grip: &EndGrip,
+    dx: f64,
+    alone: bool,
+    xf: &Xf,
+    min: f64,
+) -> (Vec<(LevelId, f64)>, f64) {
+    let moved: Vec<&LevelHandle> = drawing.levels.iter().filter(|l| !alone || l.level == grip.level).collect();
+    let mut dx = dx;
+    if alone {
+        let x = grip.at.x + dx;
+        let tol = SNAP_PX / xf.scale.max(1e-9);
+        let others = drawing.levels.iter().filter(|l| l.level != grip.level).map(|l| end_of(l, grip.start).x);
+        let near = others.filter(|o| (o - x).abs() <= tol).min_by(|a, b| (a - x).abs().total_cmp(&(b - x).abs()));
+        dx = near.map_or(dx, |o| o - grip.at.x);
+    }
+    let room = moved.iter().map(|l| l.b.x - l.a.x - min).fold(f64::MAX, f64::min).max(0.0);
+    let dx = if grip.start { dx.min(room) } else { dx.max(-room) };
+    (moved.iter().map(|l| (l.level, end_of(l, grip.start).x + dx)).collect(), dx)
+}
+
+/// The grip of a level line's end being dragged from `start`: its preview
+/// while `raw` is under the pointer, and the new ends, in one undo step,
+/// once the drag `stopped` at `end` (`alone`: Alt, the grip's line only).
+#[allow(clippy::too_many_arguments)]
+pub fn drag_end(
+    painter: &Painter,
+    xf: &Xf,
+    state: &mut AppState,
+    drawing: &Drawing2D,
+    (view, grip): (ViewId, EndGrip),
+    start: DVec2,
+    (raw, end): (Option<DVec2>, Option<DVec2>),
+    (stopped, alone): (bool, bool),
+) {
+    let scale = state.project().view(view).map_or(100, |v| v.scale);
+    let min = MIN_LENGTH_MM * f64::from(scale.max(1)) / 1000.0;
+    let to = |p: DVec2| end_move(drawing, &grip, p.x - start.x, alone, xf, min);
+    if let Some((ends, _)) = raw.map(to) {
+        for (level, x) in ends {
+            let Some(l) = drawing.levels.iter().find(|l| l.level == level) else { continue };
+            let at = xf.to_screen(DVec2::new(x, l.a.y));
+            painter.line_segment([xf.to_screen(end_of(l, !grip.start)), at], Stroke::new(1.5, PREVIEW));
+            square(painter, at, PREVIEW);
+        }
+    }
+    if !stopped {
+        return;
+    }
+    state.interaction.drag = None;
+    let Some((ends, dx)) = end.map(to) else { return };
+    if dx.abs() <= 1e-6 {
+        return;
+    }
+    // One command for the ends in line with each other, all in one undo step.
+    let mut lines: Vec<(f64, Vec<Ref>)> = Vec::new();
+    for (level, x) in ends {
+        match lines.iter_mut().find(|(other, _)| (other - x).abs() < 1e-6) {
+            Some((_, levels)) => levels.push(Ref::Id(level.0)),
+            None => lines.push((x, vec![Ref::Id(level.0)])),
+        }
+    }
+    let mut first = None;
+    for (x, levels) in lines {
+        let x = Some(Some(x));
+        let command = LevelHeadSet { view: Ref::Id(view.0), levels, ..Default::default() };
+        let command =
+            if grip.start { LevelHeadSet { start: x, ..command } } else { LevelHeadSet { end: x, ..command } };
+        if crate::actions::run_command(state, command).is_none() {
+            break;
+        }
+        first.get_or_insert_with(|| state.session.doc.history_mark());
+    }
+    if let Some(mark) = first {
+        state.session.doc.fold_since(mark);
     }
 }
 

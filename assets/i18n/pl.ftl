@@ -4361,6 +4361,7 @@ qat-empty = Kliknij prawym przyciskiem przycisk wstążki, aby dodać go tutaj.
 backstage-back = Wstecz
 status-preselect-tab = { $label } · Tab, aby przełączać (1 z { $count })
 tip-drag-joined = ALT, aby przeciągnąć także połączone
+tip-drag-level-alone = ALT, aby przesunąć tylko tę linię
 selection-filter-hint = Filtruj zaznaczenie według kategorii
 selection-filter-title = Filtruj zaznaczenie
 selection-filter-only = Tylko

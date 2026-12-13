@@ -4361,6 +4361,7 @@ qat-empty = Fai clic destro su un pulsante della barra multifunzione per aggiung
 backstage-back = Indietro
 status-preselect-tab = { $label } · Tab per alternare (1 di { $count })
 tip-drag-joined = ALT per trascinare anche gli elementi uniti
+tip-drag-level-alone = ALT per spostare solo questa linea
 selection-filter-hint = Filtra la selezione per categoria
 selection-filter-title = Filtra selezione
 selection-filter-only = Solo

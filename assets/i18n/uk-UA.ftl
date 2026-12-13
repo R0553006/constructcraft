@@ -4362,6 +4362,7 @@ qat-empty = Клацніть правою кнопкою кнопку стріч
 backstage-back = Назад
 status-preselect-tab = { $label } · Tab для перемикання (1 з { $count })
 tip-drag-joined = ALT — перетягнути й з’єднані
+tip-drag-level-alone = ALT — перемістити лише цю лінію
 selection-filter-hint = Фільтрувати виділення за категорією
 selection-filter-title = Фільтр виділення
 selection-filter-only = Лише

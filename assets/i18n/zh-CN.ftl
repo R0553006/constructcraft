@@ -4361,6 +4361,7 @@ qat-empty = 右键单击功能区按钮即可将其添加到此处。
 backstage-back = 返回
 status-preselect-tab = { $label } · 按 Tab 切换（第 1 个，共 { $count } 个）
 tip-drag-joined = 按住 ALT 同时拖动相连构件
+tip-drag-level-alone = 按住 ALT 仅移动此线
 selection-filter-hint = 按类别筛选选择集
 selection-filter-title = 筛选选择集
 selection-filter-only = 仅此

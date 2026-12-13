@@ -289,6 +289,9 @@ pub(crate) fn crop(d: &mut Drawing2D, project: &Project, view: ViewId, clip: &Cl
     d.bubbles.retain(|b| keep(b.center));
     d.levels.retain(|l| span.min.y <= l.a.y && l.a.y <= span.max.y);
     for l in &mut d.levels {
+        // The line ends where it is drawn to.
+        l.a.x = l.a.x.max(span.min.x).min(span.max.x);
+        l.b.x = l.b.x.max(span.min.x).min(span.max.x);
         l.heads.retain(|h| keep(h.point));
     }
     d.sections.retain(|s| keep(s.start) || keep(s.end));
@@ -494,6 +497,16 @@ mod tests {
         crop(&mut far, &p, ViewId(1), &Clip::Rect(unit()), Some(&Clip::Rect(tight)));
         assert!((line_extent(&far, LineStyle::Annotation) - 1.05).abs() < 1e-12);
         assert!(!far.prims.iter().any(|p| matches!(p, Prim::Text { .. })));
+    }
+
+    /// A level line cut at the crop ends there, where its grip is.
+    #[test]
+    fn level_lines_end_at_the_crop() {
+        let mut d = Drawing2D::default();
+        let (a, b) = (DVec2::new(-1.0, 0.5), DVec2::new(0.8, 0.5));
+        d.levels.push(crate::LevelHandle { level: cc_core::LevelId(1), a, b, heads: Vec::new() });
+        crop(&mut d, &Project::empty(), ViewId(1), &Clip::Rect(unit()), None);
+        assert_eq!((d.levels[0].a.x, d.levels[0].b.x), (0.0, 0.8));
     }
 
     #[test]

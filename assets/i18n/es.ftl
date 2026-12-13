@@ -4361,6 +4361,7 @@ qat-empty = Haga clic derecho en un botón de la cinta para agregarlo aquí.
 backstage-back = Volver
 status-preselect-tab = { $label } · Tab para alternar (1 de { $count })
 tip-drag-joined = ALT para arrastrar también los unidos
+tip-drag-level-alone = ALT para mover solo esta línea
 selection-filter-hint = Filtrar la selección por categoría
 selection-filter-title = Filtrar selección
 selection-filter-only = Solo

@@ -4361,6 +4361,7 @@ qat-empty = Щёлкните кнопку ленты правой кнопкой
 backstage-back = Назад
 status-preselect-tab = { $label } · Tab — следующий элемент (1 из { $count })
 tip-drag-joined = ALT — перетащить и соединённые
+tip-drag-level-alone = ALT — переместить только эту линию
 selection-filter-hint = Отфильтровать выбранные элементы по категориям
 selection-filter-title = Фильтр выбора
 selection-filter-only = Только

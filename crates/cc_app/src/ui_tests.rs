@@ -10800,3 +10800,95 @@ fn align_clicks_put_a_column_on_the_middle_of_a_wall() {
     };
     assert!(c.position.distance(DVec2::ZERO) < 1e-6, "{} {}", c.position, h.state().message);
 }
+
+/// In an elevation the ends of the level lines without a head have a grip:
+/// dragged, it moves that end of every level's line by the same distance;
+/// with Alt only its own line, which stops in line with the others' ends.
+#[test]
+fn level_line_ends_without_a_head_are_dragged_by_a_grip() {
+    use egui::{Event, Modifiers, PointerButton, Pos2, Rect, vec2};
+    let mut state = sample_state();
+    let p = state.project();
+    let view = p.views.values().find(|v| matches!(v.kind, cc_core::ViewKind::Elevation { .. })).unwrap().id;
+    let ids: Vec<_> = p.levels.iter().map(|l| l.id).collect();
+    assert!(ids.len() > 1);
+    state.active_view = Some(view);
+    state.set_tool(crate::tools::Tool::Select);
+    let lines = move |state: &mut AppState| -> Vec<(f64, f64)> {
+        state.drawing(view).unwrap().levels.iter().map(|l| (l.a.x, l.b.x)).collect()
+    };
+    let first = state.drawing(view).unwrap().levels[0].clone();
+    let xf = crate::paint::Xf {
+        screen: Rect::from_min_size(Pos2::ZERO, vec2(600.0, 400.0)).center(),
+        origin: first.a,
+        scale: 20.0,
+        turn: glam::DVec2::X,
+    };
+    let grips = crate::level_head_ui::end_grips(&state.drawing(view).unwrap());
+    assert!(grips.len() == ids.len() && grips.iter().all(|g| g.start), "the right ends have heads: {grips:?}");
+    let before = lines(&mut state);
+    let mut h = themed_harness(state, vec2(600.0, 400.0), egui::Theme::Light, move |ui, state| {
+        let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::click_and_drag());
+        let Some(v) = state.project().view(view).cloned() else { return };
+        let Some(drawing) = state.drawing(view) else { return };
+        crate::tools::handle(ui, &resp, &painter, state, &v, &xf, &drawing);
+    });
+    h.run();
+    let drag = |h: &mut Harness<'static, AppState>, by: f32, modifiers: Modifiers| {
+        let from = xf.to_screen(h.state_mut().drawing(view).unwrap().levels[0].a);
+        let button = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers };
+        h.input_mut().events.push(Event::ModifiersChanged(modifiers));
+        h.input_mut().events.extend([Event::PointerMoved(from), button(from, true)]);
+        h.run();
+        for k in 1..=4 {
+            h.input_mut().events.push(Event::PointerMoved(from + vec2(by * k as f32 / 4.0, 0.0)));
+            h.run();
+        }
+        h.input_mut().events.push(button(from + vec2(by, 0.0), false));
+        h.run();
+        h.input_mut().events.push(Event::ModifiersChanged(Modifiers::NONE));
+        h.run();
+    };
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-4;
+    let depth = h.state().session.doc.undo_depth();
+
+    // 40 points (2 m) to the left: every line, one undo step.
+    drag(&mut h, -40.0, Modifiers::NONE);
+    let all = lines(h.state_mut());
+    assert!(all.iter().zip(&before).all(|(n, o)| near(n.0, o.0 - 2.0) && near(n.1, o.1)), "{before:?} {all:?}");
+    assert_eq!(h.state().session.doc.undo_depth(), depth + 1);
+
+    // With Alt, the first line alone.
+    drag(&mut h, 60.0, Modifiers::ALT);
+    let one = lines(h.state_mut());
+    assert!(near(one[0].0, all[0].0 + 3.0) && one[1..] == all[1..], "{all:?} {one:?}");
+    assert_eq!(h.state().session.doc.undo_depth(), depth + 2);
+
+    // Dragging without Alt keeps that difference, still in one step.
+    drag(&mut h, -20.0, Modifiers::NONE);
+    let both = lines(h.state_mut());
+    assert!(both.iter().zip(&one).all(|(n, o)| near(n.0, o.0 - 1.0)), "{one:?} {both:?}");
+    assert_eq!(h.state().session.doc.undo_depth(), depth + 3);
+    h.state_mut().session.doc.undo();
+    assert_eq!(lines(h.state_mut()), one, "one undo step for all lines");
+
+    // With Alt, dropped 3 points from the others' ends: in line again.
+    drag(&mut h, -57.0, Modifiers::ALT);
+    assert_eq!(lines(h.state_mut()), all);
+
+    // Far past the other end: the lines keep a little length.
+    drag(&mut h, 290.0, Modifiers::NONE);
+    let short = lines(h.state_mut());
+    assert!(short.iter().all(|(a, b)| b - a > 1.0 && b - a < 1.3), "{short:?}");
+
+    // A head put at both ends takes the grips away.
+    let levels = ids.iter().map(|l| cc_engine::Ref::Id(l.0)).collect();
+    let both = cc_engine::commands::level_heads::LevelHeadSet {
+        view: cc_engine::Ref::Id(view.0),
+        levels,
+        heads: Some("both".into()),
+        ..Default::default()
+    };
+    crate::actions::run_command(h.state_mut(), both);
+    assert!(crate::level_head_ui::end_grips(&h.state_mut().drawing(view).unwrap()).is_empty());
+}

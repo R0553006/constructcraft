@@ -590,6 +590,12 @@ pub enum Drag {
         kink: bool,
         start: DVec2,
     },
+    /// The grip of an end of a level's line that carries no head, as drawn
+    /// when the drag started (see [`crate::level_head_ui`]).
+    LevelEnd {
+        grip: crate::level_head_ui::EndGrip,
+        start: DVec2,
+    },
     /// An elevation's marker in a floor plan, as drawn when the drag started.
     Mark {
         mark: cc_views::MarkHandle,
@@ -4650,14 +4656,14 @@ const GRIP_TIP_DELAY: f64 = 1.5;
 
 /// Whether the pointer has been on the end grip `grip` (the element, its
 /// start) for [`GRIP_TIP_DELAY`]; leaving it or moving to another starts over.
-fn rested_on_grip(ui: &Ui, grip: Option<(ElementId, bool)>) -> bool {
-    let key = egui::Id::new("end_grip_hovered_since");
+pub(crate) fn rested_on_grip<G: Copy + PartialEq + Send + Sync + 'static>(ui: &Ui, grip: Option<G>) -> bool {
+    let key = egui::Id::new(("end_grip_hovered_since", std::any::TypeId::of::<G>()));
     let Some(grip) = grip else {
-        ui.data_mut(|d| d.remove::<((ElementId, bool), f64)>(key));
+        ui.data_mut(|d| d.remove::<(G, f64)>(key));
         return false;
     };
     let now = ui.input(|i| i.time);
-    let since = match ui.data(|d| d.get_temp::<((ElementId, bool), f64)>(key)) {
+    let since = match ui.data(|d| d.get_temp::<(G, f64)>(key)) {
         Some((g, since)) if g == grip => since,
         _ => {
             ui.data_mut(|d| d.insert_temp(key, (grip, now)));
@@ -4784,8 +4790,22 @@ fn annotation_handles(
         }
         Some(Drag::LevelHead { level, head, kink, start }) => {
             let held = (view_id, level, head, kink);
-            let alone = ui.input(|i| i.modifiers.shift);
+            let alone = ui.input(|i| i.modifiers.shift || i.modifiers.alt);
             crate::level_head_ui::drag(painter, xf, state, drawing, held, start, (raw, end), (stopped, alone));
+            return true;
+        }
+        Some(Drag::LevelEnd { grip, start }) => {
+            let alone = ui.input(|i| i.modifiers.shift || i.modifiers.alt);
+            crate::level_head_ui::drag_end(
+                painter,
+                xf,
+                state,
+                drawing,
+                (view_id, grip),
+                start,
+                (raw, end),
+                (stopped, alone),
+            );
             return true;
         }
         Some(Drag::Mark { mark, start }) => {
@@ -4825,6 +4845,9 @@ fn annotation_handles(
     if let Some((_, at)) = grip {
         painter.circle(at, 4.5, Color32::WHITE, Stroke::new(1.5, HIGHLIGHT));
     }
+    // The grips of the level lines' ends without a head.
+    let ends = if levels_ok { crate::level_head_ui::end_grips(drawing) } else { Vec::new() };
+    crate::level_head_ui::show_end_grips(ui, resp, painter, xf, &ends);
     let on_grip = |p: Pos2| grip.filter(|(_, at)| at.distance(p) <= 7.0).map(|(t, _)| t);
     let handle_at = |state: &AppState, p: Pos2| -> Option<Drag> {
         if near_grip(state, xf, p) {
@@ -4840,6 +4863,9 @@ fn annotation_handles(
         if bubbles_ok && let Some(bubble) = drawing.bubble_at(w) {
             return Some(Drag::Bubble { bubble, start: w });
         }
+        if let Some(grip) = crate::level_head_ui::end_grip_at(&ends, p, xf) {
+            return Some(Drag::LevelEnd { grip, start: w });
+        }
         if levels_ok && let Some((level, head, kink)) = crate::level_head_ui::head_at(drawing, w, xf) {
             return Some(Drag::LevelHead { level, head, kink, start: w });
         }
@@ -4851,6 +4877,8 @@ fn annotation_handles(
     if let Some(p) = resp.hover_pos() {
         if on_grip(p).is_some() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Alias);
+        } else if crate::level_head_ui::end_grip_at(&ends, p, xf).is_some() {
+            ui.ctx().set_cursor_icon(resize_cursor(xf.to_screen(DVec2::X) - xf.to_screen(DVec2::ZERO)));
         } else if handle_at(state, p).is_some() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
         }
@@ -5364,6 +5392,7 @@ fn select(
                 | Drag::FittingTag { .. }
                 | Drag::Bubble { .. }
                 | Drag::LevelHead { .. }
+                | Drag::LevelEnd { .. }
                 | Drag::Mark { .. },
             ) => {}
             Some(Drag::Box { start }) => {

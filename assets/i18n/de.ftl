@@ -4361,6 +4361,7 @@ qat-empty = Klicken Sie mit der rechten Maustaste auf eine Schaltfläche der Mul
 backstage-back = Zurück
 status-preselect-tab = { $label } · Tab zum Wechseln (1 von { $count })
 tip-drag-joined = ALT: Verbundene mitziehen
+tip-drag-level-alone = ALT: Nur diese Linie verschieben
 selection-filter-hint = Auswahl nach Kategorie filtern
 selection-filter-title = Auswahl filtern
 selection-filter-only = Nur
