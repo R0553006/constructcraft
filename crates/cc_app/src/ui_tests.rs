@@ -10995,4 +10995,68 @@ fn section_heads_are_hidden_from_their_context_menu() {
     h.get_by_label(&t!("menu-show-section-heads")).click();
     h.run();
     assert_eq!(heads(&mut h).len(), 2);
+
+    // Where a hidden head was, the menu shows that one again.
+    let (one, other) = {
+        let all = heads(&mut h);
+        (all[0], all[1])
+    };
+    for at in [one, other] {
+        right_click(&mut h, at);
+        h.get_by_label(&t!("menu-hide-section-head")).click();
+        h.run();
+    }
+    assert!(heads(&mut h).is_empty());
+    h.state_mut().section_selection = None;
+    right_click(&mut h, one);
+    h.get_by_label(&t!("menu-show-section-head")).click();
+    h.run();
+    assert_eq!(heads(&mut h), [one]);
+
+    // The whole mark hidden too, the plan's menu brings all of it back in one step.
+    right_click(&mut h, one);
+    h.get_by_label(&t!("action-hide-in-view")).click();
+    h.run();
+    assert!(h.state_mut().drawing(plan).unwrap().sections.iter().all(|s| s.view != section));
+    let depth = h.state().session.doc.undo_depth();
+    let empty = (start + end) * 0.5 + DVec2::new(0.0, 6.0);
+    right_click(&mut h, empty);
+    h.get_by_label(&t!("menu-show-all-section-heads")).click();
+    h.run();
+    assert_eq!(heads(&mut h).len(), 2);
+    assert_eq!(h.state().session.doc.undo_depth(), depth + 1);
+    right_click(&mut h, empty);
+    assert!(h.query_by_label(&t!("menu-show-all-section-heads")).is_none(), "nothing hidden any more");
+}
+
+/// The levels an elevation or a section hides, and the heads of those left
+/// without any, come back in one undo step.
+#[test]
+fn hidden_levels_and_heads_are_shown_again() {
+    use cc_core::level_head::LevelHeads;
+    let mut state = sample_state();
+    let p = state.project();
+    let is = |f: fn(&cc_core::ViewKind) -> bool| p.views.values().find(|v| f(&v.kind)).unwrap().id;
+    let views = [
+        is(|k| matches!(k, cc_core::ViewKind::Elevation { .. })),
+        is(|k| matches!(k, cc_core::ViewKind::Section { .. })),
+    ];
+    let levels: Vec<_> = p.levels.iter().map(|l| l.id).collect();
+    for view in views {
+        assert!(!crate::level_head_ui::any_hidden(&state, view));
+        let args = serde_json::json!({"view": view.0, "levels": [levels[0].0], "hidden": true});
+        state.session.execute("level_head_set", args).unwrap();
+        let args = serde_json::json!({"view": view.0, "levels": [levels[1].0], "heads": "none"});
+        state.session.execute("level_head_set", args).unwrap();
+        assert!(crate::level_head_ui::any_hidden(&state, view));
+        let depth = state.session.doc.undo_depth();
+        crate::level_head_ui::show_all(&mut state, view);
+        assert_eq!(state.session.doc.undo_depth(), depth + 1);
+        assert!(!crate::level_head_ui::any_hidden(&state, view));
+        let v = state.project().view(view).unwrap();
+        for l in &levels[..2] {
+            let h = v.level_heads.get(l).copied().unwrap_or_default();
+            assert!(!h.hidden && h.heads == LevelHeads::End);
+        }
+    }
 }

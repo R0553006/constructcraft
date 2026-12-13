@@ -4953,7 +4953,8 @@ fn annotation_handles(
         }
         // Else a section's mark.
         let free = state.interaction.level_menu.is_none() && picked.is_none() && fitting.is_none();
-        let section = raw.filter(|_| marks_ok && free).and_then(|w| crate::section_mark::menu_at(drawing, w, xf));
+        let section =
+            raw.filter(|_| marks_ok && free).and_then(|w| crate::section_mark::menu_at(state, view_id, drawing, w, xf));
         state.interaction.section_menu = section.map(|(section, head)| (view_id, section, head));
         if let Some((section, _)) = section {
             state.selection.clear();

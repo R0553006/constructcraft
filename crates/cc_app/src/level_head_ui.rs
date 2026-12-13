@@ -437,6 +437,35 @@ pub fn hidden_levels(state: &AppState, view: ViewId) -> Vec<LevelId> {
     v.level_heads.iter().filter(|(_, h)| h.hidden).map(|(level, _)| *level).collect()
 }
 
+/// The levels `view` draws without a head at either end.
+fn headless_levels(state: &AppState, view: ViewId) -> Vec<LevelId> {
+    let Some(v) = state.project().view(view) else { return Vec::new() };
+    v.level_heads.iter().filter(|(_, h)| h.heads == LevelHeads::None).map(|(level, _)| *level).collect()
+}
+
+/// Whether `view` (an elevation or a section) hides levels or both heads of one.
+pub fn any_hidden(state: &AppState, view: ViewId) -> bool {
+    !(hidden_levels(state, view).is_empty() && headless_levels(state, view).is_empty())
+}
+
+/// Show the levels hidden in `view` again, and the head at the end (the
+/// default) of those without any, in one undo step.
+pub fn show_all(state: &mut AppState, view: ViewId) {
+    let headless: Vec<Ref> = headless_levels(state, view).into_iter().map(|l| Ref::Id(l.0)).collect();
+    let mark = (!hidden_levels(state, view).is_empty()).then(|| {
+        show_hidden(state, view);
+        state.session.doc.history_mark()
+    });
+    if !headless.is_empty() {
+        let heads = Some(LevelHeads::End.code().to_string());
+        let command = LevelHeadSet { view: Ref::Id(view.0), levels: headless, heads, ..Default::default() };
+        crate::actions::run_command(state, command);
+    }
+    if let Some(mark) = mark {
+        state.session.doc.fold_since(mark);
+    }
+}
+
 /// Show the levels hidden in `view` again.
 pub fn show_hidden(state: &mut AppState, view: ViewId) {
     let levels: Vec<Ref> = hidden_levels(state, view).into_iter().map(|l| Ref::Id(l.0)).collect();

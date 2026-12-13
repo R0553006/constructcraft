@@ -29,13 +29,15 @@ pub fn show(resp: &Response, state: &mut AppState, view: ViewId) {
         return;
     }
     let mut chosen = None;
-    let open = resp.context_menu(|ui| chosen = items(ui, state));
+    let open = resp.context_menu(|ui| chosen = items(ui, state, view));
     if open.is_none() && !resp.secondary_clicked() {
         state.interaction.element_menu = None;
     }
     match chosen {
         Some(Choice::Command(command)) => commands::run(state, &resp.ctx, command),
         Some(Choice::EditType(id)) => state.dialogs.type_editor = Some(id),
+        Some(Choice::ShowSectionHeads) => crate::section_mark::show_all(state, view),
+        Some(Choice::ShowLevelHeads) => crate::level_head_ui::show_all(state, view),
         None => {}
     }
 }
@@ -94,10 +96,32 @@ pub fn cancel_tool(state: &mut AppState) {
 enum Choice {
     Command(UiCommand),
     EditType(cc_core::ElementTypeId),
+    ShowSectionHeads,
+    ShowLevelHeads,
+}
+
+/// The entries that show again the section heads a plan hides, or the levels
+/// and level heads an elevation or section hides; only while it hides some.
+fn hidden_heads(ui: &mut Ui, state: &AppState, view: ViewId) -> Option<Choice> {
+    let sections = crate::section_mark::any_hidden(state, view);
+    let levels = crate::level_head_ui::any_hidden(state, view);
+    let mut chosen = None;
+    if sections || levels {
+        ui.separator();
+    }
+    if sections && ui.button(t!("menu-show-all-section-heads")).clicked() {
+        chosen = Some(Choice::ShowSectionHeads);
+        ui.close();
+    }
+    if levels && ui.button(t!("menu-show-all-level-heads")).clicked() {
+        chosen = Some(Choice::ShowLevelHeads);
+        ui.close();
+    }
+    chosen
 }
 
 /// The menu's entries: the selection's, or the view's with nothing selected.
-fn items(ui: &mut Ui, state: &AppState) -> Option<Choice> {
+fn items(ui: &mut Ui, state: &AppState, view: ViewId) -> Option<Choice> {
     use UiCommand::*;
     ui.set_min_width(220.0);
     let mut chosen = None;
@@ -114,7 +138,7 @@ fn items(ui: &mut Ui, state: &AppState) -> Option<Choice> {
             ui.separator();
             section(ui, &list);
         }
-        return chosen;
+        return hidden_heads(ui, state, view).or(chosen);
     }
     section(ui, &[SelectInstances, CreateSimilar]);
     let edit_type = single_type(state);
@@ -133,11 +157,12 @@ fn items(ui: &mut Ui, state: &AppState) -> Option<Choice> {
     section(ui, &[HideInView, TempHide, TempIsolate, TempHideCategory, TempIsolateCategory, OverrideGraphics]);
     ui.separator();
     section(ui, &[Cut, ClipboardCopy, Delete]);
+    let shown = hidden_heads(ui, state, view);
     if edit_type_clicked && let Some(id) = edit_type {
         ui.close();
         return Some(Choice::EditType(id));
     }
-    chosen
+    shown.or(chosen)
 }
 
 /// The type of the selection when it is one element, or several of one type.

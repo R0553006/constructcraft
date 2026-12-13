@@ -2,6 +2,10 @@
 Newest entries at the top. Bump the version on every merge into construct-craft-dev.
 Tag each entry with its area, e.g. [UI], [Export], [Core].
 
+## 1.17.0 – 2026-12-13
+- [UI] Hidden section heads are easy to bring back. In a plan, a right click where a hidden head was offers *Show This Section Head* (a dashed circle marks the place while the section is selected), and the right-click menu anywhere in the plan has *Show All Section Heads*, which also brings back section marks hidden whole. With Reveal Hidden on, a hidden section mark's own menu has *Show in View*.
+- [UI] In elevations and sections, the right-click menu of the view has *Show All Level Heads*: levels hidden in the view come back, and levels without a head get the one at the end.
+
 ## 1.16.0 – 2026-12-13
 - [UI] A right click on a section head in a plan offers *Hide This Section Head*: the head at that end is hidden in that plan only. *Show Section Heads*, on the rest of the mark, brings hidden ones back, and *Hide in View* hides the whole mark.
 
@@ -81,6 +85,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Hidden heads are shown again from the right-click menu: *Show This Section Head* where a hidden section head was, *Show All Section Heads* anywhere in a plan that hides heads or section marks, and *Show All Level Heads* in an elevation or section that hides levels or draws some without a head.
 - A right click on a section head in a plan hides the head at that end in that plan (*Hide This Section Head*); the same menu on the section's line shows hidden heads again or hides the whole mark in the view. Command `section_heads_hide`.
 - In elevations and sections, the ends of level lines that show no head have a grip. Dragging one moves that end of every level's line in the view by the same distance, so they stay in line; with **Alt** only that one line moves, stopping in line with another level's end near it. **Alt** also moves the end under a level head alone, as Shift does.
 - **Align** picks lines and centers as well as sides: the middle of a wall, the center lines of columns, components and footings, the middle of doors and windows (which slide along their wall), detail lines, property lines, the lines of imported drawings, regions, and pictures. The preview draws just the side, line or center a click takes instead of the whole element. `element_align` finds the centers too, and `section_align` takes the `view` its pick was made in.
