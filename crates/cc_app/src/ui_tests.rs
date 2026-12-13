@@ -10992,7 +10992,7 @@ fn section_heads_are_hidden_from_their_context_menu() {
     // On the line there is no head to hide, but the hidden one to show.
     right_click(&mut h, (start + end) * 0.5);
     assert!(h.query_by_label(&t!("menu-hide-section-head")).is_none());
-    h.get_by_label(&t!("menu-show-section-heads")).click();
+    h.get_by_label(&t!("menu-show-section-head")).click();
     h.run();
     assert_eq!(heads(&mut h).len(), 2);
 
@@ -11013,24 +11013,36 @@ fn section_heads_are_hidden_from_their_context_menu() {
     h.run();
     assert_eq!(heads(&mut h), [one]);
 
-    // The whole mark hidden too, the plan's menu brings all of it back in one step.
+    // Both hidden, the plan's menu shows only the one nearest to the click.
+    right_click(&mut h, one);
+    h.get_by_label(&t!("menu-hide-section-head")).click();
+    h.run();
+    assert!(heads(&mut h).is_empty());
+    let empty = |at: DVec2| at + DVec2::new(0.0, 6.0);
+    for (near, then) in [(other, vec![other]), (other, vec![one, other])] {
+        let depth = h.state().session.doc.undo_depth();
+        right_click(&mut h, empty(near));
+        h.get_by_label(&t!("menu-show-section-head")).click();
+        h.run();
+        assert_eq!(heads(&mut h), then);
+        assert_eq!(h.state().session.doc.undo_depth(), depth + 1);
+    }
+
+    // A mark hidden whole comes back from there too.
     right_click(&mut h, one);
     h.get_by_label(&t!("action-hide-in-view")).click();
     h.run();
     assert!(h.state_mut().drawing(plan).unwrap().sections.iter().all(|s| s.view != section));
-    let depth = h.state().session.doc.undo_depth();
-    let empty = (start + end) * 0.5 + DVec2::new(0.0, 6.0);
-    right_click(&mut h, empty);
-    h.get_by_label(&t!("menu-show-all-section-heads")).click();
+    right_click(&mut h, empty(one));
+    h.get_by_label(&t!("menu-show-section-head")).click();
     h.run();
     assert_eq!(heads(&mut h).len(), 2);
-    assert_eq!(h.state().session.doc.undo_depth(), depth + 1);
-    right_click(&mut h, empty);
-    assert!(h.query_by_label(&t!("menu-show-all-section-heads")).is_none(), "nothing hidden any more");
+    right_click(&mut h, empty(one));
+    assert!(h.query_by_label(&t!("menu-show-section-head")).is_none(), "nothing hidden any more");
 }
 
-/// The levels an elevation or a section hides, and the heads of those left
-/// without any, come back in one undo step.
+/// A level an elevation or a section hides, or draws without a head, comes
+/// back alone: the one nearest to the right click.
 #[test]
 fn hidden_levels_and_heads_are_shown_again() {
     use cc_core::level_head::LevelHeads;
@@ -11043,20 +11055,24 @@ fn hidden_levels_and_heads_are_shown_again() {
     ];
     let levels: Vec<_> = p.levels.iter().map(|l| l.id).collect();
     for view in views {
-        assert!(!crate::level_head_ui::any_hidden(&state, view));
+        assert_eq!(crate::level_head_ui::hidden_head(&state, view), None);
         let args = serde_json::json!({"view": view.0, "levels": [levels[0].0], "hidden": true});
         state.session.execute("level_head_set", args).unwrap();
         let args = serde_json::json!({"view": view.0, "levels": [levels[1].0], "heads": "none"});
         state.session.execute("level_head_set", args).unwrap();
-        assert!(crate::level_head_ui::any_hidden(&state, view));
-        let depth = state.session.doc.undo_depth();
-        crate::level_head_ui::show_all(&mut state, view);
-        assert_eq!(state.session.doc.undo_depth(), depth + 1);
-        assert!(!crate::level_head_ui::any_hidden(&state, view));
-        let v = state.project().view(view).unwrap();
-        for l in &levels[..2] {
-            let h = v.level_heads.get(l).copied().unwrap_or_default();
-            assert!(!h.hidden && h.heads == LevelHeads::End);
+        let shown = |state: &crate::state::AppState, l: &cc_core::LevelId| {
+            let h = state.project().view(view).unwrap().level_heads.get(l).copied().unwrap_or_default();
+            !h.hidden && h.heads == LevelHeads::End
+        };
+        for (k, l) in levels[..2].iter().enumerate().rev() {
+            let y = state.project().level(*l).unwrap().elevation;
+            state.interaction.menu_at = Some(glam::DVec2::new(3.0, y + 0.1));
+            assert_eq!(crate::level_head_ui::hidden_head(&state, view), Some(*l));
+            let depth = state.session.doc.undo_depth();
+            crate::level_head_ui::show_head(&mut state, view, *l);
+            assert_eq!(state.session.doc.undo_depth(), depth + 1);
+            assert!(shown(&state, l) && (k == 0 || !shown(&state, &levels[0])), "only that level");
         }
+        assert_eq!(crate::level_head_ui::hidden_head(&state, view), None);
     }
 }

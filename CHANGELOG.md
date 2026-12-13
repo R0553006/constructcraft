@@ -2,6 +2,10 @@
 Newest entries at the top. Bump the version on every merge into construct-craft-dev.
 Tag each entry with its area, e.g. [UI], [Export], [Core].
 
+## 1.18.0 – 2026-12-13
+- [UI] *Show All Section Heads* is now *Show Section Head* and brings back one head only: the hidden one nearest to the right click, marked by a dashed circle while the menu is open. The section mark's own menu has the same entry in place of *Show This Section Head* and *Show Section Heads*.
+- [UI] *Show All Level Heads* is likewise *Show Level Head*: only the hidden level, or level without a head, nearest in height to the click, marked by a dashed line.
+
 ## 1.17.0 – 2026-12-13
 - [UI] Hidden section heads are easy to bring back. In a plan, a right click where a hidden head was offers *Show This Section Head* (a dashed circle marks the place while the section is selected), and the right-click menu anywhere in the plan has *Show All Section Heads*, which also brings back section marks hidden whole. With Reveal Hidden on, a hidden section mark's own menu has *Show in View*.
 - [UI] In elevations and sections, the right-click menu of the view has *Show All Level Heads*: levels hidden in the view come back, and levels without a head get the one at the end.
@@ -85,7 +89,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Hidden heads are shown again from the right-click menu: *Show This Section Head* where a hidden section head was, *Show All Section Heads* anywhere in a plan that hides heads or section marks, and *Show All Level Heads* in an elevation or section that hides levels or draws some without a head.
+- Hidden heads are shown again from the right-click menu: *Show Section Head* in a plan that hides heads or section marks, and *Show Level Head* in an elevation or section that hides levels or draws some without a head. Each shows only the one nearest to the click, marked while the menu is open.
 - A right click on a section head in a plan hides the head at that end in that plan (*Hide This Section Head*); the same menu on the section's line shows hidden heads again or hides the whole mark in the view. Command `section_heads_hide`.
 - In elevations and sections, the ends of level lines that show no head have a grip. Dragging one moves that end of every level's line in the view by the same distance, so they stay in line; with **Alt** only that one line moves, stopping in line with another level's end near it. **Alt** also moves the end under a level head alone, as Shift does.
 - **Align** picks lines and centers as well as sides: the middle of a wall, the center lines of columns, components and footings, the middle of doors and windows (which slide along their wall), detail lines, property lines, the lines of imported drawings, regions, and pictures. The preview draws just the side, line or center a click takes instead of the whole element. `element_align` finds the centers too, and `section_align` takes the `view` its pick was made in.

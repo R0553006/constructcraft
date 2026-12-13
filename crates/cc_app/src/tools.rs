@@ -767,6 +767,8 @@ pub struct Interaction {
     /// The section whose mark a context menu was opened on: the plan, the
     /// section, and the head under the pointer (whether the start's), if any.
     pub section_menu: Option<(ViewId, ViewId, Option<bool>)>,
+    /// Where the last right click in a 2D view was, in its drawing.
+    pub menu_at: Option<DVec2>,
     /// The view whose right-click menu of the selection (or of the view) is open (see [`crate::context_menu`]).
     pub element_menu: Option<ViewId>,
     /// The view whose right-click menu of the active tool is open (see [`crate::context_menu::tool`]).
@@ -4935,6 +4937,7 @@ fn annotation_handles(
 
     // A right click on a tag or a bubble: hide or reset it.
     if resp.secondary_clicked() {
+        state.interaction.menu_at = raw;
         let picked = raw.and_then(|w| {
             let tag = drawing.tag_at(w).filter(|_| tags_ok).map(|t| t.element);
             tag.or_else(|| drawing.bubble_at(w).filter(|_| bubbles_ok).map(|b| b.element))
@@ -4961,6 +4964,8 @@ fn annotation_handles(
             state.section_selection = Some(section);
         }
     }
+    crate::section_mark::paint_hidden_head(painter, xf, state, view_id);
+    crate::level_head_ui::paint_hidden_head(painter, xf, state, view_id);
     crate::section_mark::menu(resp, state);
     crate::level_head_ui::menu(resp, state);
     if let Some((view, id)) = state.interaction.tag_menu {

@@ -437,32 +437,38 @@ pub fn hidden_levels(state: &AppState, view: ViewId) -> Vec<LevelId> {
     v.level_heads.iter().filter(|(_, h)| h.hidden).map(|(level, _)| *level).collect()
 }
 
-/// The levels `view` draws without a head at either end.
-fn headless_levels(state: &AppState, view: ViewId) -> Vec<LevelId> {
-    let Some(v) = state.project().view(view) else { return Vec::new() };
-    v.level_heads.iter().filter(|(_, h)| h.heads == LevelHeads::None).map(|(level, _)| *level).collect()
+/// The level nearest in height to where the menu was opened
+/// (`Interaction::menu_at`) that `view` (an elevation or a section) hides or
+/// draws without a head at either end.
+pub fn hidden_head(state: &AppState, view: ViewId) -> Option<LevelId> {
+    let project = state.project();
+    let v = project.view(view).filter(|v| cc_core::level_head::shows_levels(&v.kind))?;
+    let y = state.interaction.menu_at.unwrap_or_default().y;
+    let hidden = v.level_heads.iter().filter(|(_, h)| h.hidden || h.heads == LevelHeads::None);
+    let levels = hidden.filter_map(|(id, _)| project.level(*id));
+    levels.min_by(|a, b| (a.elevation - y).abs().total_cmp(&(b.elevation - y).abs())).map(|l| l.id)
 }
 
-/// Whether `view` (an elevation or a section) hides levels or both heads of one.
-pub fn any_hidden(state: &AppState, view: ViewId) -> bool {
-    !(hidden_levels(state, view).is_empty() && headless_levels(state, view).is_empty())
+/// Show `level` in `view` again, with the head at its end (the default) when
+/// it has none; the other levels stay as they are.
+pub fn show_head(state: &mut AppState, view: ViewId, level: LevelId) {
+    let current = state.project().view(view).and_then(|v| v.level_heads.get(&level).copied()).unwrap_or_default();
+    let heads = (current.heads == LevelHeads::None).then(|| LevelHeads::End.code().to_string());
+    crate::actions::run_command(state, LevelHeadSet { hidden: Some(false), heads, ..set(view, level) });
 }
 
-/// Show the levels hidden in `view` again, and the head at the end (the
-/// default) of those without any, in one undo step.
-pub fn show_all(state: &mut AppState, view: ViewId) {
-    let headless: Vec<Ref> = headless_levels(state, view).into_iter().map(|l| Ref::Id(l.0)).collect();
-    let mark = (!hidden_levels(state, view).is_empty()).then(|| {
-        show_hidden(state, view);
-        state.session.doc.history_mark()
-    });
-    if !headless.is_empty() {
-        let heads = Some(LevelHeads::End.code().to_string());
-        let command = LevelHeadSet { view: Ref::Id(view.0), levels: headless, heads, ..Default::default() };
-        crate::actions::run_command(state, command);
+/// While the right-click menu offers to show a level's head in `view`: a
+/// dashed line at that level.
+pub fn paint_hidden_head(painter: &Painter, xf: &Xf, state: &AppState, view: ViewId) {
+    if state.interaction.element_menu != Some(view) {
+        return;
     }
-    if let Some(mark) = mark {
-        state.session.doc.fold_since(mark);
+    let level = hidden_head(state, view).and_then(|l| state.project().level(l));
+    if let Some(level) = level {
+        let y = xf.to_screen(DVec2::new(0.0, level.elevation)).y;
+        let clip = painter.clip_rect();
+        let line = [Pos2::new(clip.left(), y), Pos2::new(clip.right(), y)];
+        painter.extend(egui::Shape::dashed_line(&line, Stroke::new(1.5, HIGHLIGHT), 6.0, 4.0));
     }
 }
 

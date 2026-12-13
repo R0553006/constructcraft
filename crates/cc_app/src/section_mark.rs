@@ -2,7 +2,7 @@
 //! their ends and the pieces of a split line dragged by their handles,
 //! flipped with Space (through `view_set`). A right click on a head hides
 //! it in the plan, one where a hidden head was shows it again
-//! (`section_heads_hide`); [`show_all`] shows all the plan hides.
+//! (`section_heads_hide`), as does the plan's menu for the nearest one.
 
 use crate::paint::{HIGHLIGHT, PREVIEW, Xf};
 use crate::state::AppState;
@@ -18,6 +18,8 @@ use glam::DVec2;
 
 /// Screen distance at which a handle is grabbed, points.
 const GRIP_PX: f32 = 7.0;
+/// Radius of the circle that marks a hidden head, paper millimeters.
+const HEAD_MM: f64 = 6.0;
 
 /// The selected section's mark in `drawing`.
 fn selected(state: &AppState, drawing: &Drawing2D) -> Option<SectionHandle> {
@@ -56,11 +58,14 @@ fn far_clip(painter: &Painter, xf: &Xf, state: &AppState, view: ViewId) {
 /// be right-clicked to show them again.
 fn hidden_outline(painter: &Painter, xf: &Xf, s: &SectionHandle, hidden: BubbleEnds) {
     for (_, c) in with_heads(s, hidden).shown_heads() {
-        let points: Vec<Pos2> = (0..=48)
-            .map(|k| xf.to_screen(c + DVec2::from_angle(f64::from(k) / 48.0 * std::f64::consts::TAU) * s.radius))
-            .collect();
-        painter.extend(egui::Shape::dashed_line(&points, Stroke::new(1.5, HIGHLIGHT), 4.0, 3.0));
+        dashed_circle(painter, xf, c, s.radius, 1.5);
     }
+}
+
+fn dashed_circle(painter: &Painter, xf: &Xf, center: DVec2, radius: f64, width: f32) {
+    let at = |k: i32| center + DVec2::from_angle(f64::from(k) / 48.0 * std::f64::consts::TAU) * radius;
+    let points: Vec<Pos2> = (0..=48).map(|k| xf.to_screen(at(k))).collect();
+    painter.extend(egui::Shape::dashed_line(&points, Stroke::new(width, HIGHLIGHT), 4.0, 3.0));
 }
 
 /// The mark `s` with heads at `heads` instead of those drawn.
@@ -290,46 +295,74 @@ pub fn menu_at(
     })
 }
 
-/// The sections some heads of which, or the whole mark, `plan` hides.
-fn hidden_in(state: &AppState, plan: ViewId) -> (Vec<ViewId>, Vec<ViewId>) {
+/// A hidden head the menus offer to show again.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HiddenHead {
+    section: ViewId,
+    /// At the line's start (else its end).
+    start: bool,
+    at: DVec2,
+    /// The plan hides the section's whole mark.
+    mark: bool,
+}
+
+/// The section head hidden in `plan` nearest to where its menu was opened
+/// (`Interaction::menu_at`), of `section` alone when given. A whole mark
+/// hidden counts with both its heads.
+pub fn hidden_head(state: &AppState, plan: ViewId, section: Option<ViewId>) -> Option<HiddenHead> {
     let project = state.project();
-    let Some(v) = project.view(plan).filter(|v| matches!(v.kind, ViewKind::FloorPlan { .. })) else {
-        return Default::default();
-    };
-    let section =
-        |id: &ViewId| project.view(*id).is_some_and(|v| matches!(v.kind, ViewKind::Section { .. }) && !v.is_detail());
-    let heads = v.hidden_section_heads.keys().copied().filter(section).collect();
-    (heads, v.graphics.hidden_marks.iter().copied().filter(section).collect())
+    let view = project.view(plan).filter(|v| matches!(v.kind, ViewKind::FloorPlan { .. }))?;
+    let marks = &view.graphics.hidden_marks;
+    let ids: std::collections::BTreeSet<ViewId> = view.hidden_section_heads.keys().chain(marks).copied().collect();
+    let heads = ids.into_iter().filter(|id| section.is_none_or(|s| s == *id)).flat_map(|id| {
+        let v = project.view(id).filter(|v| !v.is_detail());
+        let line = v.and_then(|v| match v.kind {
+            ViewKind::Section { start, end, .. } => Some((start, end)),
+            _ => None,
+        });
+        let (hidden, mark) = (hidden_heads(state, plan, id), marks.contains(&id));
+        let ends = line.map(|(a, b)| [(true, a, hidden.at_start()), (false, b, hidden.at_end())]);
+        let ends = ends.into_iter().flatten().filter(move |(_, _, gone)| *gone || mark);
+        ends.map(move |(start, at, _)| HiddenHead { section: id, start, at, mark })
+    });
+    let from = state.interaction.menu_at.unwrap_or_default();
+    heads.min_by(|a, b| a.at.distance(from).total_cmp(&b.at.distance(from)))
 }
 
-/// Whether `plan` hides section heads or whole section marks.
-pub fn any_hidden(state: &AppState, plan: ViewId) -> bool {
-    let (heads, marks) = hidden_in(state, plan);
-    !(heads.is_empty() && marks.is_empty())
-}
-
-/// Show every section head and section mark hidden in `plan` again, in one
-/// undo step.
-pub fn show_all(state: &mut AppState, plan: ViewId) {
-    let (heads, marks) = hidden_in(state, plan);
-    let mut first = None;
-    if !marks.is_empty() {
-        set_mark_hidden(state, plan, marks, false);
-        first = Some(state.session.doc.history_mark());
+/// Show `head` again in `plan` (with its section's mark when that is hidden
+/// whole), and no other, in one undo step.
+pub fn show_head(state: &mut AppState, plan: ViewId, head: HiddenHead) {
+    let hidden = hidden_heads(state, plan, head.section);
+    let mark =
+        (head.mark && set_mark_hidden(state, plan, head.section, false)).then(|| state.session.doc.history_mark());
+    let left = BubbleEnds::at(hidden.at_start() && !head.start, hidden.at_end() && head.start);
+    if left != hidden {
+        hide_heads(state, plan, head.section, left);
     }
-    for section in heads {
-        hide_heads(state, plan, section, BubbleEnds::None);
-        first.get_or_insert_with(|| state.session.doc.history_mark());
-    }
-    if let Some(mark) = first {
+    if let Some(mark) = mark {
         state.session.doc.fold_since(mark);
     }
 }
 
-/// Hide the whole marks of `sections` in `plan`, or show them again.
-/// Returns whether it did.
-fn set_mark_hidden(state: &mut AppState, plan: ViewId, sections: Vec<ViewId>, hidden: bool) -> bool {
-    let ids = sections.into_iter().map(|s| s.0).collect();
+/// While a right-click menu offers to show a hidden head of `plan`: a dashed
+/// circle where it is.
+pub fn paint_hidden_head(painter: &Painter, xf: &Xf, state: &AppState, plan: ViewId) {
+    let i = &state.interaction;
+    let section = match i.section_menu {
+        Some((p, section, _)) if p == plan => Some(section),
+        _ if i.element_menu == Some(plan) => None,
+        _ => return,
+    };
+    if let Some(head) = hidden_head(state, plan, section) {
+        let scale = state.project().view(plan).map_or(100, |v| v.scale);
+        dashed_circle(painter, xf, head.at, HEAD_MM * f64::from(scale.max(1)) / 1000.0, 2.5);
+    }
+}
+
+/// Hide the whole mark of `section` in `plan`, or show it again. Returns
+/// whether it did.
+fn set_mark_hidden(state: &mut AppState, plan: ViewId, section: ViewId, hidden: bool) -> bool {
+    let ids = vec![section.0];
     let command = cc_engine::commands::graphics::ElementHideInView { view: Ref::Id(plan.0), ids, hidden };
     crate::actions::run_command(state, command).is_some()
 }
@@ -347,26 +380,23 @@ fn hide_heads(state: &mut AppState, plan: ViewId, section: ViewId, ends: BubbleE
 
 /// The context menu of the section mark a right click picked
 /// (`Interaction::section_menu`), on the canvas's response: hide the head
-/// clicked or show it again, show all the hidden ones, or hide the whole mark
-/// in the plan (show it, when Reveal Hidden let one pick a hidden one).
+/// clicked, show again the hidden one nearest to the click, or hide the whole
+/// mark in the plan (show it, when Reveal Hidden let one pick a hidden one).
 pub fn menu(resp: &Response, state: &mut AppState) {
     let Some((plan, section, head)) = state.interaction.section_menu else { return };
     let hidden = hidden_heads(state, plan, section);
     let mark_hidden = state.project().view(plan).is_some_and(|v| v.graphics.hidden_marks.contains(&section));
-    let (mut heads, mut toggle_mark) = (None, false);
+    let nearest = hidden_head(state, plan, Some(section)).filter(|_| !mark_hidden);
+    let (mut heads, mut show, mut toggle_mark) = (None, None, false);
     let open = resp.context_menu(|ui| {
-        if let Some(start) = head {
-            let gone = if start { hidden.at_start() } else { hidden.at_end() };
-            let label = if gone { t!("menu-show-section-head") } else { t!("menu-hide-section-head") };
-            if ui.button(label).clicked() {
-                let (at_start, at_end) = (hidden.at_start(), hidden.at_end());
-                heads = Some(if start { BubbleEnds::at(!gone, at_end) } else { BubbleEnds::at(at_start, !gone) });
-                ui.close();
-            }
+        if let Some(start) = head.filter(|start| !(if *start { hidden.at_start() } else { hidden.at_end() }))
+            && ui.button(t!("menu-hide-section-head")).clicked()
+        {
+            heads = Some(BubbleEnds::at(hidden.at_start() || start, hidden.at_end() || !start));
+            ui.close();
         }
-        let show = egui::Button::new(t!("menu-show-section-heads"));
-        if ui.add_enabled(hidden != BubbleEnds::None, show).clicked() {
-            heads = Some(BubbleEnds::None);
+        if ui.add_enabled(nearest.is_some(), egui::Button::new(t!("menu-show-section-head"))).clicked() {
+            show = nearest;
             ui.close();
         }
         ui.separator();
@@ -382,7 +412,10 @@ pub fn menu(resp: &Response, state: &mut AppState) {
     if let Some(ends) = heads {
         hide_heads(state, plan, section, ends);
     }
-    if toggle_mark && set_mark_hidden(state, plan, vec![section], !mark_hidden) && !mark_hidden {
+    if let Some(head) = show {
+        show_head(state, plan, head);
+    }
+    if toggle_mark && set_mark_hidden(state, plan, section, !mark_hidden) && !mark_hidden {
         state.section_selection = None;
     }
 }

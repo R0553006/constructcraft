@@ -36,8 +36,8 @@ pub fn show(resp: &Response, state: &mut AppState, view: ViewId) {
     match chosen {
         Some(Choice::Command(command)) => commands::run(state, &resp.ctx, command),
         Some(Choice::EditType(id)) => state.dialogs.type_editor = Some(id),
-        Some(Choice::ShowSectionHeads) => crate::section_mark::show_all(state, view),
-        Some(Choice::ShowLevelHeads) => crate::level_head_ui::show_all(state, view),
+        Some(Choice::ShowSectionHead(head)) => crate::section_mark::show_head(state, view, head),
+        Some(Choice::ShowLevelHead(level)) => crate::level_head_ui::show_head(state, view, level),
         None => {}
     }
 }
@@ -96,25 +96,30 @@ pub fn cancel_tool(state: &mut AppState) {
 enum Choice {
     Command(UiCommand),
     EditType(cc_core::ElementTypeId),
-    ShowSectionHeads,
-    ShowLevelHeads,
+    ShowSectionHead(crate::section_mark::HiddenHead),
+    ShowLevelHead(cc_core::LevelId),
 }
 
-/// The entries that show again the section heads a plan hides, or the levels
-/// and level heads an elevation or section hides; only while it hides some.
+/// The entry that shows again the hidden section head of a plan, or the
+/// hidden level or level head of an elevation or section, nearest to the
+/// right click; only while the view hides one.
 fn hidden_heads(ui: &mut Ui, state: &AppState, view: ViewId) -> Option<Choice> {
-    let sections = crate::section_mark::any_hidden(state, view);
-    let levels = crate::level_head_ui::any_hidden(state, view);
+    let section = crate::section_mark::hidden_head(state, view, None);
+    let level = crate::level_head_ui::hidden_head(state, view);
     let mut chosen = None;
-    if sections || levels {
+    if section.is_some() || level.is_some() {
         ui.separator();
     }
-    if sections && ui.button(t!("menu-show-all-section-heads")).clicked() {
-        chosen = Some(Choice::ShowSectionHeads);
+    if let Some(head) = section
+        && ui.button(t!("menu-show-section-head")).clicked()
+    {
+        chosen = Some(Choice::ShowSectionHead(head));
         ui.close();
     }
-    if levels && ui.button(t!("menu-show-all-level-heads")).clicked() {
-        chosen = Some(Choice::ShowLevelHeads);
+    if let Some(level) = level
+        && ui.button(t!("menu-show-level-head")).clicked()
+    {
+        chosen = Some(Choice::ShowLevelHead(level));
         ui.close();
     }
     chosen
