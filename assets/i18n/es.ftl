@@ -4000,6 +4000,7 @@ category-elevation-mark = Marcas de alzado
 category-callout-mark = Llamadas de detalle
 tx-create-view-mark-type = Crear tipo de marca de vista
 tx-move-mark = Mover marca de alzado
+tx-section-heads = Cabezas de sección
 tpl-mark-section = Marca de sección
 tpl-mark-elevation = Marca de alzado
 
@@ -4109,6 +4110,8 @@ tag-type-auto = Automático
 prop-mark-type = Tipo de marca
 menu-hide-tag = Ocultar etiqueta
 menu-hide-level = Ocultar nivel en la vista
+menu-hide-section-head = Ocultar esta cabeza de sección
+menu-show-section-heads = Mostrar cabezas de sección
 menu-reset-level = Restablecer nivel en la vista
 level-heads = Cabezas del nivel
 level-head-type = Tipo de cabeza de nivel

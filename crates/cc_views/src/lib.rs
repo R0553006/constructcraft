@@ -200,7 +200,7 @@ pub fn generate_temporary(
             region::regions(&mut d, project, view.id, view.scale);
             detail_component::components(&mut d, project, view.id, view.scale);
             if !ceiling {
-                plan::section_marks(&mut d, project, view.scale, &view.graphics);
+                plan::section_marks(&mut d, project, view);
             }
             annotate::plan_annotations(&mut d, project, geom, *level, ceiling, structural, view, label);
             if tags {

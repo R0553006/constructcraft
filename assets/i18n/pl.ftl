@@ -4000,6 +4000,7 @@ category-elevation-mark = Znaczniki elewacji
 category-callout-mark = Znaczniki detali
 tx-create-view-mark-type = Utwórz typ znacznika widoku
 tx-move-mark = Przesuń znacznik elewacji
+tx-section-heads = Głowice przekroju
 tpl-mark-section = Znacznik przekroju
 tpl-mark-elevation = Znacznik elewacji
 
@@ -4109,6 +4110,8 @@ tag-type-auto = Automatyczny
 prop-mark-type = Typ znacznika
 menu-hide-tag = Ukryj etykietę
 menu-hide-level = Ukryj poziom w widoku
+menu-hide-section-head = Ukryj tę głowicę przekroju
+menu-show-section-heads = Pokaż głowice przekroju
 menu-reset-level = Przywróć poziom w widoku
 level-heads = Głowice poziomu
 level-head-type = Typ główki poziomu

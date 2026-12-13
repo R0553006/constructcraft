@@ -1,12 +1,16 @@
 //! Section marks in plans: picked with the Select tool, moved by dragging,
 //! their ends and the pieces of a split line dragged by their handles,
-//! flipped with Space. Every change goes through `view_set`.
+//! flipped with Space (through `view_set`). A right click on a head hides
+//! it in the plan (`section_heads_hide`).
 
 use crate::paint::{HIGHLIGHT, PREVIEW, Xf};
 use crate::state::AppState;
 use crate::t;
 use crate::tools::Drag;
+use cc_core::grid::BubbleEnds;
 use cc_core::{ViewId, ViewKind};
+use cc_engine::Ref;
+use cc_engine::commands::view_marks::SectionHeadsHide;
 use cc_views::{Drawing2D, SectionHandle};
 use egui::{Color32, Painter, Pos2, Response, Stroke, Ui};
 use glam::DVec2;
@@ -21,18 +25,19 @@ fn selected(state: &AppState, drawing: &Drawing2D) -> Option<SectionHandle> {
 }
 
 /// A section mark's line pieces and head circles in one color.
-fn outline(painter: &Painter, xf: &Xf, pieces: &[(DVec2, DVec2)], ends: [DVec2; 2], radius: f64, color: Color32) {
+fn outline(painter: &Painter, xf: &Xf, pieces: &[(DVec2, DVec2)], heads: &[DVec2], radius: f64, color: Color32) {
     let stroke = Stroke::new(2.0, color);
     for &(a, b) in pieces {
         painter.line_segment([xf.to_screen(a), xf.to_screen(b)], stroke);
     }
-    for c in ends {
-        painter.circle_stroke(xf.to_screen(c), (radius * xf.scale) as f32, stroke);
+    for c in heads {
+        painter.circle_stroke(xf.to_screen(*c), (radius * xf.scale) as f32, stroke);
     }
 }
 
 fn mark_outline(painter: &Painter, xf: &Xf, s: &SectionHandle, color: Color32) {
-    outline(painter, xf, &s.pieces, [s.start, s.end], s.radius, color);
+    let heads: Vec<DVec2> = s.shown_heads().map(|(_, c)| c).collect();
+    outline(painter, xf, &s.pieces, &heads, s.radius, color);
 }
 
 /// The far clip line of a section, dashed: plans (and their exports) leave
@@ -49,7 +54,8 @@ fn far_clip(painter: &Painter, xf: &Xf, state: &AppState, view: ViewId) {
 /// The mark as it would be with other ends.
 fn preview(painter: &Painter, xf: &Xf, s: &SectionHandle, start: DVec2, end: DVec2, segments: Option<[f64; 2]>) {
     let pieces = cc_views::section_pieces(start, end, segments, s.head);
-    outline(painter, xf, &pieces, [start, end], s.radius, PREVIEW);
+    let heads: Vec<DVec2> = s.shown_heads().map(|(at_start, _)| if at_start { start } else { end }).collect();
+    outline(painter, xf, &pieces, &heads, s.radius, PREVIEW);
 }
 
 /// Where the piece of a split line next to one head ends, `t` from that
@@ -241,6 +247,69 @@ fn set(state: &mut AppState, view: ViewId, a: DVec2, b: DVec2, new_segments: Opt
     });
 }
 
+/// The section whose mark a right click at `w` falls on, and its head there
+/// (whether the start's): on a head, or on the line where no element is.
+pub fn menu_at(drawing: &Drawing2D, w: DVec2, xf: &Xf) -> Option<(ViewId, Option<bool>)> {
+    let tol = 5.0 / xf.scale.max(1e-9);
+    let head = drawing.sections.iter().rev().find_map(|s| s.head_at(w, 0.0).map(|start| (s.view, Some(start))));
+    let line = || drawing.section_at(w, tol).filter(|_| drawing.hit_test(w, tol).is_none()).map(|s| (s.view, None));
+    head.or_else(line)
+}
+
+/// Which heads of `section` are hidden in `plan`.
+fn hidden_heads(state: &AppState, plan: ViewId, section: ViewId) -> BubbleEnds {
+    let view = state.project().view(plan);
+    view.and_then(|v| v.hidden_section_heads.get(&section).copied()).unwrap_or(BubbleEnds::None)
+}
+
+fn hide_heads(state: &mut AppState, plan: ViewId, section: ViewId, ends: BubbleEnds) {
+    let (plan, section) = (Ref::Id(plan.0), Ref::Id(section.0));
+    crate::actions::run_command(state, SectionHeadsHide { plan, section, ends: ends.code().into() });
+}
+
+/// The context menu of the section mark a right click picked
+/// (`Interaction::section_menu`), on the canvas's response: hide the head
+/// clicked, show the hidden ones again, or hide the whole mark in the plan.
+pub fn menu(resp: &Response, state: &mut AppState) {
+    let Some((plan, section, head)) = state.interaction.section_menu else { return };
+    let hidden = hidden_heads(state, plan, section);
+    let (mut heads, mut hide_mark) = (None, false);
+    let open = resp.context_menu(|ui| {
+        if let Some(start) = head
+            && ui.button(t!("menu-hide-section-head")).clicked()
+        {
+            heads = Some(BubbleEnds::at(hidden.at_start() || start, hidden.at_end() || !start));
+            ui.close();
+        }
+        let show = egui::Button::new(t!("menu-show-section-heads"));
+        if ui.add_enabled(hidden != BubbleEnds::None, show).clicked() {
+            heads = Some(BubbleEnds::None);
+            ui.close();
+        }
+        ui.separator();
+        if ui.button(t!("action-hide-in-view")).clicked() {
+            hide_mark = true;
+            ui.close();
+        }
+    });
+    if open.is_none() && !resp.secondary_clicked() {
+        state.interaction.section_menu = None;
+    }
+    if let Some(ends) = heads {
+        hide_heads(state, plan, section, ends);
+    }
+    if hide_mark {
+        let command = cc_engine::commands::graphics::ElementHideInView {
+            view: Ref::Id(plan.0),
+            ids: vec![section.0],
+            hidden: true,
+        };
+        if crate::actions::run_command(state, command).is_some() {
+            state.section_selection = None;
+        }
+    }
+}
+
 /// Turn the selected section to look the other way (Space).
 pub fn flip(state: &mut AppState) -> bool {
     let Some(view) = state.section_selection else { return false };
@@ -252,6 +321,14 @@ pub fn flip(state: &mut AppState) -> bool {
         x.kind.flip_section();
     });
     if done {
+        // The line's start and end changed places: the heads hidden stay where they are.
+        let mark = state.session.doc.history_mark();
+        let hidden = state.project().views.values().filter_map(|v| Some((v.id, *v.hidden_section_heads.get(&view)?)));
+        let hidden: Vec<_> = hidden.filter(|(_, ends)| ends.reversed() != *ends).collect();
+        for (plan, ends) in hidden {
+            hide_heads(state, plan, view, ends.reversed());
+        }
+        state.session.doc.fold_since(mark);
         state.message = t!("msg-section-flipped");
     }
     done

@@ -2,6 +2,9 @@
 Newest entries at the top. Bump the version on every merge into construct-craft-dev.
 Tag each entry with its area, e.g. [UI], [Export], [Core].
 
+## 1.16.0 – 2026-12-13
+- [UI] A right click on a section head in a plan offers *Hide This Section Head*: the head at that end is hidden in that plan only. *Show Section Heads*, on the rest of the mark, brings hidden ones back, and *Hide in View* hides the whole mark.
+
 ## 1.15.0 – 2026-12-13
 - [UI] Levels are selected in elevations and sections by a click on their head or line (where the line runs over an element, the element is taken). The grips of a level line's ends show only while that level is selected. The level's right-click menu has a tick box for the head at each end, in place of the four choices.
 
@@ -78,6 +81,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- A right click on a section head in a plan hides the head at that end in that plan (*Hide This Section Head*); the same menu on the section's line shows hidden heads again or hides the whole mark in the view. Command `section_heads_hide`.
 - In elevations and sections, the ends of level lines that show no head have a grip. Dragging one moves that end of every level's line in the view by the same distance, so they stay in line; with **Alt** only that one line moves, stopping in line with another level's end near it. **Alt** also moves the end under a level head alone, as Shift does.
 - **Align** picks lines and centers as well as sides: the middle of a wall, the center lines of columns, components and footings, the middle of doors and windows (which slide along their wall), detail lines, property lines, the lines of imported drawings, regions, and pictures. The preview draws just the side, line or center a click takes instead of the whole element. `element_align` finds the centers too, and `section_align` takes the `view` its pick was made in.
 - The **arrow keys** nudge the selection in 2D views, pictures and imported drawings included, as well as section marks, callouts and the views placed on a sheet: a round step of about a point on screen, finer the closer the zoom, and ten times as long with **Shift**. In elevations and sections, up and down change the height of model elements. A press is one undo step, as is holding the key. New command `elements_nudge`.

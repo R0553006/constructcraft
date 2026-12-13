@@ -4000,6 +4000,7 @@ category-elevation-mark = 立面标记
 category-callout-mark = 详图索引标记
 tx-create-view-mark-type = 创建视图标记类型
 tx-move-mark = 移动立面标记
+tx-section-heads = 剖面标头
 tpl-mark-section = 剖面标记
 tpl-mark-elevation = 立面标记
 
@@ -4109,6 +4110,8 @@ tag-type-auto = 自动
 prop-mark-type = 符号类型
 menu-hide-tag = 隐藏标记
 menu-hide-level = 在视图中隐藏标高
+menu-hide-section-head = 隐藏此剖面标头
+menu-show-section-heads = 显示剖面标头
 menu-reset-level = 重置视图中的标高
 level-heads = 标高标头
 level-head-type = 标高标头类型

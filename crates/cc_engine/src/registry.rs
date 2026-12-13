@@ -418,6 +418,7 @@ registry![
         tags::FittingTags,
         view_marks::ViewMarkTypeCreate,
         view_marks::MarkMove,
+        view_marks::SectionHeadsHide,
         annotate::DimensionChainCreate,
         annotate::DimensionOrdinateCreate,
         annotate::DimensionSetValue,

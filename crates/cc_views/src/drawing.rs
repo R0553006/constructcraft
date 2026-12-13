@@ -294,6 +294,8 @@ pub struct SectionHandle {
     pub segments: Option<[f64; 2]>,
     /// The pieces of line drawn between the heads.
     pub pieces: Vec<(DVec2, DVec2)>,
+    /// The ends with a head drawn.
+    pub heads: cc_core::grid::BubbleEnds,
     /// Radius of a head's circle.
     pub radius: f64,
     /// How far from each end the line starts (half the triangle's base).
@@ -304,8 +306,28 @@ impl SectionHandle {
     /// Whether `p` lies on the mark: within `tol` of its line or in a head.
     pub fn hits(&self, p: DVec2, tol: f64) -> bool {
         let near = |a: DVec2, b: DVec2| cc_geom::polygon::closest_on_segment(a, b, p).0.distance(p) <= tol;
-        [self.start, self.end].iter().any(|c| c.distance(p) <= self.radius + tol)
+        self.shown_heads().any(|(_, c)| c.distance(p) <= self.radius + tol)
             || self.pieces.iter().any(|&(a, b)| near(a, b))
+    }
+
+    /// The heads drawn: whether at the line's start, and where.
+    pub fn shown_heads(&self) -> impl Iterator<Item = (bool, DVec2)> {
+        [(self.heads.at_start(), true, self.start), (self.heads.at_end(), false, self.end)]
+            .into_iter()
+            .filter(|(shown, ..)| *shown)
+            .map(|(_, at_start, c)| (at_start, c))
+    }
+
+    /// The head `p` is on (its circle or its triangle): whether the start's.
+    pub fn head_at(&self, p: DVec2, tol: f64) -> Option<bool> {
+        let dir = (self.end - self.start).normalize_or_zero();
+        let look = -dir.perp();
+        let on = |c: DVec2| {
+            let d = p - c;
+            let (along, out) = (d.dot(dir).abs(), d.dot(look));
+            d.length() <= self.radius + tol || (out >= 0.0 && along + out / 0.7 <= self.head)
+        };
+        self.shown_heads().find(|(_, c)| on(*c)).map(|(at_start, _)| at_start)
     }
 
     /// The inner ends of a split line's pieces, next to the start and to

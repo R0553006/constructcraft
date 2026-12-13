@@ -4000,6 +4000,7 @@ category-elevation-mark = Elevation Marks
 category-callout-mark = Callout Marks
 tx-create-view-mark-type = Create View Mark Type
 tx-move-mark = Move Elevation Marker
+tx-section-heads = Section Heads
 tpl-mark-section = Section mark
 tpl-mark-elevation = Elevation mark
 
@@ -4109,6 +4110,8 @@ tag-type-auto = Automatic
 prop-mark-type = Mark type
 menu-hide-tag = Hide Tag
 menu-hide-level = Hide Level in View
+menu-hide-section-head = Hide This Section Head
+menu-show-section-heads = Show Section Heads
 menu-reset-level = Reset Level in View
 level-heads = Level heads
 level-head-type = Level head type

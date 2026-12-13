@@ -10935,3 +10935,64 @@ fn level_line_ends_without_a_head_are_dragged_by_a_grip() {
     crate::actions::run_command(h.state_mut(), both);
     assert!(crate::level_head_ui::end_grips(&h.state_mut().drawing(view).unwrap()).is_empty());
 }
+
+/// A right click on a section's head in a plan offers to hide that head;
+/// the menu of the rest of the mark shows it again.
+#[test]
+fn section_heads_are_hidden_from_their_context_menu() {
+    use glam::DVec2;
+    let mut state = sample_state();
+    let plan = state.project().views.values().find(|v| v.is_plan()).map(|v| v.id).unwrap();
+    let section = state.project().views.values().find(|v| matches!(v.kind, cc_core::ViewKind::Section { .. }));
+    let section = section.expect("the sample's section").id;
+    // Away from the house, so only the mark is under the pointer.
+    let (start, end) = (DVec2::new(100.0, 100.0), DVec2::new(116.0, 100.0));
+    let args = serde_json::json!({"view": section.0, "params": {"start": start.to_array(), "end": end.to_array()}});
+    state.session.execute("view_set", args).unwrap();
+    state.active_view = Some(plan);
+    state.set_tool(crate::tools::Tool::Select);
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(600.0, 400.0)).center();
+    let xf = crate::paint::Xf { screen, origin: (start + end) * 0.5, scale: 20.0, turn: DVec2::X };
+    let mut h = themed_harness(state, egui::vec2(600.0, 400.0), egui::Theme::Light, move |ui, state| {
+        crate::app::shortcuts(ui.ctx(), state);
+        let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::click_and_drag());
+        let Some(v) = state.project().view(plan).cloned() else { return };
+        let Some(drawing) = state.drawing(plan) else { return };
+        crate::tools::handle(ui, &resp, &painter, state, &v, &xf, &drawing);
+    });
+    h.run();
+    let right_click = |h: &mut Harness<'static, AppState>, at: DVec2| {
+        let (pos, button, modifiers) = (xf.to_screen(at), egui::PointerButton::Secondary, Default::default());
+        for pressed in [true, false] {
+            h.input_mut().events.push(egui::Event::PointerMoved(pos));
+            h.input_mut().events.push(egui::Event::PointerButton { pos, button, pressed, modifiers });
+            h.run();
+        }
+    };
+    let heads = |h: &mut Harness<'static, AppState>| -> Vec<DVec2> {
+        let d = h.state_mut().drawing(plan).unwrap();
+        d.sections.iter().find(|s| s.view == section).unwrap().shown_heads().map(|(_, c)| c).collect()
+    };
+    assert_eq!(heads(&mut h), [start, end]);
+
+    // The head clicked goes, the other stays.
+    right_click(&mut h, end);
+    assert_eq!(h.state().section_selection, Some(section));
+    h.get_by_label(&t!("menu-hide-section-head")).click();
+    h.run();
+    assert_eq!(heads(&mut h), [start]);
+
+    // Flipped, the hidden head stays at its place, in one undo step.
+    let depth = h.state().session.doc.undo_depth();
+    h.key_press(egui::Key::Space);
+    h.run();
+    assert_eq!(heads(&mut h), [start]);
+    assert_eq!(h.state().session.doc.undo_depth(), depth + 1);
+
+    // On the line there is no head to hide, but the hidden one to show.
+    right_click(&mut h, (start + end) * 0.5);
+    assert!(h.query_by_label(&t!("menu-hide-section-head")).is_none());
+    h.get_by_label(&t!("menu-show-section-heads")).click();
+    h.run();
+    assert_eq!(heads(&mut h).len(), 2);
+}

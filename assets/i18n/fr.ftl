@@ -4000,6 +4000,7 @@ category-elevation-mark = Repères d'élévation
 category-callout-mark = Repères de détail
 tx-create-view-mark-type = Créer un type de repère de vue
 tx-move-mark = Déplacer le repère d'élévation
+tx-section-heads = Têtes de coupe
 tpl-mark-section = Repère de coupe
 tpl-mark-elevation = Repère d'élévation
 
@@ -4109,6 +4110,8 @@ tag-type-auto = Automatique
 prop-mark-type = Type de repère
 menu-hide-tag = Masquer l’étiquette
 menu-hide-level = Masquer le niveau dans la vue
+menu-hide-section-head = Masquer cette tête de coupe
+menu-show-section-heads = Afficher les têtes de coupe
 menu-reset-level = Réinitialiser le niveau dans la vue
 level-heads = Têtes de niveau
 level-head-type = Type de tête de niveau

@@ -4000,6 +4000,7 @@ category-elevation-mark = Обозначения фасадов
 category-callout-mark = Обозначения выносок
 tx-create-view-mark-type = Создание типа обозначения вида
 tx-move-mark = Перемещение обозначения фасада
+tx-section-heads = Головки разреза
 tpl-mark-section = Обозначение разреза
 tpl-mark-elevation = Обозначение фасада
 
@@ -4109,6 +4110,8 @@ tag-type-auto = Автоматически
 prop-mark-type = Тип обозначения
 menu-hide-tag = Скрыть марку
 menu-hide-level = Скрыть уровень на виде
+menu-hide-section-head = Скрыть эту головку разреза
+menu-show-section-heads = Показать головки разреза
 menu-reset-level = Сбросить настройки уровня
 level-heads = Обозначения уровня
 level-head-type = Тип марки уровня

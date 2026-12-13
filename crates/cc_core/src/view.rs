@@ -643,6 +643,10 @@ pub struct View {
     /// where they sit, meters in plan, by elevation view.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub mark_offsets: std::collections::BTreeMap<ViewId, glam::DVec2>,
+    /// Floor plans: the ends of section lines whose head this plan hides, by
+    /// section view (of the heads its mark type draws).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub hidden_section_heads: std::collections::BTreeMap<ViewId, crate::grid::BubbleEnds>,
     /// Elevations and sections: how the view shows each level (hidden,
     /// which ends carry a head, elbows), by level (see [`crate::level_head`]).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -1093,6 +1097,7 @@ impl View {
             tag_types: Default::default(),
             mark_type: None,
             mark_offsets: Default::default(),
+            hidden_section_heads: Default::default(),
             level_heads: Default::default(),
             detail: DetailLevel::Medium,
             visual_style: None,

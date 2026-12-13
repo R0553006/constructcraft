@@ -4000,6 +4000,7 @@ category-elevation-mark = Ansichtsmarkierungen
 category-callout-mark = Detailmarken
 tx-create-view-mark-type = Ansichtsmarkentyp erstellen
 tx-move-mark = Ansichtsmarke verschieben
+tx-section-heads = Schnittköpfe
 tpl-mark-section = Schnittmarke
 tpl-mark-elevation = Ansichtsmarke
 
@@ -4109,6 +4110,8 @@ tag-type-auto = Automatisch
 prop-mark-type = Markentyp
 menu-hide-tag = Beschriftung ausblenden
 menu-hide-level = Ebene in Ansicht ausblenden
+menu-hide-section-head = Diesen Schnittkopf ausblenden
+menu-show-section-heads = Schnittköpfe einblenden
 menu-reset-level = Ebene in Ansicht zurücksetzen
 level-heads = Ebenenköpfe
 level-head-type = Ebenenkopf-Typ

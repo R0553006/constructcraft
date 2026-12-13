@@ -1,4 +1,5 @@
 use crate::{Drawing2D, LineStyle, Prim};
+use cc_core::grid::BubbleEnds;
 use cc_core::tag::TagSymbol;
 use cc_core::view_mark::{MarkArrow, MarkStyle};
 use cc_core::{
@@ -1637,10 +1638,11 @@ fn ceiling_grid(d: &mut Drawing2D, boundary: &[DVec2], id: cc_core::ElementId) {
     }
 }
 
-/// The marks of every section in a plan at 1:`scale`, as their mark types
+/// The marks of every section in the plan `plan`, as their mark types
 /// say, each listed in `d.sections` to be picked, moved and flipped; those
-/// the plan's `graphics` hide are left out.
-pub(crate) fn section_marks(d: &mut Drawing2D, project: &Project, scale: u32, graphics: &cc_core::ViewGraphics) {
+/// the plan's graphics hide, and the heads it hides, are left out.
+pub(crate) fn section_marks(d: &mut Drawing2D, project: &Project, plan: &cc_core::View) {
+    let (scale, graphics) = (plan.scale, &plan.graphics);
     let from = d.prims.len();
     for v in project.views.values() {
         // A detail view of a section is drawn as a callout in it, not here.
@@ -1650,7 +1652,10 @@ pub(crate) fn section_marks(d: &mut Drawing2D, project: &Project, scale: u32, gr
             && let Some(style) = project.mark_style(v)
         {
             let fields = MarkFields::of(project, v);
-            let handle = section_mark(d, project, (start, end), segments, scale, (&style, &fields));
+            let hidden = plan.hidden_section_heads.get(&v.id).copied().unwrap_or(BubbleEnds::None);
+            let heads =
+                BubbleEnds::at(style.heads.at_start() && !hidden.at_start(), style.heads.at_end() && !hidden.at_end());
+            let handle = section_mark(d, project, (start, end), (segments, heads), scale, (&style, &fields));
             d.sections.push(crate::SectionHandle { view: v.id, ..handle });
         }
     }
@@ -1761,13 +1766,13 @@ pub fn section_pieces(start: DVec2, end: DVec2, segments: Option<[f64; 2]>, head
 /// the heads an extra-wide dash-dot line (split with `segments`); the far
 /// extent is left to the app. Sizes are on paper at 1:`scale`. That is the default
 /// style ([`cc_core::view_mark::MarkKind::default_style`]); a mark type's
-/// `style` changes the heads, their texts (`fields`), the ends with one,
-/// the arrow, the line's weight, pattern (or line style) and the color.
+/// `style` changes the heads, their texts (`fields`), the arrow, the line's weight, pattern (or line style) and the color.
+/// `heads` are the ends with a head.
 fn section_mark(
     d: &mut Drawing2D,
     project: &Project,
     (start, end): (DVec2, DVec2),
-    segments: Option<[f64; 2]>,
+    (segments, heads): (Option<[f64; 2]>, BubbleEnds),
     scale: u32,
     (style, fields): (&MarkStyle, &MarkFields),
 ) -> crate::SectionHandle {
@@ -1782,14 +1787,14 @@ fn section_mark(
     for &(a, b) in &pieces {
         d.prims.push(crate::Prim::Line { a, b, style: LineStyle::Center, element: None, pen: Some(pen) });
     }
-    for (c, shown) in [(start, style.heads.at_start()), (end, style.heads.at_end())] {
+    for (c, shown) in [(start, heads.at_start()), (end, heads.at_end())] {
         if shown {
             draw_head(d, project, style, fields, (c, look, r), (32, scale));
         }
     }
     // The far clip extent is no part of the plan: the app shows it while
     // the section is selected (`section_far_line`), so sheets and exports leave it out.
-    crate::SectionHandle { view: cc_core::ViewId(0), start, end, segments, pieces, radius: r, head: half_base }
+    crate::SectionHandle { view: cc_core::ViewId(0), start, end, segments, pieces, heads, radius: r, head: half_base }
 }
 
 /// Steel buildings of a plan's level: their column lines' rectangle, thin

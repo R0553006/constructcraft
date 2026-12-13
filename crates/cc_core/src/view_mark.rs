@@ -237,14 +237,16 @@ pub fn is_mark_type_of(ty: Option<&ElementType>, kind: MarkKind) -> bool {
     matches!(ty.map(|t| &t.data), Some(TypeData::ViewMark { kind: k, .. }) if *k == kind)
 }
 
-/// Repair a view's mark type and the elevation markers it moved, against
-/// the project's `types` and its `elevations` (the ids of its elevation
-/// views): a mark type on a view with no mark, or not of its kind, goes;
+/// Repair a view's mark type, the elevation markers it moved and the section
+/// heads it hides, against the project's `types`, its `elevations` and its
+/// `sections` (the ids of its elevation and section views): a mark type on a view with no mark, or not of its kind, goes;
 /// offsets kept by a view that is no floor plan, of views that are no
-/// elevations, out of reach or not finite go. Returns how many were fixed.
+/// elevations, out of reach or not finite go, as do hidden heads of views
+/// that are no sections. Returns how many were fixed.
 pub fn repair_view_marks(
     view: &mut View,
     elevations: &BTreeSet<ViewId>,
+    sections: &BTreeSet<ViewId>,
     types: &BTreeMap<ElementTypeId, ElementType>,
 ) -> usize {
     let mut n = 0;
@@ -259,7 +261,10 @@ pub fn repair_view_marks(
     view.mark_offsets.retain(|id, o| {
         plan && elevations.contains(id) && o.is_finite() && o.length() < MAX_OFFSET && *o != DVec2::ZERO
     });
-    n + (before - view.mark_offsets.len())
+    n += before - view.mark_offsets.len();
+    let before = view.hidden_section_heads.len();
+    view.hidden_section_heads.retain(|id, ends| plan && sections.contains(id) && *ends != BubbleEnds::None);
+    n + (before - view.hidden_section_heads.len())
 }
 
 impl crate::Project {
@@ -301,6 +306,11 @@ impl crate::Project {
             Some(TypeData::ViewMark { style, .. }) => Cow::Borrowed(style),
             _ => Cow::Owned(kind.default_style()),
         })
+    }
+
+    /// The ids of the project's section views.
+    pub fn section_ids(&self) -> BTreeSet<ViewId> {
+        self.views.values().filter(|v| matches!(v.kind, ViewKind::Section { .. })).map(|v| v.id).collect()
     }
 
     /// The ids of the project's elevation views.
@@ -375,15 +385,21 @@ mod tests {
         let north = ViewId(p.alloc_id());
         let mut elevation = View::new(north, "N", 100, ViewKind::Elevation { direction: crate::Direction::North });
         elevation.mark_type = Some(section);
-        assert_eq!(repair_view_marks(&mut elevation, &BTreeSet::new(), &p.types), 1, "a section type on an elevation");
+        assert_eq!(
+            repair_view_marks(&mut elevation, &BTreeSet::new(), &BTreeSet::new(), &p.types),
+            1,
+            "a section type on an elevation"
+        );
         assert_eq!(elevation.mark_type, None);
         let mut plan = View::new(ViewId(p.alloc_id()), "P", 50, ViewKind::floor_plan(level));
         plan.mark_offsets.insert(north, DVec2::new(1.0, 2.0));
         plan.mark_offsets.insert(ViewId(98765), DVec2::new(1.0, 2.0));
         plan.mark_offsets.insert(plan.id, DVec2::new(f64::NAN, 0.0));
-        let elevations: BTreeSet<ViewId> = [north].into();
-        assert_eq!(repair_view_marks(&mut plan, &elevations, &p.types), 2);
-        assert_eq!(plan.mark_offsets.len(), 1);
-        assert_eq!(repair_view_marks(&mut plan, &elevations, &p.types), 0);
+        let cut = ViewId(p.alloc_id());
+        plan.hidden_section_heads = [(cut, BubbleEnds::Start), (north, BubbleEnds::End)].into();
+        let (elevations, sections): (BTreeSet<ViewId>, BTreeSet<ViewId>) = ([north].into(), [cut].into());
+        assert_eq!(repair_view_marks(&mut plan, &elevations, &sections, &p.types), 3);
+        assert_eq!((plan.mark_offsets.len(), plan.hidden_section_heads.len()), (1, 1));
+        assert_eq!(repair_view_marks(&mut plan, &elevations, &sections, &p.types), 0);
     }
 }

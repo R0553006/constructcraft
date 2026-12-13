@@ -4000,6 +4000,7 @@ category-elevation-mark = Simboli di prospetto
 category-callout-mark = Richiami di dettaglio
 tx-create-view-mark-type = Crea tipo di simbolo di vista
 tx-move-mark = Sposta simbolo di prospetto
+tx-section-heads = Teste di sezione
 tpl-mark-section = Simbolo di sezione
 tpl-mark-elevation = Simbolo di prospetto
 
@@ -4109,6 +4110,8 @@ tag-type-auto = Automatico
 prop-mark-type = Tipo di simbolo
 menu-hide-tag = Nascondi etichetta
 menu-hide-level = Nascondi livello nella vista
+menu-hide-section-head = Nascondi questa testa di sezione
+menu-show-section-heads = Mostra teste di sezione
 menu-reset-level = Ripristina livello nella vista
 level-heads = Teste del livello
 level-head-type = Tipo di testa di livello

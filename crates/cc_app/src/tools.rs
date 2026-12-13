@@ -764,6 +764,9 @@ pub struct Interaction {
     pub fitting_menu: Option<(ViewId, String)>,
     /// The level a context menu was opened on in an elevation or a section: the view and the level.
     pub level_menu: Option<(ViewId, LevelId)>,
+    /// The section whose mark a context menu was opened on: the plan, the
+    /// section, and the head under the pointer (whether the start's), if any.
+    pub section_menu: Option<(ViewId, ViewId, Option<bool>)>,
     /// The view whose right-click menu of the selection (or of the view) is open (see [`crate::context_menu`]).
     pub element_menu: Option<ViewId>,
     /// The view whose right-click menu of the active tool is open (see [`crate::context_menu::tool`]).
@@ -4948,7 +4951,16 @@ fn annotation_handles(
         if let Some((view, level)) = state.interaction.level_menu.filter(|_| levels_pick) {
             crate::level_head_ui::select(state, view, level);
         }
+        // Else a section's mark.
+        let free = state.interaction.level_menu.is_none() && picked.is_none() && fitting.is_none();
+        let section = raw.filter(|_| marks_ok && free).and_then(|w| crate::section_mark::menu_at(drawing, w, xf));
+        state.interaction.section_menu = section.map(|(section, head)| (view_id, section, head));
+        if let Some((section, _)) = section {
+            state.selection.clear();
+            state.section_selection = Some(section);
+        }
     }
+    crate::section_mark::menu(resp, state);
     crate::level_head_ui::menu(resp, state);
     if let Some((view, id)) = state.interaction.tag_menu {
         let mut hide = None;
@@ -5075,7 +5087,8 @@ fn select(
     // pointer (selected first), else of the selection or the view.
     if let Some(view) = cycling {
         let i = &state.interaction;
-        let other_menu = i.tag_menu.is_some() || i.fitting_menu.is_some() || i.level_menu.is_some();
+        let other_menu =
+            i.tag_menu.is_some() || i.fitting_menu.is_some() || i.level_menu.is_some() || i.section_menu.is_some();
         if resp.secondary_clicked() && !other_menu {
             let hit: Vec<ElementId> = current.map(|c| c.ids().to_vec()).unwrap_or_default();
             crate::context_menu::picked(state, view, &hit);

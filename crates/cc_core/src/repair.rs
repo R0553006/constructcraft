@@ -1024,7 +1024,7 @@ impl Project {
         }
         repairs += crate::tag::repair_tag_types(&mut self.types);
         repairs += crate::level_head::repair_level_head_types(&mut self.levels, &self.types);
-        let elevations = self.elevation_ids();
+        let (elevations, sections) = (self.elevation_ids(), self.section_ids());
         let level_ids: std::collections::BTreeSet<_> = self.levels.iter().map(|l| l.id).collect();
         let elements = &self.elements;
         let exists = |id: crate::ElementId| elements.contains_key(&id);
@@ -1034,7 +1034,7 @@ impl Project {
             repairs += view.graphics.repair(&self.filters, Some(&exists));
             repairs += view.graphics.repair_hidden_marks(&|id| marked.contains(&id));
             repairs += crate::tag::repair_view_tags(view, elements, &self.types);
-            repairs += crate::view_mark::repair_view_marks(view, &elevations, &self.types);
+            repairs += crate::view_mark::repair_view_marks(view, &elevations, &sections, &self.types);
             repairs += crate::level_head::repair_view_level_heads(view, &level_ids);
             match view.template.map(|t| self.templates.get(&t)) {
                 Some(None) => {

@@ -9,6 +9,7 @@ use crate::refs::{self, Point, Ref, point};
 use crate::registry::{Command, CommandKind};
 use crate::session::Session;
 use crate::t;
+use cc_core::grid::BubbleEnds;
 use cc_core::tag::{TagSymbol, is_detail_component};
 use cc_core::view_mark::{MarkKind, MarkStyle, is_mark_type_of};
 use cc_core::{ElementType, ElementTypeId, Project, TypeData, View, ViewKind};
@@ -237,4 +238,60 @@ impl Command for MarkMove {
         })?;
         Ok(json!({ "plan": plan.0, "view": view.0, "offset": [new.x, new.y] }))
     }
+}
+
+/// Hide the heads at some ends of a section's line in one floor plan:
+/// `ends` are the ends whose head is hidden (`start`, `end`, `both`), or
+/// `none` to show again what the section's mark type draws. The line stays,
+/// other plans still show the heads, and `element_hide_in_view` hides the
+/// whole mark.
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SectionHeadsHide {
+    /// Floor plan id or name.
+    pub plan: Ref,
+    /// The section view (id or name).
+    pub section: Ref,
+    /// The ends whose head is hidden: `start`, `end`, `both` or `none`.
+    pub ends: String,
+}
+
+impl Command for SectionHeadsHide {
+    const NAME: &'static str = "section_heads_hide";
+    const KIND: CommandKind = CommandKind::Edit;
+    fn run(self, s: &mut Session) -> Result<Value> {
+        let p = s.project();
+        let plan = refs::view(p, &self.plan)?;
+        if !p.view(plan).is_some_and(|v| matches!(v.kind, ViewKind::FloorPlan { .. })) {
+            return Err(EngineError::invalid("section heads are drawn in floor plans"));
+        }
+        let section = refs::view(p, &self.section)?;
+        match p.view(section) {
+            Some(v) if v.is_detail() => {
+                return Err(EngineError::invalid("a detail view is marked by its callout, not in plans"));
+            }
+            Some(v) if matches!(v.kind, ViewKind::Section { .. }) => {}
+            _ => return Err(EngineError::invalid("only sections have heads to hide")),
+        }
+        let ends = BubbleEnds::from_code(&self.ends)
+            .ok_or_else(|| EngineError::invalid(format!("ends is start, end, both or none, not {:?}", self.ends)))?;
+        edit(s, t!("tx-section-heads"), |e| {
+            let v = e.view_mut(plan).ok_or_else(|| EngineError::not_found("view"))?;
+            if ends == BubbleEnds::None {
+                v.hidden_section_heads.remove(&section);
+            } else {
+                v.hidden_section_heads.insert(section, ends);
+            }
+            Ok(())
+        })?;
+        Ok(json!({ "plan": plan.0, "section": section.0, "hidden": ends.code() }))
+    }
+}
+
+/// The section heads a floor plan hides, for `view_get` (null for other views).
+pub(crate) fn hidden_section_heads_json(v: &View) -> Value {
+    if !matches!(v.kind, ViewKind::FloorPlan { .. }) {
+        return Value::Null;
+    }
+    v.hidden_section_heads.iter().map(|(id, ends)| json!({"section": id.0, "ends": ends.code()})).collect()
 }

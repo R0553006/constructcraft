@@ -4002,6 +4002,7 @@ category-elevation-mark = ເຄື່ອງໝາຍຮູບດ້ານ
 category-callout-mark = ເຄື່ອງໝາຍລາຍລະອຽດ
 tx-create-view-mark-type = ສ້າງປະເພດເຄື່ອງໝາຍມຸມມອງ
 tx-move-mark = ຍ້າຍເຄື່ອງໝາຍດ້ານ
+tx-section-heads = ຫົວໜ້າຕັດ
 tpl-mark-section = ເຄື່ອງໝາຍຕັດ
 tpl-mark-elevation = ເຄື່ອງໝາຍດ້ານ
 
@@ -4111,6 +4112,8 @@ tag-type-auto = ອັດຕະໂນມັດ
 prop-mark-type = ປະເພດເຄື່ອງໝາຍ
 menu-hide-tag = ເຊື່ອງປ້າຍ
 menu-hide-level = ເຊື່ອງລະດັບຊັ້ນໃນມຸມມອງ
+menu-hide-section-head = ເຊື່ອງຫົວໜ້າຕັດນີ້
+menu-show-section-heads = ສະແດງຫົວໜ້າຕັດ
 menu-reset-level = ຕັ້ງລະດັບຊັ້ນຄືນໃໝ່ໃນມຸມມອງ
 level-heads = ຫົວລະດັບຊັ້ນ
 level-head-type = ປະເພດຫົວລະດັບ

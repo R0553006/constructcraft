@@ -4000,6 +4000,7 @@ category-elevation-mark = 立面マーク
 category-callout-mark = 詳細参照マーク
 tx-create-view-mark-type = ビューマークタイプを作成
 tx-move-mark = 立面マークを移動
+tx-section-heads = 断面記号の頭
 tpl-mark-section = 断面マーク
 tpl-mark-elevation = 立面マーク
 
@@ -4109,6 +4110,8 @@ tag-type-auto = 自動
 prop-mark-type = マークタイプ
 menu-hide-tag = タグを非表示
 menu-hide-level = ビューでレベルを非表示
+menu-hide-section-head = この断面記号の頭を非表示
+menu-show-section-heads = 断面記号の頭を表示
 menu-reset-level = ビューのレベルをリセット
 level-heads = レベル記号
 level-head-type = レベルヘッドのタイプ

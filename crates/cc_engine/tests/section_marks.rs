@@ -108,3 +108,59 @@ fn a_section_head_shows_its_drawing_and_sheet_numbers() {
     assert_eq!(t.iter().filter(|x| *x == "1").count(), 2, "{t:?}");
     assert_eq!(t.iter().filter(|x| Some(*x) == number.as_ref()).count(), 2, "{t:?}");
 }
+
+/// A plan hides the head at one end of a section's line: the line, the
+/// other head and the other plans stay as they were.
+#[test]
+fn a_plan_hides_one_head_of_a_section() {
+    let mut s = Session::default();
+    let plan = first_plan(&mut s);
+    let other = run(&mut s, "view_duplicate", json!({"view": plan.0}));
+    let other = ViewId(other["id"].as_u64().unwrap());
+    let out = run(&mut s, "view_create", json!({"kind": "section", "start": [0.0, 0.0], "end": [10.0, 0.0]}));
+    let section = ViewId(out["id"].as_u64().unwrap());
+    let dashes = |s: &mut Session, plan| texts(s, plan).iter().filter(|t| *t == "–" || *t == "-" || *t == "—").count();
+    let (whole, before) = (mark(&mut s, plan, section), dashes(&mut s, plan));
+    let heads =
+        |s: &mut Session, plan| mark(s, plan, section).shown_heads().map(|(start, _)| start).collect::<Vec<_>>();
+    assert_eq!(heads(&mut s, plan), [true, false]);
+
+    let hide = |ends: &str| json!({"plan": plan.0, "section": section.0, "ends": ends});
+    run(&mut s, "section_heads_hide", hide("start"));
+    assert_eq!(heads(&mut s, plan), [false], "the end's head stays");
+    assert_eq!(heads(&mut s, other), [true, false], "only in this plan");
+    let m = mark(&mut s, plan, section);
+    assert_eq!(m.pieces, whole.pieces, "the line stays");
+    assert_eq!(dashes(&mut s, plan) + 2, before, "the head's texts go");
+    assert!(!m.hits(DVec2::ZERO, 0.0) && m.hits(DVec2::new(10.0, 0.0), 0.0));
+    assert_eq!((m.head_at(DVec2::ZERO, 0.0), m.head_at(DVec2::new(10.0, 0.0), 0.0)), (None, Some(false)));
+    let got = run(&mut s, "view_get", json!({"view": plan.0}));
+    assert_eq!(got["hidden_section_heads"], json!([{"section": section.0, "ends": "start"}]));
+
+    // Kept in the file, undone in one step, shown again.
+    let file = std::env::temp_dir().join(format!("cc-section-heads-{}.ccad", std::process::id()));
+    run(&mut s, "project_save", json!({"path": file}));
+    let mut again = Session::default();
+    run(&mut again, "project_open", json!({"path": file}));
+    let _ = std::fs::remove_file(&file);
+    assert_eq!(heads(&mut again, plan), [false]);
+    run(&mut s, "undo", json!({}));
+    assert_eq!(heads(&mut s, plan), [true, false]);
+    run(&mut s, "section_heads_hide", hide("both"));
+    assert_eq!(heads(&mut s, plan), [] as [bool; 0]);
+    run(&mut s, "section_heads_hide", hide("none"));
+    assert_eq!(heads(&mut s, plan), [true, false]);
+
+    // Only sections, in floor plans, by a known end.
+    for bad in [
+        json!({"plan": section.0, "section": section.0, "ends": "start"}),
+        json!({"plan": plan.0, "section": plan.0, "ends": "start"}),
+        hide("left"),
+    ] {
+        assert!(s.execute("section_heads_hide", bad).is_err());
+    }
+    // The section deleted, the plan forgets it.
+    run(&mut s, "section_heads_hide", hide("end"));
+    run(&mut s, "view_delete", json!({"view": section.0}));
+    assert!(s.project().view(plan).unwrap().hidden_section_heads.is_empty());
+}

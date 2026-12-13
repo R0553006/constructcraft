@@ -49,6 +49,21 @@ impl BubbleEnds {
         matches!(self, BubbleEnds::End | BubbleEnds::Both)
     }
 
+    /// The start, the end, both or neither.
+    pub fn at(start: bool, end: bool) -> Self {
+        match (start, end) {
+            (false, true) => BubbleEnds::End,
+            (true, false) => BubbleEnds::Start,
+            (true, true) => BubbleEnds::Both,
+            (false, false) => BubbleEnds::None,
+        }
+    }
+
+    /// The same ends of the line run the other way.
+    pub fn reversed(self) -> Self {
+        Self::at(self.at_end(), self.at_start())
+    }
+
     /// The name commands use: `end`, `start`, `both`, `none`.
     pub fn code(self) -> &'static str {
         match self {

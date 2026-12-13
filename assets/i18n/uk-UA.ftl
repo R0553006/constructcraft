@@ -4001,6 +4001,7 @@ category-elevation-mark = Позначки фасадів
 category-callout-mark = Позначки виносок
 tx-create-view-mark-type = Створити тип позначки виду
 tx-move-mark = Перемістити позначку фасаду
+tx-section-heads = Головки розрізу
 tpl-mark-section = Позначка розрізу
 tpl-mark-elevation = Позначка фасаду
 
@@ -4110,6 +4111,8 @@ tag-type-auto = Автоматично
 prop-mark-type = Тип маркера
 menu-hide-tag = Сховати позначку
 menu-hide-level = Сховати рівень у виді
+menu-hide-section-head = Сховати цю головку розрізу
+menu-show-section-heads = Показати головки розрізу
 menu-reset-level = Скинути рівень у виді
 level-heads = Позначки рівня
 level-head-type = Тип марки рівня
