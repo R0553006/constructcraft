@@ -56,13 +56,13 @@ impl LevelHeads {
         Self::ALL.into_iter().find(|h| h.code() == code)
     }
 
-    /// Translation key of the choice's name.
-    pub fn key(self) -> &'static str {
-        match self {
-            LevelHeads::End => "level-heads-end",
-            LevelHeads::Start => "level-heads-start",
-            LevelHeads::Both => "level-heads-both",
-            LevelHeads::None => "level-heads-none",
+    /// Heads at the start, the end, both or neither.
+    pub fn at(start: bool, end: bool) -> Self {
+        match (start, end) {
+            (false, true) => LevelHeads::End,
+            (true, false) => LevelHeads::Start,
+            (true, true) => LevelHeads::Both,
+            (false, false) => LevelHeads::None,
         }
     }
 }

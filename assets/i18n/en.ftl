@@ -4124,8 +4124,6 @@ tpl-level-head = Level head
 tx-create-level-head-type = Create Level Head Type
 level-heads-end = At the end (right)
 level-heads-start = At the start (left)
-level-heads-both = At both ends
-level-heads-none = None
 
 pipe-series-br-cobre-a = Copper tube class A
 pipe-series-br-cobre-e = Copper tube class E

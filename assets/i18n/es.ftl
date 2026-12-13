@@ -4124,8 +4124,6 @@ tpl-level-head = Cabeza de nivel
 tx-create-level-head-type = Crear tipo de cabeza de nivel
 level-heads-end = Al final (derecha)
 level-heads-start = Al inicio (izquierda)
-level-heads-both = En ambos extremos
-level-heads-none = Ninguna
 
 pipe-series-br-cobre-a = Tubo de cobre clase A
 pipe-series-br-cobre-e = Tubo de cobre clase E

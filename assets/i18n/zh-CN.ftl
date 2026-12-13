@@ -4124,8 +4124,6 @@ tpl-level-head = 标高标头
 tx-create-level-head-type = 创建标高标头类型
 level-heads-end = 在终点（右）
 level-heads-start = 在起点（左）
-level-heads-both = 两端
-level-heads-none = 无
 
 pipe-series-br-cobre-a = A 级铜管
 pipe-series-br-cobre-e = E 级铜管

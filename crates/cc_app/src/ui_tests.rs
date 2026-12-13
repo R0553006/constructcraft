@@ -10834,6 +10834,18 @@ fn level_line_ends_without_a_head_are_dragged_by_a_grip() {
         crate::tools::handle(ui, &resp, &painter, state, &v, &xf, &drawing);
     });
     h.run();
+    let click = |h: &mut Harness<'static, AppState>, at: Pos2, button: PointerButton| {
+        for pressed in [true, false] {
+            let press = Event::PointerButton { pos: at, button, pressed, modifiers: Modifiers::NONE };
+            h.input_mut().events.extend([Event::PointerMoved(at), press]);
+            h.run();
+        }
+    };
+    let level = first.level;
+    let on_line = move |h: &mut Harness<'static, AppState>| {
+        let a = h.state_mut().drawing(view).unwrap().levels[0].a;
+        xf.to_screen(a) + vec2(10.0, 0.0)
+    };
     let drag = |h: &mut Harness<'static, AppState>, by: f32, modifiers: Modifiers| {
         let from = xf.to_screen(h.state_mut().drawing(view).unwrap().levels[0].a);
         let button = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers };
@@ -10851,6 +10863,18 @@ fn level_line_ends_without_a_head_are_dragged_by_a_grip() {
     };
     let near = |a: f64, b: f64| (a - b).abs() < 1e-4;
     let depth = h.state().session.doc.undo_depth();
+
+    // Not selected, the level has no grip: the drag moves nothing.
+    drag(&mut h, -40.0, Modifiers::NONE);
+    assert_eq!(lines(h.state_mut()), before);
+    // A click beside it lets go of it, one on its line selects it.
+    let at = on_line(&mut h);
+    click(&mut h, at, PointerButton::Primary);
+    assert_eq!(h.state().level_selection, Some((view, level)));
+    click(&mut h, at + vec2(0.0, 30.0), PointerButton::Primary);
+    assert_eq!(h.state().level_selection, None);
+    click(&mut h, at, PointerButton::Primary);
+    assert_eq!((h.state().level_selection, h.state().selection.len()), (Some((view, level)), 0));
 
     // 40 points (2 m) to the left: every line, one undo step.
     drag(&mut h, -40.0, Modifiers::NONE);
@@ -10880,6 +10904,25 @@ fn level_line_ends_without_a_head_are_dragged_by_a_grip() {
     drag(&mut h, 290.0, Modifiers::NONE);
     let short = lines(h.state_mut());
     assert!(short.iter().all(|(a, b)| b - a > 1.0 && b - a < 1.3), "{short:?}");
+
+    // The menu's tick boxes show and hide the head of each end.
+    let heads = |h: &Harness<'static, AppState>| {
+        let v = h.state().project().view(view).unwrap();
+        v.level_heads.get(&level).copied().unwrap_or_default().heads
+    };
+    use cc_core::level_head::LevelHeads;
+    let (left, right) = (t!("level-heads-start"), t!("level-heads-end"));
+    for (tick, then) in
+        [(&right, LevelHeads::None), (&left, LevelHeads::Start), (&right, LevelHeads::Both), (&left, LevelHeads::End)]
+    {
+        let at = on_line(&mut h);
+        click(&mut h, at, PointerButton::Secondary);
+        h.get_by_label(tick).click();
+        h.run();
+        h.run();
+        assert_eq!(heads(&h), then);
+        assert_eq!(h.state().level_selection, Some((view, level)), "the level stays selected");
+    }
 
     // A head put at both ends takes the grips away.
     let levels = ids.iter().map(|l| cc_engine::Ref::Id(l.0)).collect();

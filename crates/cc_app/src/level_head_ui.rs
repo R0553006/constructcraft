@@ -1,13 +1,15 @@
-//! Levels in elevations and sections on the canvas (issue #453): a level's
+//! Levels in elevations and sections on the canvas (issue #453): a click on
+//! a level's head, or on its line where no element lies under the pointer,
+//! selects the level in that view, which shows its grips. A level's
 //! head is dragged up or down off its line with an
 //! elbow, so the heads of levels close together do not overlap (dropped
 //! near the line it goes back onto it); the elbow's kink is dragged along
 //! the line; dragged sideways, the head stretches the line's end, and the
 //! ends of the levels aligned with it above and below go along (Shift or
-//! Alt drags the one end alone). An end without a head has a grip instead,
+//! Alt drags the one end alone). An end of the selected level without a head has a grip instead,
 //! which moves that end of every level's line by the same distance (Alt:
 //! that one line's alone). A right click on a level's line or head opens
-//! its menu: hide it in the view, choose the ends that carry a head and the
+//! its menu: hide it in the view, tick the ends that carry a head, choose the
 //! level head type, edit the type, or put it back as by default. Every
 //! change is one `level_head_set` (or `level_set` for the type).
 
@@ -306,6 +308,40 @@ pub fn drag_end(
     }
 }
 
+/// The level selected in `view`, unless something else is selected since.
+pub fn selected(state: &AppState, view: ViewId) -> Option<LevelId> {
+    let other = !state.selection.is_empty() || state.section_selection.is_some() || state.crop_selection.is_some();
+    state.level_selection.filter(|(v, _)| *v == view && !other).map(|(_, level)| level)
+}
+
+/// Select `level` in `view`, in place of what was selected.
+pub fn select(state: &mut AppState, view: ViewId, level: LevelId) {
+    state.selection.clear();
+    state.section_selection = None;
+    state.crop_selection = None;
+    state.level_selection = Some((view, level));
+}
+
+/// The level a click at `w` selects: the one whose head is there, else the
+/// one whose line is, where no element is (the edges of floors run along it).
+pub fn clicked(drawing: &Drawing2D, w: DVec2, xf: &Xf) -> Option<LevelId> {
+    let tol = PICK_PX / xf.scale.max(1e-9);
+    let (level, head) = drawing.level_at(w, tol)?;
+    (head.is_some() || drawing.hit_test(w, tol).is_none()).then_some(level)
+}
+
+/// A level's line and the boxes of its heads, over the drawing.
+pub fn outline(painter: &Painter, xf: &Xf, drawing: &Drawing2D, level: LevelId, color: egui::Color32) {
+    let Some(l) = drawing.levels.iter().find(|l| l.level == level) else { return };
+    let s = Stroke::new(2.0, color);
+    painter.line_segment([xf.to_screen(l.a), xf.to_screen(l.b)], s);
+    for h in &l.heads {
+        let size = (h.half * 2.0 * xf.scale).as_vec2().to_array().into();
+        let rect = egui::Rect::from_center_size(xf.to_screen(h.center), size);
+        painter.rect_stroke(rect, 2.0, Stroke::new(1.0, color), egui::StrokeKind::Middle);
+    }
+}
+
 /// The level a right click at `w` falls on: on its head or near its line.
 pub fn picked(drawing: &Drawing2D, w: DVec2, xf: &Xf) -> Option<LevelId> {
     drawing.level_at(w, PICK_PX / xf.scale.max(1e-9)).map(|(level, _)| level)
@@ -325,11 +361,13 @@ pub fn menu(resp: &Response, state: &mut AppState) {
         }
         ui.separator();
         ui.label(t!("level-heads"));
-        for heads in LevelHeads::ALL {
-            if ui.radio(current.heads == heads, crate::i18n::tr(heads.key())).clicked() {
-                command = Some(LevelHeadSet { heads: Some(heads.code().to_string()), ..set(view, level) });
-                ui.close();
-            }
+        let (mut left, mut right) = (current.heads.at_start(), current.heads.at_end());
+        let ticked = ui.checkbox(&mut left, t!("level-heads-start")).changed()
+            | ui.checkbox(&mut right, t!("level-heads-end")).changed();
+        if ticked {
+            let heads = Some(LevelHeads::at(left, right).code().to_string());
+            command = Some(LevelHeadSet { heads, ..set(view, level) });
+            ui.close();
         }
         ui.separator();
         // The level head type, which picks the head's family.

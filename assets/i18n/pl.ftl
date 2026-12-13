@@ -4124,8 +4124,6 @@ tpl-level-head = Główka poziomu
 tx-create-level-head-type = Utwórz typ główki poziomu
 level-heads-end = Na końcu (prawa)
 level-heads-start = Na początku (lewa)
-level-heads-both = Na obu końcach
-level-heads-none = Brak
 
 pipe-series-br-cobre-a = Rura miedziana klasy A
 pipe-series-br-cobre-e = Rura miedziana klasy E

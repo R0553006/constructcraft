@@ -4845,8 +4845,22 @@ fn annotation_handles(
     if let Some((_, at)) = grip {
         painter.circle(at, 4.5, Color32::WHITE, Stroke::new(1.5, HIGHLIGHT));
     }
-    // The grips of the level lines' ends without a head.
-    let ends = if levels_ok { crate::level_head_ui::end_grips(drawing) } else { Vec::new() };
+    // The selected level, with the grips of its line's ends without a head.
+    let levels_pick = levels_ok && state.tool == Tool::Select;
+    let level = crate::level_head_ui::selected(state, view_id).filter(|_| levels_pick);
+    let mut ends = Vec::new();
+    if let Some(level) = level {
+        crate::level_head_ui::outline(painter, xf, drawing, level, HIGHLIGHT);
+        ends = crate::level_head_ui::end_grips(drawing);
+        ends.retain(|g| g.level == level);
+    }
+    // The level a click would select.
+    if levels_pick
+        && let Some(over) = raw.and_then(|w| crate::level_head_ui::clicked(drawing, w, xf))
+        && level != Some(over)
+    {
+        crate::level_head_ui::outline(painter, xf, drawing, over, HIGHLIGHT.gamma_multiply(0.7));
+    }
     crate::level_head_ui::show_end_grips(ui, resp, painter, xf, &ends);
     let on_grip = |p: Pos2| grip.filter(|(_, at)| at.distance(p) <= 7.0).map(|(t, _)| t);
     let handle_at = |state: &AppState, p: Pos2| -> Option<Drag> {
@@ -4886,8 +4900,32 @@ fn annotation_handles(
     if resp.drag_started_by(egui::PointerButton::Primary) {
         let origin = ui.input(|i| i.pointer.press_origin()).unwrap_or_default();
         let drag = on_grip(origin).map(|tag| Drag::TagRotate { tag }).or_else(|| handle_at(state, origin));
+        // A head dragged selects its level; a drag off the levels lets go of it.
+        match &drag {
+            Some(Drag::LevelHead { level, .. }) if levels_pick => {
+                crate::level_head_ui::select(state, view_id, *level);
+            }
+            Some(Drag::LevelEnd { .. }) => {}
+            _ => state.level_selection = None,
+        }
         if drag.is_some() {
             state.interaction.drag = drag;
+            return true;
+        }
+    }
+
+    // A click on a level's head or line selects it; one elsewhere lets go of it.
+    if resp.clicked() {
+        let on_end = resp.hover_pos().is_some_and(|p| crate::level_head_ui::end_grip_at(&ends, p, xf).is_some());
+        if on_end {
+            return true;
+        }
+        // With Ctrl or Shift the click adds to the elements selected.
+        let adds = ui.input(|i| i.modifiers.command || i.modifiers.shift) && !state.selection.is_empty();
+        let hit = raw.filter(|_| levels_pick && !adds).and_then(|w| crate::level_head_ui::clicked(drawing, w, xf));
+        state.level_selection = None;
+        if let Some(level) = hit {
+            crate::level_head_ui::select(state, view_id, level);
             return true;
         }
     }
@@ -4906,6 +4944,10 @@ fn annotation_handles(
         let level = raw.filter(|_| levels_ok && picked.is_none() && fitting.is_none());
         state.interaction.level_menu =
             level.and_then(|w| crate::level_head_ui::picked(drawing, w, xf)).map(|l| (view_id, l));
+        // Its menu is open: the level shows as selected.
+        if let Some((view, level)) = state.interaction.level_menu.filter(|_| levels_pick) {
+            crate::level_head_ui::select(state, view, level);
+        }
     }
     crate::level_head_ui::menu(resp, state);
     if let Some((view, id)) = state.interaction.tag_menu {

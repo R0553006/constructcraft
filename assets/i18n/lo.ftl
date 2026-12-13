@@ -4126,8 +4126,6 @@ tpl-level-head = ຫົວລະດັບ
 tx-create-level-head-type = ສ້າງປະເພດຫົວລະດັບ
 level-heads-end = ຢູ່ປາຍ (ຂວາ)
 level-heads-start = ຢູ່ຕົ້ນ (ຊ້າຍ)
-level-heads-both = ຢູ່ທັງສອງປາຍ
-level-heads-none = ບໍ່ມີ
 
 pipe-series-br-cobre-a = ທໍ່ທອງແດງ ຊັ້ນ A
 pipe-series-br-cobre-e = ທໍ່ທອງແດງ ຊັ້ນ E

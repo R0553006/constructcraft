@@ -2,6 +2,9 @@
 Newest entries at the top. Bump the version on every merge into construct-craft-dev.
 Tag each entry with its area, e.g. [UI], [Export], [Core].
 
+## 1.15.0 – 2026-12-13
+- [UI] Levels are selected in elevations and sections by a click on their head or line (where the line runs over an element, the element is taken). The grips of a level line's ends show only while that level is selected. The level's right-click menu has a tick box for the head at each end, in place of the four choices.
+
 ## 1.14.0 – 2026-12-13
 - [UI] In elevations and sections, an end of a level line without a head has a grip. Dragging it moves that end of every level line in the view, so they stay aligned; with ALT only that one line moves. ALT also moves a level head's end alone, as Shift did.
 

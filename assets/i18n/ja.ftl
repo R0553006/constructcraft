@@ -4124,8 +4124,6 @@ tpl-level-head = レベルヘッド
 tx-create-level-head-type = レベルヘッドのタイプを作成
 level-heads-end = 終点（右）
 level-heads-start = 始点（左）
-level-heads-both = 両端
-level-heads-none = なし
 
 pipe-series-br-cobre-a = 銅管 クラス A
 pipe-series-br-cobre-e = 銅管 クラス E

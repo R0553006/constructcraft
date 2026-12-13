@@ -4124,8 +4124,6 @@ tpl-level-head = Ebenenkopf
 tx-create-level-head-type = Ebenenkopf-Typ erstellen
 level-heads-end = Am Ende (rechts)
 level-heads-start = Am Anfang (links)
-level-heads-both = An beiden Enden
-level-heads-none = Keine
 
 pipe-series-br-cobre-a = Kupferrohr Klasse A
 pipe-series-br-cobre-e = Kupferrohr Klasse E

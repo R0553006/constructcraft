@@ -247,6 +247,9 @@ pub struct AppState {
     /// View whose mark is selected: a section's in a plan (see
     /// [`crate::section_mark`]) or a callout's (see [`crate::callout_ui`]).
     pub section_selection: Option<ViewId>,
+    /// Level whose line is selected in an elevation or a section, with that
+    /// view (see [`crate::level_head_ui`]).
+    pub level_selection: Option<(ViewId, LevelId)>,
     /// View whose crop region is picked (its edge grips show; see [`crate::crop_ui`]).
     pub crop_selection: Option<ViewId>,
     /// Status bar message.
@@ -413,6 +416,7 @@ impl AppState {
             browser_search: String::new(),
             sheet_selection: None,
             section_selection: None,
+            level_selection: None,
             crop_selection: None,
             message: String::new(),
             live_clients: 0,
@@ -599,6 +603,9 @@ impl AppState {
             }
             if self.section_selection.is_some_and(|v| project.view(v).is_none()) {
                 self.section_selection = None;
+            }
+            if self.level_selection.is_some_and(|(v, l)| project.view(v).is_none() || project.level(l).is_none()) {
+                self.level_selection = None;
             }
             if self.crop_selection.is_some_and(|v| project.view(v).is_none()) {
                 self.crop_selection = None;

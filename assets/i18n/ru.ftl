@@ -4124,8 +4124,6 @@ tpl-level-head = Марка уровня
 tx-create-level-head-type = Создать тип марки уровня
 level-heads-end = В конце (справа)
 level-heads-start = В начале (слева)
-level-heads-both = На обоих концах
-level-heads-none = Нет
 
 pipe-series-br-cobre-a = Медная труба, класс A
 pipe-series-br-cobre-e = Медная труба, класс E
