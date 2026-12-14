@@ -1353,6 +1353,7 @@ impl UiCommand {
             Save => "Ctrl+S",
             SaveAs => "Ctrl+Shift+S",
             CloseProject => "Ctrl+W",
+            ExportPdf => "Ctrl+P",
             Undo => "Ctrl+Z",
             Redo => "Ctrl+Y",
             Place(Category::Wall) => "WA",

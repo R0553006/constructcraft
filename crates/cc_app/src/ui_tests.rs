@@ -11295,3 +11295,23 @@ fn tab_steps_to_an_upright_section_mark() {
     assert_eq!(heads(&mut h), [true, false]);
     assert_eq!(h.state().session.doc.undo_depth(), depth + 1);
 }
+
+/// Ctrl+P is Export PDF: without a sheet open it says one is needed (and
+/// Ctrl+Shift+P stays the command palette).
+#[test]
+fn ctrl_p_exports_the_open_sheet() {
+    use crate::commands::UiCommand;
+    assert_eq!(UiCommand::ExportPdf.default_shortcut(), Some("Ctrl+P"));
+    let mut state = sample_state();
+    state.active_view = state.project().views.values().find(|v| v.is_plan()).map(|v| v.id);
+    let mut h = themed_harness(state, egui::vec2(300.0, 200.0), egui::Theme::Light, |ui, state| {
+        crate::app::shortcuts(ui.ctx(), state);
+    });
+    h.run();
+    h.key_press_modifiers(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::P);
+    h.run();
+    assert_ne!(h.state().message, t!("hint-export-sheet"));
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::P);
+    h.run();
+    assert_eq!(h.state().message, t!("hint-export-sheet"));
+}

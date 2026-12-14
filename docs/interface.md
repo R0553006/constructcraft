@@ -135,6 +135,7 @@ The engine's file commands (`project_open`, `project_save`, `ifc_import`, `ifc_e
 | Ctrl+F1 | Collapse / expand the ribbon |
 | Ctrl+, | Preferences |
 | Ctrl+N / Ctrl+O / Ctrl+S / Ctrl+Shift+S / Ctrl+W | New / Open / Save / Save as / Close project |
+| Ctrl+P | Export the open sheet as PDF |
 | Ctrl+Z / Ctrl+Y | Undo / Redo |
 | Ctrl+X / Ctrl+C / Ctrl+V | Cut / Copy / Paste |
 | Delete | Delete the selection (Backspace too, in the Select tool: a Mac keyboard has no Delete key) |

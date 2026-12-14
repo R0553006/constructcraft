@@ -135,6 +135,7 @@ Os comandos de arquivo do motor (`project_open`, `project_save`, `ifc_import`, `
 | Ctrl+F1 | Recolher / expandir o ribbon |
 | Ctrl+, | Preferências |
 | Ctrl+N / Ctrl+O / Ctrl+S / Ctrl+Shift+S / Ctrl+W | Novo / Abrir / Salvar / Salvar como / Fechar projeto |
+| Ctrl+P | Exportar a folha aberta em PDF |
 | Ctrl+Z / Ctrl+Y | Desfazer / Refazer |
 | Ctrl+X / Ctrl+C / Ctrl+V | Recortar / Copiar / Colar |
 | Delete | Excluir a seleção (Backspace também, na ferramenta Selecionar: o teclado do Mac não tem a tecla Delete) |

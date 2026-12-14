@@ -275,6 +275,8 @@ pub(crate) fn shortcuts(ctx: &egui::Context, state: &mut AppState) {
     if state.show_home || !state.project_open {
         return;
     }
+    // Ctrl+Shift+P, the command palette, was taken above.
+    let print = ctx.input_mut(|i| cmd(i, Key::P));
     // Over the graph editor, its keys go to the graph.
     if crate::graph_ui::keys(ctx, state, undo, redo, save, save_as) {
         return;
@@ -299,6 +301,14 @@ pub(crate) fn shortcuts(ctx: &egui::Context, state: &mut AppState) {
         actions::save(state, true);
     } else if save {
         actions::save(state, false);
+    }
+
+    if print {
+        let export = crate::commands::UiCommand::ExportPdf;
+        match export.unavailable(state) {
+            Some(why) => state.message = why,
+            None => crate::commands::run(state, ctx, export),
+        }
     }
 
     // Plain keys only when no text field has focus.
