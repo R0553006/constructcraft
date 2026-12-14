@@ -4096,6 +4096,7 @@ mark-arrow-filled = Wypełniona
 mark-arrow-narrow = Wąska
 mark-arrow-open = Otwarta
 mark-arrow-none = Brak
+mark-arrow-45 = Strzałka 45°
 mark-arrow-color = Kolor strzałki
 mark-heads = Główki
 mark-line-weight = Grubość linii przekroju

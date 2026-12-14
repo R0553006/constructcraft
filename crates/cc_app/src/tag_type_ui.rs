@@ -484,6 +484,9 @@ fn mark_sections(ui: &mut Ui, state: &mut AppState, tid: ElementTypeId, kind: Ma
         let arrows = [MarkArrow::Filled, MarkArrow::Narrow, MarkArrow::Open, MarkArrow::None];
         let options: Vec<_> = arrows.iter().map(|a| (*a, arrow_label(*a))).collect();
         combo_row(ui, &mut edits, &t!("mark-arrow"), ("mark-arrow", tid.0), &mut s.arrow, &options);
+        if matches!(s.arrow, MarkArrow::Filled | MarkArrow::Open) {
+            check_row(ui, &mut edits, &t!("mark-arrow-45"), &mut s.arrow_45);
+        }
         color_row(ui, &mut edits, &t!("mark-arrow-color"), &mut s.arrow_color);
         if kind == MarkKind::Section {
             let options: Vec<_> = BubbleEnds::ALL.iter().map(|e| (*e, ends_label(*e))).collect();

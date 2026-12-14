@@ -4096,6 +4096,7 @@ mark-arrow-filled = Cheia
 mark-arrow-narrow = Estreita
 mark-arrow-open = Aberta
 mark-arrow-none = Nenhuma
+mark-arrow-45 = Seta de 45°
 mark-arrow-color = Cor da seta
 mark-heads = Cabeças
 mark-line-weight = Espessura da linha de corte

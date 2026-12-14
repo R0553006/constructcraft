@@ -147,6 +147,11 @@ pub struct MarkStyle {
     /// A text beside the head, below and to its right.
     pub label: MarkText,
     pub arrow: MarkArrow,
+    /// The wide triangle's sides at 45° to its base, touching a round head,
+    /// instead of the flatter triangle plans always drew (a field of its
+    /// own, so programs that do not know it still read the file).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub arrow_45: bool,
     /// The ends of a section line with a head.
     pub heads: BubbleEnds,
     /// Pen weight of a section line, paper millimeters.
@@ -180,6 +185,7 @@ impl Default for MarkStyle {
             bottom: MarkText { text: "{Sheet}".into(), size: SECTION_SHEET_MM },
             label: MarkText::empty(2.5),
             arrow: MarkArrow::Filled,
+            arrow_45: false,
             heads: BubbleEnds::Both,
             line_weight: 0.7,
             line_pattern: LinePattern::DashDot,
@@ -216,6 +222,14 @@ impl MarkStyle {
             n += 1;
         }
         n + self.font.repair()
+    }
+
+    /// The wide triangle's half base and its tip's distance from the head's
+    /// center, in head radii.
+    pub fn arrow_reach(&self) -> (f64, f64) {
+        use std::f64::consts::SQRT_2;
+        let wide = matches!(self.arrow, MarkArrow::Filled | MarkArrow::Open);
+        if self.arrow_45 && wide { (SQRT_2, SQRT_2) } else { (2.0, 1.4) }
     }
 
     /// The pen of a section line: weight (paper mm), color (`None`: the

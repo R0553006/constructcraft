@@ -2,6 +2,9 @@
 Newest entries at the top. Bump the version on every merge into construct-craft-dev.
 Tag each entry with its area, e.g. [UI], [Export], [Core].
 
+## 1.23.0 – 2026-12-14
+- [UI] Section mark types have a *45° arrow* tick box (Type Properties, *Graphics*): the sides of a filled or open arrow stand at 45° to the section line and touch the circle. Off by default, so existing marks look as before.
+
 ## 1.22.0 – 2026-12-14
 - [Export] Ctrl+P exports the open sheet as PDF; in other views the status bar says to open a sheet.
 

@@ -4096,6 +4096,7 @@ mark-arrow-filled = 塗りつぶし
 mark-arrow-narrow = 細い
 mark-arrow-open = 白抜き
 mark-arrow-none = なし
+mark-arrow-45 = 45°の矢印
 mark-arrow-color = 矢印の色
 mark-heads = ヘッド
 mark-line-weight = 断面線の太さ

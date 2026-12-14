@@ -103,7 +103,8 @@ pub(crate) fn check_style(p: &Project, style: &MarkStyle) -> Result<()> {
 /// `{Number}` (the drawing's number on its sheet, else a dash),
 /// `{Sheet}` (its sheet's number, else a dash), `{Name}` and `{Letter}`
 /// (the last word of the name), `arrow` (`Filled`, `Narrow`, `Open`,
-/// `None`), `heads` (the ends of a section line with a head: `End`,
+/// `None`), `arrow_45` (true: the sides of a `Filled` or `Open` arrow at
+/// 45° to the section line, touching a round head), `heads` (the ends of a section line with a head: `End`,
 /// `Start`, `Both`, `None`), `line_weight` (mm), `line_pattern` (the
 /// section line's dashes: `solid`, `dash`, `short_dash`, `dot`, `dash_dot`,
 /// the default), `line_style` (a line style the section line is drawn with,

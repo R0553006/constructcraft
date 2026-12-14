@@ -4098,6 +4098,7 @@ mark-arrow-filled = ທຶບ
 mark-arrow-narrow = ແຄບ
 mark-arrow-open = ເປີດ
 mark-arrow-none = ບໍ່ມີ
+mark-arrow-45 = ລູກສອນ 45°
 mark-arrow-color = ສີລູກສອນ
 mark-heads = ຫົວ
 mark-line-weight = ຄວາມໜາເສັ້ນໜ້າຕັດ

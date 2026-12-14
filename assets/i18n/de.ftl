@@ -4096,6 +4096,7 @@ mark-arrow-filled = Gefüllt
 mark-arrow-narrow = Schmal
 mark-arrow-open = Offen
 mark-arrow-none = Keiner
+mark-arrow-45 = 45°-Pfeil
 mark-arrow-color = Pfeilfarbe
 mark-heads = Köpfe
 mark-line-weight = Stärke der Schnittlinie

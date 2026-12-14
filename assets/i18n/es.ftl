@@ -4096,6 +4096,7 @@ mark-arrow-filled = Rellena
 mark-arrow-narrow = Estrecha
 mark-arrow-open = Abierta
 mark-arrow-none = Ninguna
+mark-arrow-45 = Flecha de 45°
 mark-arrow-color = Color de la flecha
 mark-heads = Cabezas
 mark-line-weight = Grosor de la línea de sección

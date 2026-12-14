@@ -4096,6 +4096,7 @@ mark-arrow-filled = Filled
 mark-arrow-narrow = Narrow
 mark-arrow-open = Open
 mark-arrow-none = None
+mark-arrow-45 = 45° arrow
 mark-arrow-color = Arrow color
 mark-heads = Heads
 mark-line-weight = Section line weight

@@ -4097,6 +4097,7 @@ mark-arrow-filled = Заповнена
 mark-arrow-narrow = Вузька
 mark-arrow-open = Відкрита
 mark-arrow-none = Немає
+mark-arrow-45 = Стрілка 45°
 mark-arrow-color = Колір стрілки
 mark-heads = Голівки
 mark-line-weight = Товщина лінії розрізу

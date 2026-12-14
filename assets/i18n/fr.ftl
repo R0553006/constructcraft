@@ -4096,6 +4096,7 @@ mark-arrow-filled = Pleine
 mark-arrow-narrow = Étroite
 mark-arrow-open = Ouverte
 mark-arrow-none = Aucune
+mark-arrow-45 = Flèche à 45°
 mark-arrow-color = Couleur de la flèche
 mark-heads = Têtes
 mark-line-weight = Épaisseur de la ligne de coupe

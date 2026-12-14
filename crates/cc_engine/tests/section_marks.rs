@@ -305,3 +305,37 @@ fn elevations_and_sections_show_the_sections_that_cross_them() {
     run(&mut s, "view_graphics_set", set);
     assert!(listed(&mut s, south).is_empty());
 }
+
+#[test]
+fn a_45_degree_arrow_touches_the_circle() {
+    let mut s = Session::default();
+    let plan = first_plan(&mut s);
+    run(&mut s, "view_set", json!({"view": plan.0, "scale": 100}));
+    let out = run(&mut s, "view_create", json!({"kind": "section", "start": [0.0, 0.0], "end": [10.0, 0.0]}));
+    let section = ViewId(out["id"].as_u64().unwrap());
+    let arrow = |s: &mut Session| -> Vec<DVec2> {
+        let d = s.drawing(plan).unwrap();
+        let fills = d.prims.iter().filter_map(|p| match p {
+            Prim::Fill { pts, .. } if pts.len() == 3 => Some(pts.clone()),
+            _ => None,
+        });
+        fills.min_by(|a, b| a[1].x.total_cmp(&b[1].x)).expect("an arrow")
+    };
+    // By default the triangle is twice the circle wide and 1.4 radii high.
+    let t = arrow(&mut s);
+    assert!((t[0].distance(t[2]) - 2.4).abs() < 1e-9 && (t[1].length() - 0.84).abs() < 1e-9, "{t:?}");
+
+    let types = run(&mut s, "types_list", json!({"category": "viewmark"}));
+    let id = types.as_array().unwrap()[0]["id"].clone();
+    run(&mut s, "type_set", json!({"type": id, "params": {"style": {"arrow_45": true}}}));
+    let t = arrow(&mut s);
+    for base in [t[0], t[2]] {
+        let side = t[1] - base;
+        assert!((side.x.abs() - side.y.abs()).abs() < 1e-9, "45 degrees: {t:?}");
+        // The circle's center is a radius (0.6 m) away from the side.
+        assert!((side.normalize().perp_dot(-base).abs() - 0.6).abs() < 1e-9, "{t:?}");
+    }
+    // The section line starts at the narrower base.
+    let m = mark(&mut s, plan, section);
+    assert!((m.pieces[0].0.x - 0.6 * std::f64::consts::SQRT_2).abs() < 1e-9, "{:?}", m.pieces);
+}

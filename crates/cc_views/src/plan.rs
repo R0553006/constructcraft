@@ -369,7 +369,8 @@ fn draw_head(
     let [ar, ag, ab] = style.arrow_color.or(style.color).unwrap_or([ink_r, ink_g, ink_b]);
     let pen = style.color.map(|color| crate::Pen { color: Some(color), ..Default::default() });
     let side = look.perp();
-    let wide = vec![c + side * (2.0 * r), c + look * 1.4 * r, c - side * (2.0 * r)];
+    let (base, tip) = style.arrow_reach();
+    let wide = vec![c + side * (base * r), c + look * tip * r, c - side * (base * r)];
     match style.arrow {
         MarkArrow::Filled => d.fill(wide, [ar, ag, ab, 255], None),
         MarkArrow::Open => {
@@ -1714,9 +1715,9 @@ pub(crate) fn upright_section_marks(
         }
         let Some(style) = project.mark_style(v) else { continue };
         let r = head_radius(&style, view.scale);
-        // A wide arrow's base runs along the line, twice the circle wide.
+        // A wide arrow's base runs along the line, past the circle.
         let wide = matches!(style.arrow, MarkArrow::Filled | MarkArrow::Open);
-        let reach = UPRIGHT_GAP_MM * mm + if wide { 2.0 * r } else { r };
+        let reach = UPRIGHT_GAP_MM * mm + if wide { style.arrow_reach().0 * r } else { r };
         let inside = |c: cc_core::CropBox| (c.min.y + reach, c.max.y - reach);
         // By themselves the heads stay inside the crop.
         let (low, high) = (lo.y - reach, hi.y + reach);
@@ -1886,8 +1887,8 @@ fn section_mark(
     (style, fields): (&MarkStyle, &MarkFields),
 ) -> crate::SectionHandle {
     let r = head_radius(style, scale);
-    // The triangle's base runs along the line, twice the circle wide.
-    let half_base = 2.0 * r;
+    // The triangle's base runs along the line, past the circle.
+    let half_base = style.arrow_reach().0 * r;
     let pieces = section_pieces(start, end, segments, half_base);
     let (weight, color, pattern) = style.line_pen(&project.line_styles);
     let pen = crate::Pen { weight: Some(weight), color, pattern: Some(pattern), ..Default::default() };

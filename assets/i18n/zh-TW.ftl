@@ -4096,6 +4096,7 @@ mark-arrow-filled = 實心
 mark-arrow-narrow = 窄
 mark-arrow-open = 空心
 mark-arrow-none = 無
+mark-arrow-45 = 45° 箭頭
 mark-arrow-color = 箭頭顏色
 mark-heads = 標頭
 mark-line-weight = 剖面線線寬

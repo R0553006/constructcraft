@@ -4096,6 +4096,7 @@ mark-arrow-filled = Piena
 mark-arrow-narrow = Stretta
 mark-arrow-open = Aperta
 mark-arrow-none = Nessuna
+mark-arrow-45 = Freccia a 45°
 mark-arrow-color = Colore della freccia
 mark-heads = Teste
 mark-line-weight = Spessore della linea di sezione

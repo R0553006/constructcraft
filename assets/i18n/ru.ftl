@@ -4096,6 +4096,7 @@ mark-arrow-filled = Залитая
 mark-arrow-narrow = Узкая
 mark-arrow-open = Открытая
 mark-arrow-none = Нет
+mark-arrow-45 = Стрелка 45°
 mark-arrow-color = Цвет стрелки
 mark-heads = Кружки
 mark-line-weight = Толщина линии
