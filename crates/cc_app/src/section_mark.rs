@@ -1,18 +1,21 @@
 //! Section marks in plans, elevations and sections: picked with the Select tool, moved by dragging,
 //! their ends and the pieces of a split line dragged by their handles,
 //! flipped with Space (through `view_set`). In elevations and sections, where
-//! a mark stands upright, a drag moves the section sideways. A right click on a
+//! a mark stands upright, a drag moves the section sideways, the handles
+//! change the line in that view alone (`section_line_set`) and Tab steps to a
+//! line over elements ([`crate::preselect`]). A right click on a
 //! head hides it in the view, one where a hidden head was shows it again
 //! (`section_heads_hide`), as does the view's menu for the nearest one.
 
 use crate::paint::{HIGHLIGHT, PREVIEW, Xf};
+use crate::preselect::Candidate;
 use crate::state::AppState;
 use crate::t;
 use crate::tools::Drag;
 use cc_core::grid::BubbleEnds;
 use cc_core::{ViewId, ViewKind};
 use cc_engine::Ref;
-use cc_engine::commands::view_marks::SectionHeadsHide;
+use cc_engine::commands::view_marks::{SectionHeadsHide, SectionLineSet};
 use cc_views::{Drawing2D, SectionHandle};
 use egui::{Color32, Painter, Pos2, Response, Stroke, Ui};
 use glam::DVec2;
@@ -38,6 +41,24 @@ fn pick<'a>(state: &AppState, drawing: &'a Drawing2D, w: DVec2, tol: f64) -> Opt
                 || s.shown_heads().any(|(_, c)| c.distance(w) <= s.radius + tol)
                 || *free.get_or_insert_with(|| drawing.hit_test(w, tol).is_none()))
     })
+}
+
+/// The section mark a click takes: in plans the one under `w`, upright ones
+/// as the pre-selection says (a head, a line over no element, or the one Tab
+/// stepped to).
+fn clicked<'a>(state: &AppState, drawing: &'a Drawing2D, w: DVec2, tol: f64) -> Option<&'a SectionHandle> {
+    if let Some(Candidate::Section(view)) = state.interaction.tab.current {
+        return drawing.sections.iter().find(|s| s.upright && s.view == view);
+    }
+    drawing.section_at(w, tol).filter(|s| !s.upright)
+}
+
+/// The ends of `s` with no head in `view` that its menu can show: those
+/// hidden there and, of an upright mark, those its mark type leaves out.
+fn missing_heads(state: &AppState, view: ViewId, s: &SectionHandle) -> BubbleEnds {
+    let hidden = hidden_heads(state, view, s.view);
+    let out = |typed: bool| s.upright && !typed;
+    BubbleEnds::at(hidden.at_start() || out(s.typed.at_start()), hidden.at_end() || out(s.typed.at_end()))
 }
 
 /// How far a section moves in plan when its mark moves by `delta` in the
@@ -154,9 +175,9 @@ pub fn select(ui: &Ui, resp: &Response, painter: &Painter, state: &mut AppState,
             far_clip(painter, xf, state, s.view);
         }
         if let Some(plan) = state.active_view {
-            hidden_outline(painter, xf, s, hidden_heads(state, plan, s.view));
+            hidden_outline(painter, xf, s, missing_heads(state, plan, s));
         }
-        if idle && !s.upright {
+        if idle {
             for (at_start, at, fixed) in [(true, s.start, s.end), (false, s.end, s.start)] {
                 let p = xf.to_screen(at);
                 let r = egui::Rect::from_center_size(p, egui::vec2(9.0, 9.0));
@@ -175,7 +196,7 @@ pub fn select(ui: &Ui, resp: &Response, painter: &Painter, state: &mut AppState,
 
     // Pre-selection highlight.
     if idle
-        && let Some(h) = raw.and_then(|p| pick(state, drawing, p, tol))
+        && let Some(h) = raw.and_then(|p| clicked(state, drawing, p, tol))
         && Some(h.view) != state.section_selection
     {
         mark_outline(painter, xf, h, HIGHLIGHT.gamma_multiply(0.7));
@@ -221,19 +242,20 @@ pub fn select(ui: &Ui, resp: &Response, painter: &Painter, state: &mut AppState,
                     }
                     let step = crate::tools::round_step(xf.scale);
                     let d = (d / step).round() * step;
-                    if s.upright {
-                        let pieces = s.pieces.iter().map(|&(a, b)| (a + d, b + d)).collect();
-                        let moved = SectionHandle { start: s.start + d, end: s.end + d, pieces, ..s.clone() };
-                        mark_outline(painter, xf, &moved, PREVIEW);
-                    } else {
-                        preview(painter, xf, &s, s.start + d, s.end + d, s.segments);
-                    }
+                    preview(painter, xf, &s, s.start + d, s.end + d, s.segments);
                     crate::tools::label(
                         painter,
                         xf.to_screen(raw),
                         format!("{} {}", t!("label-move"), cc_views::format::length(d.length())),
                     );
                     moved = (d.length() > 1e-6).then_some((s.start + d, s.end + d, s.segments));
+                }
+                Part::End { at_start, fixed } if s.upright => {
+                    let p = DVec2::new(fixed.x, end_height(drawing, &s, at_start, raw.y, xf.scale));
+                    let (a, b) = if at_start { (p, fixed) } else { (fixed, p) };
+                    preview(painter, xf, &s, a, b, s.segments);
+                    crate::tools::label(painter, xf.to_screen(raw), cc_views::format::length(a.distance(b)));
+                    moved = (b.y - a.y > 2.0 * s.head).then_some((a, b, s.segments));
                 }
                 Part::End { at_start, fixed } => {
                     // Shift holds the end on the section's own line, as a wall's:
@@ -270,9 +292,19 @@ pub fn select(ui: &Ui, resp: &Response, painter: &Painter, state: &mut AppState,
         if resp.drag_stopped() {
             state.interaction.drag = None;
             match moved {
-                Some((a, ..)) if s.upright => {
-                    let delta = plan_delta(state, &s, a - s.start);
-                    move_by(state, view, None, delta);
+                Some((a, b, segments)) if s.upright => {
+                    let drawn_in = state.active_view.unwrap_or(view);
+                    match part {
+                        Part::Body => {
+                            let delta = plan_delta(state, &s, a - s.start);
+                            move_by(state, view, None, delta)
+                        }
+                        Part::End { at_start: true, .. } => {
+                            set_line(state, drawn_in, view, |l| l.start = Some(Some(a.y)))
+                        }
+                        Part::End { .. } => set_line(state, drawn_in, view, |l| l.end = Some(Some(b.y))),
+                        Part::Segment { .. } => set_line(state, drawn_in, view, |l| l.segments = Some(segments)),
+                    };
                 }
                 Some((a, b, segments)) => set(state, view, a, b, segments),
                 None => {}
@@ -282,8 +314,9 @@ pub fn select(ui: &Ui, resp: &Response, painter: &Painter, state: &mut AppState,
     }
 
     if resp.clicked() {
-        if let Some(h) = raw.and_then(|p| pick(state, drawing, p, tol)) {
+        if let Some(h) = raw.and_then(|p| clicked(state, drawing, p, tol)) {
             state.section_selection = Some(h.view);
+            state.interaction.tab.cycle = None;
             state.level_selection = None;
             state.selection.clear();
             return true;
@@ -291,6 +324,27 @@ pub fn select(ui: &Ui, resp: &Response, painter: &Painter, state: &mut AppState,
         state.section_selection = None;
     }
     false
+}
+
+/// The height an upright mark's end is dragged to: in line with another
+/// mark's same end near it, else a round one, inside the view's crop.
+fn end_height(drawing: &Drawing2D, s: &SectionHandle, at_start: bool, y: f64, scale: f64) -> f64 {
+    let others = drawing.sections.iter().filter(|o| o.upright && o.view != s.view);
+    let near = others.map(|o| if at_start { o.start.y } else { o.end.y }).min_by(|a, b| {
+        let off = |v: &f64| (v - y).abs();
+        off(a).total_cmp(&off(b))
+    });
+    let step = crate::tools::round_step(scale);
+    let y = near.filter(|v| (v - y).abs() * scale <= 8.0).unwrap_or((y / step).round() * step);
+    s.room.map_or(y, |(low, high)| y.max(low).min(high))
+}
+
+/// Change how `view` draws the upright mark of `section`. Returns whether it did.
+fn set_line(state: &mut AppState, view: ViewId, section: ViewId, change: impl FnOnce(&mut SectionLineSet)) -> bool {
+    let (view, section) = (Ref::Id(view.0), Ref::Id(section.0));
+    let mut command = SectionLineSet { view, section, start: None, end: None, segments: None, heads: None };
+    change(&mut command);
+    crate::actions::run_command(state, command).is_some()
 }
 
 /// What a drag of a section mark holds.
@@ -334,12 +388,27 @@ pub fn menu_at(
     xf: &Xf,
 ) -> Option<(ViewId, Option<bool>)> {
     let tol = 5.0 / xf.scale.max(1e-9);
-    let head = drawing.sections.iter().rev().find_map(|s| s.head_at(w, 0.0).map(|start| (s.view, Some(start))));
+    let stepped = match state.interaction.tab.stepped() {
+        Some(Candidate::Section(view)) => Some(*view),
+        // Tab stepped to an element: its own menu.
+        Some(_) => return None,
+        None => None,
+    };
+    let head = drawing
+        .sections
+        .iter()
+        .rev()
+        .filter(|s| stepped.is_none_or(|v| v == s.view))
+        .find_map(|s| s.head_at(w, 0.0).map(|start| (s.view, Some(start))));
     head.or_else(|| {
         let free = drawing.hit_test(w, tol).is_none();
-        let open = |s: &&SectionHandle| free || state.section_selection == Some(s.view);
+        let open = |s: &&SectionHandle| match stepped {
+            Some(v) => v == s.view,
+            None => free || state.section_selection == Some(s.view),
+        };
         let hidden = drawing.sections.iter().rev().filter(open).find_map(|s| {
-            let heads = hidden_heads(state, plan, s.view);
+            let selected = state.section_selection == Some(s.view);
+            let heads = if selected { missing_heads(state, plan, s) } else { hidden_heads(state, plan, s.view) };
             with_heads(s, heads).head_at(w, tol).map(|start| (s.view, Some(start)))
         });
         hidden.or_else(|| drawing.sections.iter().rev().filter(open).find(|s| s.hits(w, tol)).map(|s| (s.view, None)))
@@ -356,20 +425,36 @@ pub struct HiddenHead {
     radius: f64,
     /// The view hides the section's whole mark.
     mark: bool,
+    /// The section's mark type draws none there.
+    left_out: bool,
+    /// Only the mark's own menu offers it: the view hides no head there.
+    own: bool,
 }
 
 /// The section heads `view` hides, where its `drawing` would show them: a
-/// whole mark hidden counts with both its heads.
+/// whole mark hidden counts with both its heads, and an upright one with
+/// those its mark type leaves out.
 pub fn hidden_in(state: &AppState, view: ViewId, drawing: &Drawing2D) -> Vec<HiddenHead> {
     let graphics = state.project().view(view).map(|v| &v.graphics);
     let marks = drawing.sections.iter().chain(&drawing.hidden_sections);
     marks
         .flat_map(|s| {
-            let hidden = hidden_heads(state, view, s.view);
+            let (hidden, missing) = (hidden_heads(state, view, s.view), missing_heads(state, view, s));
             let mark = graphics.is_some_and(|g| g.hidden_marks.contains(&s.view));
-            let ends = [(true, s.start, hidden.at_start()), (false, s.end, hidden.at_end())];
-            let ends = ends.into_iter().filter(move |(_, _, gone)| *gone || mark);
-            ends.map(move |(start, at, _)| HiddenHead { section: s.view, start, at, radius: s.radius, mark })
+            let ends = [
+                (true, s.start, missing.at_start(), hidden.at_start(), s.typed.at_start()),
+                (false, s.end, missing.at_end(), hidden.at_end(), s.typed.at_end()),
+            ];
+            let ends = ends.into_iter().filter(move |(_, _, gone, ..)| *gone || mark);
+            ends.map(move |(start, at, _, hidden, typed)| HiddenHead {
+                section: s.view,
+                start,
+                at,
+                radius: s.radius,
+                mark,
+                left_out: s.upright && !typed,
+                own: s.upright && !typed && !hidden,
+            })
         })
         .collect()
 }
@@ -381,7 +466,7 @@ pub fn hidden_head(state: &AppState, view: ViewId, section: Option<ViewId>) -> O
     let i = &state.interaction;
     let (_, heads) = i.hidden_section_heads.as_ref().filter(|(v, _)| *v == view)?;
     let from = i.menu_at.unwrap_or_default();
-    let heads = heads.iter().filter(|h| section.is_none_or(|s| s == h.section)).copied();
+    let heads = heads.iter().filter(|h| section.map_or(!h.own, |s| s == h.section)).copied();
     heads.min_by(|a, b| a.at.distance(from).total_cmp(&b.at.distance(from)))
 }
 
@@ -389,13 +474,29 @@ pub fn hidden_head(state: &AppState, view: ViewId, section: Option<ViewId>) -> O
 /// whole), and no other, in one undo step.
 pub fn show_head(state: &mut AppState, plan: ViewId, head: HiddenHead) {
     let hidden = hidden_heads(state, plan, head.section);
-    let mark =
-        (head.mark && set_mark_hidden(state, plan, head.section, false)).then(|| state.session.doc.history_mark());
+    let mut first = None;
+    let mut done = |state: &mut AppState, did: bool| {
+        if did && first.is_none() {
+            first = Some(state.session.doc.history_mark());
+        }
+    };
+    if head.mark {
+        let did = set_mark_hidden(state, plan, head.section, false);
+        done(state, did);
+    }
     let left = BubbleEnds::at(hidden.at_start() && !head.start, hidden.at_end() && head.start);
     if left != hidden {
-        hide_heads(state, plan, head.section, left);
+        let did = hide_heads(state, plan, head.section, left);
+        done(state, did);
     }
-    if let Some(mark) = mark {
+    if head.left_out {
+        let view = state.project().view(plan);
+        let more = view.and_then(|v| v.section_lines.get(&head.section)?.heads).unwrap_or(BubbleEnds::None);
+        let more = BubbleEnds::at(more.at_start() || head.start, more.at_end() || !head.start);
+        let did = set_line(state, plan, head.section, |l| l.heads = Some(more.code().into()));
+        done(state, did);
+    }
+    if let Some(mark) = first {
         state.session.doc.fold_since(mark);
     }
 }
@@ -428,9 +529,9 @@ fn hidden_heads(state: &AppState, plan: ViewId, section: ViewId) -> BubbleEnds {
     view.and_then(|v| v.hidden_section_heads.get(&section).copied()).unwrap_or(BubbleEnds::None)
 }
 
-fn hide_heads(state: &mut AppState, plan: ViewId, section: ViewId, ends: BubbleEnds) {
+fn hide_heads(state: &mut AppState, plan: ViewId, section: ViewId, ends: BubbleEnds) -> bool {
     let (plan, section) = (Ref::Id(plan.0), Ref::Id(section.0));
-    crate::actions::run_command(state, SectionHeadsHide { plan, section, ends: ends.code().into() });
+    crate::actions::run_command(state, SectionHeadsHide { plan, section, ends: ends.code().into() }).is_some()
 }
 
 /// The context menu of the section mark a right click picked
@@ -443,8 +544,14 @@ pub fn menu(resp: &Response, state: &mut AppState) {
     let mark_hidden = state.project().view(plan).is_some_and(|v| v.graphics.hidden_marks.contains(&section));
     let nearest = hidden_head(state, plan, Some(section)).filter(|_| !mark_hidden);
     let (mut heads, mut show, mut toggle_mark) = (None, None, false);
+    // Not a head the view leaves out.
+    let gone = |start: bool| {
+        let listed = state.interaction.hidden_section_heads.iter().flat_map(|(_, heads)| heads);
+        listed.filter(|h| h.section == section).any(|h| h.start == start)
+    };
+    let drawn = head.filter(|start| !gone(*start));
     let open = resp.context_menu(|ui| {
-        if let Some(start) = head.filter(|start| !(if *start { hidden.at_start() } else { hidden.at_end() }))
+        if let Some(start) = drawn
             && ui.button(t!("menu-hide-section-head")).clicked()
         {
             heads = Some(BubbleEnds::at(hidden.at_start() || start, hidden.at_end() || !start));

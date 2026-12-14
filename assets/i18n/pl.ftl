@@ -4001,6 +4001,7 @@ category-callout-mark = Znaczniki detali
 tx-create-view-mark-type = Utwórz typ znacznika widoku
 tx-move-mark = Przesuń znacznik elewacji
 tx-section-heads = Głowice przekroju
+tx-section-line = Linia przekroju
 tpl-mark-section = Znacznik przekroju
 tpl-mark-elevation = Znacznik elewacji
 

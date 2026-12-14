@@ -11,8 +11,8 @@ use crate::session::Session;
 use crate::t;
 use cc_core::grid::BubbleEnds;
 use cc_core::tag::{TagSymbol, is_detail_component};
-use cc_core::view_mark::{MarkKind, MarkStyle, is_mark_type_of, shows_section_marks};
-use cc_core::{ElementType, ElementTypeId, Project, TypeData, View, ViewKind};
+use cc_core::view_mark::{MarkKind, MarkStyle, SectionLine, is_mark_type_of, is_upright, shows_section_marks};
+use cc_core::{ElementType, ElementTypeId, Project, TypeData, View, ViewId, ViewKind};
 use glam::DVec2;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -213,7 +213,7 @@ impl Command for MarkMove {
         match p.view(view) {
             Some(v) if matches!(v.kind, ViewKind::Elevation { .. }) && !v.is_detail() => {}
             Some(v) if v.is_detail() => {
-                return Err(EngineError::invalid("a detail view is marked by its callout, not by a section mark"));
+                return Err(EngineError::invalid("a detail view is marked by its callout, not in plans"));
             }
             _ => return Err(EngineError::invalid("only elevations have a marker to move")),
         }
@@ -266,17 +266,7 @@ impl Command for SectionHeadsHide {
         if !p.view(plan).is_some_and(|v| shows_section_marks(&v.kind)) {
             return Err(EngineError::invalid("section heads are drawn in floor plans, elevations and sections"));
         }
-        let section = refs::view(p, &self.section)?;
-        match p.view(section) {
-            Some(v) if v.is_detail() => {
-                return Err(EngineError::invalid("a detail view is marked by its callout, not in plans"));
-            }
-            Some(v) if matches!(v.kind, ViewKind::Section { .. }) => {}
-            _ => return Err(EngineError::invalid("only sections have heads to hide")),
-        }
-        if plan == section {
-            return Err(EngineError::invalid("a section does not draw its own mark"));
-        }
+        let section = marked_section(p, plan, &self.section)?;
         let ends = BubbleEnds::from_code(&self.ends)
             .ok_or_else(|| EngineError::invalid(format!("ends is start, end, both or none, not {:?}", self.ends)))?;
         edit(s, t!("tx-section-heads"), |e| {
@@ -290,6 +280,105 @@ impl Command for SectionHeadsHide {
         })?;
         Ok(json!({ "plan": plan.0, "section": section.0, "hidden": ends.code() }))
     }
+}
+
+/// The section `r` whose mark `view` may draw.
+fn marked_section(p: &Project, view: ViewId, r: &Ref) -> Result<ViewId> {
+    let section = refs::view(p, r)?;
+    match p.view(section) {
+        Some(v) if v.is_detail() => {
+            return Err(EngineError::invalid("a detail view is marked by its callout, not by a section mark"));
+        }
+        Some(v) if matches!(v.kind, ViewKind::Section { .. }) => {}
+        _ => return Err(EngineError::invalid("only sections have a section mark")),
+    }
+    if view == section {
+        return Err(EngineError::invalid("a section does not draw its own mark"));
+    }
+    Ok(section)
+}
+
+/// Change how one elevation or section draws the upright mark of a section
+/// that cuts square to it: where the line ends, how much of a split line is
+/// drawn, and heads its mark type leaves out. Only what is given changes;
+/// null puts it back as the view draws it by itself. Other views and the
+/// section stay as they are.
+#[derive(Debug, Deserialize, Serialize, JsonSchema, Default)]
+#[serde(deny_unknown_fields)]
+pub struct SectionLineSet {
+    /// The elevation or section (id or name) that draws the mark.
+    pub view: Ref,
+    /// The section view (id or name) whose mark to change.
+    pub section: Ref,
+    /// Height of the line's lower end in the view, meters; null: under what the view draws.
+    #[serde(default, deserialize_with = "refs::nullable", skip_serializing_if = "Option::is_none")]
+    pub start: Option<Option<f64>>,
+    /// Height of the line's upper end in the view, meters; null: over what the view draws.
+    #[serde(default, deserialize_with = "refs::nullable", skip_serializing_if = "Option::is_none")]
+    pub end: Option<Option<f64>>,
+    /// Of a section with a split line: the lengths drawn next to the lower
+    /// and the upper end, meters; null: the section's own, up to a quarter of the line.
+    #[serde(default, deserialize_with = "refs::nullable", skip_serializing_if = "Option::is_none")]
+    pub segments: Option<Option<[f64; 2]>>,
+    /// Ends with a head though the mark type draws none there: `start` (the
+    /// lower), `end`, `both` or `none`. `section_heads_hide` hides heads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heads: Option<String>,
+}
+
+impl Command for SectionLineSet {
+    const NAME: &'static str = "section_line_set";
+    const KIND: CommandKind = CommandKind::Edit;
+    fn run(self, s: &mut Session) -> Result<Value> {
+        let p = s.project();
+        let view = refs::view(p, &self.view)?;
+        let v = p.view(view).filter(|v| is_upright(&v.kind));
+        let v = v.ok_or_else(|| EngineError::invalid("only elevations and sections draw section marks upright"))?;
+        let section = marked_section(p, view, &self.section)?;
+        let mut line = v.section_lines.get(&section).copied().unwrap_or_default();
+        line.start = self.start.unwrap_or(line.start);
+        line.end = self.end.unwrap_or(line.end);
+        line.segments = self.segments.unwrap_or(line.segments);
+        if let Some(code) = &self.heads {
+            let ends = BubbleEnds::from_code(code)
+                .ok_or_else(|| EngineError::invalid(format!("heads is start, end, both or none, not {code:?}")))?;
+            line.heads = Some(ends).filter(|e| *e != BubbleEnds::None);
+        }
+        if line.repaired().unwrap_or_default() != line {
+            return Err(EngineError::invalid(
+                "the line's start lies under its end, within 100 km, and its pieces are not negative",
+            ));
+        }
+        edit(s, t!("tx-section-line"), |e| {
+            let v = e.view_mut(view).ok_or_else(|| EngineError::not_found("view"))?;
+            if line.is_default() {
+                v.section_lines.remove(&section);
+            } else {
+                v.section_lines.insert(section, line);
+            }
+            Ok(())
+        })?;
+        Ok(section_line_json(section, &line))
+    }
+}
+
+fn section_line_json(section: ViewId, line: &SectionLine) -> Value {
+    json!({
+        "section": section.0,
+        "start": line.start,
+        "end": line.end,
+        "segments": line.segments,
+        "heads": line.heads.unwrap_or(BubbleEnds::None).code(),
+    })
+}
+
+/// How an elevation or a section draws the marks of sections where it was
+/// changed, for `view_get` (null for other views).
+pub(crate) fn section_lines_json(v: &View) -> Value {
+    if !is_upright(&v.kind) {
+        return Value::Null;
+    }
+    v.section_lines.iter().map(|(id, line)| section_line_json(*id, line)).collect()
 }
 
 /// The section heads a floor plan, an elevation or a section hides, for

@@ -5,7 +5,9 @@
 //! and the status bar show the current one, and a click selects it.
 //!
 //! The raw input hook takes Tab over the canvas ([`take_tab`]), before egui
-//! moves the keyboard focus with it; the canvas applies the steps in
+//! moves the keyboard focus with it; the upright section marks of elevations
+//! and sections are candidates too: first where the pointer is on a head, after
+//! the elements where it is on a line. The canvas applies the steps in
 //! [`frame`] the same frame.
 
 use crate::paint::Xf;
@@ -25,6 +27,8 @@ pub enum Candidate {
     One(ElementId),
     /// The walls joined end to end with a wall under the pointer.
     Chain(Vec<ElementId>),
+    /// The upright mark of a section.
+    Section(ViewId),
 }
 
 impl Candidate {
@@ -32,6 +36,7 @@ impl Candidate {
         match self {
             Candidate::One(id) => std::slice::from_ref(id),
             Candidate::Chain(ids) => ids,
+            Candidate::Section(_) => &[],
         }
     }
 }
@@ -74,6 +79,13 @@ pub struct Cycle {
     pub revision: u64,
 }
 
+impl TabCycle {
+    /// The candidate Tab stepped to, while it cycles.
+    pub fn stepped(&self) -> Option<&Candidate> {
+        self.current.as_ref().filter(|_| self.cycle.is_some())
+    }
+}
+
 impl Cycle {
     /// Whether the cycle goes on in the canvas of `view` with the pointer
     /// at `pointer` (none when it is off the canvas): the same view, the
@@ -96,6 +108,8 @@ pub struct TabCycle {
     /// Tab presses taken by the hook, not yet applied (Shift+Tab counts -1).
     pub steps: i64,
     pub cycle: Option<Cycle>,
+    /// The candidate a click takes now, in the canvas last pre-selected in.
+    pub current: Option<Candidate>,
     /// The chain of the last wall asked, with the revision and the view it was found in.
     chain: Option<(u64, ViewId, ElementId, Vec<ElementId>)>,
 }
@@ -167,7 +181,7 @@ pub fn frame(
     let Some(at) = tab.cycle.map(|c| c.anchor).or(pointer) else { return (Vec::new(), 0) };
     let hits = drawing.hits_at(xf.to_world(at), tol);
     let cache = &mut tab.chain;
-    let list = candidates(&hits, |id| {
+    let mut list = candidates(&hits, |id| {
         project.element(id)?.as_wall()?;
         if !matches!(cache, Some((r, v, w, _)) if *r == revision && *v == view && *w == id) {
             // Only the walls this view draws: hidden ones are not selected with the chain.
@@ -180,6 +194,12 @@ pub fn frame(
         }
         cache.as_ref().map(|(.., chain)| chain.clone())
     });
+    let w = xf.to_world(at);
+    let marks = drawing.sections.iter().rev().filter(|s| s.upright && s.hits(w, tol));
+    let (heads, lines): (Vec<_>, Vec<_>) =
+        marks.partition(|s| s.shown_heads().any(|(_, c)| c.distance(w) <= s.radius + tol));
+    list.splice(0..0, heads.iter().map(|s| Candidate::Section(s.view)));
+    list.extend(lines.iter().map(|s| Candidate::Section(s.view)));
     if steps != 0 && list.len() > 1 {
         let cycle = tab.cycle.get_or_insert(Cycle { view, anchor: at, index: 0, revision });
         cycle.index = step(cycle.index, list.len(), steps);
@@ -202,6 +222,10 @@ pub fn label(project: &Project, candidate: &Candidate, cycled: Option<(usize, us
             )
         }
         Candidate::Chain(_) => t!("status-wall-chain"),
+        Candidate::Section(id) => {
+            let category = crate::actions::t_category(cc_core::Category::SectionMark);
+            t!("status-preselect", "category" => category, "type" => project.view(*id)?.name.clone())
+        }
     };
     Some(match cycled {
         Some((index, count)) => t!("status-preselect-cycle", "label" => text, "index" => index + 1, "count" => count),

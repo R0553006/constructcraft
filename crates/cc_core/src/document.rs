@@ -757,6 +757,7 @@ impl<'a> EditCtx<'a> {
                     || v.mark_type.is_some()
                     || !v.mark_offsets.is_empty()
                     || !v.hidden_section_heads.is_empty()
+                    || !v.section_lines.is_empty()
                     || !v.level_heads.is_empty()
             })
             .filter_map(|v| {

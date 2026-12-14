@@ -4001,6 +4001,7 @@ category-callout-mark = 详图索引标记
 tx-create-view-mark-type = 创建视图标记类型
 tx-move-mark = 移动立面标记
 tx-section-heads = 剖面标头
+tx-section-line = 剖面线
 tpl-mark-section = 剖面标记
 tpl-mark-elevation = 立面标记
 

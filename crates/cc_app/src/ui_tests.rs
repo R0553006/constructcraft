@@ -11135,16 +11135,36 @@ fn upright_section_marks_are_hidden_and_moved_in_elevations() {
         _ => panic!("a section"),
     };
     let (a, b) = line(&h);
-    let to = m.start + DVec2::new(1.0, 0.5);
-    press(&mut h, m.start, egui::PointerButton::Primary, true);
+    let from = m.start.lerp(m.end, 0.5);
+    let to = from + DVec2::new(1.0, 0.5);
+    press(&mut h, from, egui::PointerButton::Primary, true);
     for k in [0.5, 1.0] {
-        h.input_mut().events.push(egui::Event::PointerMoved(xf.to_screen(m.start.lerp(to, k))));
+        h.input_mut().events.push(egui::Event::PointerMoved(xf.to_screen(from.lerp(to, k))));
         h.run();
     }
     press(&mut h, to, egui::PointerButton::Primary, false);
     let (a2, b2) = line(&h);
     assert!((a2 - a - DVec2::X).length() < 0.11 && (b2 - b) == (a2 - a) && a2.y == a.y, "{a2:?} {b2:?}");
     assert!((mark(h.state_mut()).start.x - a2.x).abs() < 1e-9);
+
+    // The upper end's grip: this view's line alone gets longer.
+    let m = mark(h.state_mut());
+    let end = m.end + DVec2::new(0.3, 0.5);
+    press(&mut h, m.end, egui::PointerButton::Primary, true);
+    for k in [0.5, 1.0] {
+        h.input_mut().events.push(egui::Event::PointerMoved(xf.to_screen(m.end.lerp(end, k))));
+        h.run();
+    }
+    press(&mut h, end, egui::PointerButton::Primary, false);
+    let longer = mark(h.state_mut());
+    assert!(
+        (longer.end.y - end.y).abs() <= 0.5 * crate::tools::round_step(scale) + 1e-9
+            && longer.end.y > m.end.y
+            && longer.end.x == m.end.x
+            && longer.start == m.start,
+        "{longer:?}"
+    );
+    assert_eq!(line(&h), (a2, b2));
 
     // The arrow keys move it sideways too, and not up.
     h.key_press(egui::Key::ArrowUp);
@@ -11153,4 +11173,76 @@ fn upright_section_marks_are_hidden_and_moved_in_elevations() {
     h.key_press(egui::Key::ArrowRight);
     h.run();
     assert!(line(&h).0.x > a2.x && line(&h).0.y == a2.y);
+}
+
+/// Over an element the line of an upright section mark is reached with Tab;
+/// its menu then shows a head the mark type leaves out, in one undo step.
+#[test]
+fn tab_steps_to_an_upright_section_mark() {
+    use crate::preselect::Candidate;
+    use glam::DVec2;
+    let mut state = sample_state();
+    let run = |s: &mut AppState, name: &str, args: serde_json::Value| {
+        s.session.execute(name, args).unwrap_or_else(|e| panic!("{name}: {e:?}"))["id"].as_u64().unwrap_or_default()
+    };
+    run(&mut state, "project_new", serde_json::json!({}));
+    let wall = run(&mut state, "wall_create", serde_json::json!({"start": [0, 0], "end": [8, 0]}));
+    let one = serde_json::json!({"kind": "section", "name": "One", "style": {"heads": "Start"}});
+    let one = run(&mut state, "view_mark_type_create", one);
+    let args = serde_json::json!({"kind": "section", "start": [4, 5], "end": [4, -5]});
+    let section = cc_core::ViewId(run(&mut state, "view_create", args));
+    run(&mut state, "view_set", serde_json::json!({"view": section.0, "mark_type": one}));
+    let south =
+        |v: &&cc_core::View| matches!(v.kind, cc_core::ViewKind::Elevation { direction: cc_core::Direction::South });
+    let view = state.project().views.values().find(south).unwrap().id;
+    state.active_view = Some(view);
+    state.set_tool(crate::tools::Tool::Select);
+    let at = DVec2::new(4.0, 1.3);
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(700.0, 700.0)).center();
+    let xf = crate::paint::Xf { screen, origin: at, scale: 60.0, turn: DVec2::X };
+    let mut h = themed_harness(state, egui::vec2(700.0, 700.0), egui::Theme::Light, move |ui, state| {
+        let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::click_and_drag());
+        let Some(v) = state.project().view(view).cloned() else { return };
+        let Some(drawing) = state.drawing(view) else { return };
+        crate::tools::handle(ui, &resp, &painter, state, &v, &xf, &drawing);
+    });
+    h.run();
+    let click = |h: &mut Harness<'static, AppState>, at: DVec2, button| {
+        let (pos, modifiers) = (xf.to_screen(at), egui::Modifiers::NONE);
+        h.input_mut().events.push(egui::Event::PointerMoved(pos));
+        h.run();
+        for pressed in [true, false] {
+            h.input_mut().events.push(egui::Event::PointerButton { pos, button, pressed, modifiers });
+            h.run();
+        }
+    };
+    let wall = cc_core::ElementId(wall);
+    // A click takes the wall, Tab the section after it.
+    click(&mut h, at, egui::PointerButton::Primary);
+    assert_eq!((h.state().selection.contains(&wall), h.state().section_selection), (true, None));
+    for _ in 0..8 {
+        if h.state().interaction.tab.current == Some(Candidate::Section(section)) {
+            break;
+        }
+        h.state_mut().interaction.tab.steps = 1;
+        h.run();
+    }
+    assert_eq!(h.state().interaction.tab.current, Some(Candidate::Section(section)));
+    let text = crate::preselect::label(h.state().project(), &Candidate::Section(section), None).unwrap();
+    assert!(text.contains(&h.state().project().view(section).unwrap().name), "{text}");
+    click(&mut h, at, egui::PointerButton::Primary);
+    assert_eq!((h.state().selection.is_empty(), h.state().section_selection), (true, Some(section)));
+
+    // The type draws the lower head alone; the menu adds the upper one here.
+    let heads = |h: &mut Harness<'static, AppState>| -> Vec<bool> {
+        let d = h.state_mut().drawing(view).unwrap();
+        d.sections.iter().find(|s| s.view == section).unwrap().shown_heads().map(|(start, _)| start).collect()
+    };
+    assert_eq!(heads(&mut h), [true]);
+    let depth = h.state().session.doc.undo_depth();
+    click(&mut h, at, egui::PointerButton::Secondary);
+    h.get_by_label(&t!("menu-show-section-head")).click();
+    h.run();
+    assert_eq!(heads(&mut h), [true, false]);
+    assert_eq!(h.state().session.doc.undo_depth(), depth + 1);
 }

@@ -4001,6 +4001,7 @@ category-callout-mark = Detailmarken
 tx-create-view-mark-type = Ansichtsmarkentyp erstellen
 tx-move-mark = Ansichtsmarke verschieben
 tx-section-heads = Schnittköpfe
+tx-section-line = Schnittlinie
 tpl-mark-section = Schnittmarke
 tpl-mark-elevation = Ansichtsmarke
 

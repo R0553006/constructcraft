@@ -648,6 +648,10 @@ pub struct View {
     /// draws). In elevations and sections a line starts at its bottom.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub hidden_section_heads: std::collections::BTreeMap<ViewId, crate::grid::BubbleEnds>,
+    /// Elevations and sections: where this view ends the upright marks of
+    /// sections and what it draws of them, by section view.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub section_lines: std::collections::BTreeMap<ViewId, crate::view_mark::SectionLine>,
     /// Elevations and sections: how the view shows each level (hidden,
     /// which ends carry a head, elbows), by level (see [`crate::level_head`]).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -1099,6 +1103,7 @@ impl View {
             mark_type: None,
             mark_offsets: Default::default(),
             hidden_section_heads: Default::default(),
+            section_lines: Default::default(),
             level_heads: Default::default(),
             detail: DetailLevel::Medium,
             visual_style: None,

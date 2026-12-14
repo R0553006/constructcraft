@@ -225,6 +225,48 @@ fn elevations_and_sections_show_the_sections_that_cross_them() {
     let m = mark(&mut s, long, cross);
     assert!(m.start.y - m.head > 0.5 && m.end.y + m.head < 2.8, "{m:?}");
 
+    // The view ends the line where it is told to (inside its crop), splits it
+    // and gives it heads of its own; other views and the section keep theirs.
+    let before = (mark(&mut s, north, cross), s.project().view(cross).unwrap().kind.clone());
+    let line = |fields: Value| {
+        let mut args = json!({"view": south.0, "section": cross.0});
+        args.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
+        args
+    };
+    let auto = mark(&mut s, south, cross);
+    run(&mut s, "section_line_set", line(json!({"start": -1.5, "end": 6.0, "segments": [0.8, 1.2]})));
+    let m = mark(&mut s, south, cross);
+    assert_eq!((m.start.y, m.end.y, m.segments), (-1.5, 6.0, Some([0.8, 1.2])));
+    assert_eq!((mark(&mut s, north, cross), s.project().view(cross).unwrap().kind.clone()), before);
+    let got = run(&mut s, "view_get", json!({"view": south.0}));
+    assert_eq!(got["section_lines"][0]["end"], json!(6.0));
+    run(&mut s, "undo", json!({}));
+    assert_eq!(mark(&mut s, south, cross), auto);
+    run(&mut s, "redo", json!({}));
+    run(&mut s, "section_line_set", line(json!({"start": null, "end": null, "segments": null})));
+    assert_eq!(mark(&mut s, south, cross), auto);
+    assert!(s.project().view(south).unwrap().section_lines.is_empty());
+    for bad in [
+        line(json!({"start": 3.0, "end": 1.0})),
+        line(json!({"segments": [-1.0, 1.0]})),
+        line(json!({"heads": "left"})),
+    ] {
+        assert!(s.execute("section_line_set", bad).is_err());
+    }
+    let plan = first_plan(&mut s);
+    assert!(s.execute("section_line_set", json!({"view": plan.0, "section": cross.0, "end": 5.0})).is_err());
+    run(&mut s, "section_line_set", json!({"view": long.0, "section": cross.0, "end": 50.0}));
+    assert!(mark(&mut s, long, cross).end.y < 2.8, "inside the crop");
+
+    // A type with one head: this view alone draws the other too.
+    let style = json!({"heads": "Start"});
+    let ty = run(&mut s, "view_mark_type_create", json!({"kind": "section", "name": "One", "style": style}));
+    run(&mut s, "view_set", json!({"view": cross.0, "mark_type": ty["id"]}));
+    run(&mut s, "section_heads_hide", json!({"plan": south.0, "section": cross.0, "ends": "none"}));
+    assert_eq!(heads(&mut s, south), [true]);
+    run(&mut s, "section_line_set", line(json!({"heads": "end"})));
+    assert_eq!((heads(&mut s, south), heads(&mut s, north)), (vec![true, false], vec![true]));
+
     // Hidden whole it is no longer drawn, only known of; the category hides them all.
     run(&mut s, "element_hide_in_view", json!({"view": south.0, "ids": [cross.0]}));
     let d = s.drawing(south).unwrap();

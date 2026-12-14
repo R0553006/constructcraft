@@ -419,6 +419,7 @@ registry![
         view_marks::ViewMarkTypeCreate,
         view_marks::MarkMove,
         view_marks::SectionHeadsHide,
+        view_marks::SectionLineSet,
         annotate::DimensionChainCreate,
         annotate::DimensionOrdinateCreate,
         annotate::DimensionSetValue,

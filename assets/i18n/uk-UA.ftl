@@ -4002,6 +4002,7 @@ category-callout-mark = Позначки виносок
 tx-create-view-mark-type = Створити тип позначки виду
 tx-move-mark = Перемістити позначку фасаду
 tx-section-heads = Головки розрізу
+tx-section-line = Лінія розрізу
 tpl-mark-section = Позначка розрізу
 tpl-mark-elevation = Позначка фасаду
 

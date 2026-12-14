@@ -4003,6 +4003,7 @@ category-callout-mark = ເຄື່ອງໝາຍລາຍລະອຽດ
 tx-create-view-mark-type = ສ້າງປະເພດເຄື່ອງໝາຍມຸມມອງ
 tx-move-mark = ຍ້າຍເຄື່ອງໝາຍດ້ານ
 tx-section-heads = ຫົວໜ້າຕັດ
+tx-section-line = ເສັ້ນໜ້າຕັດ
 tpl-mark-section = ເຄື່ອງໝາຍຕັດ
 tpl-mark-elevation = ເຄື່ອງໝາຍດ້ານ
 

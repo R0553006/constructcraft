@@ -4001,6 +4001,7 @@ category-callout-mark = Chamadas de detalhe
 tx-create-view-mark-type = Criar tipo de marca de vista
 tx-move-mark = Mover marca de elevação
 tx-section-heads = Cabeças de corte
+tx-section-line = Linha de corte
 tpl-mark-section = Marca de corte
 tpl-mark-elevation = Marca de elevação
 

@@ -1697,20 +1697,27 @@ pub(crate) fn upright_section_marks(
         // A wide arrow's base runs along the line, twice the circle wide.
         let wide = matches!(style.arrow, MarkArrow::Filled | MarkArrow::Open);
         let reach = UPRIGHT_GAP_MM * mm + if wide { 2.0 * r } else { r };
-        let (mut bottom, mut top) = (lo.y - reach, hi.y + reach);
-        if let Some(c) = crop {
-            // Inside the crop, which would cut the heads off.
-            (bottom, top) = (bottom.max(c.min.y + reach), top.min(c.max.y - reach));
-        }
-        if !(bottom.is_finite() && top.is_finite() && top - bottom > 2.0 * r) {
-            continue;
-        }
+        // Inside the crop, which would cut the heads off.
+        let room = crop.map(|c| (c.min.y + reach, c.max.y - reach));
+        let within = |bottom: f64, top: f64| {
+            let (bottom, top) = room.map_or((bottom, top), |(a, b)| (bottom.max(a), top.min(b)));
+            (bottom.is_finite() && top.is_finite() && top - bottom > 2.0 * r).then_some((bottom, top))
+        };
+        let kept = view.section_lines.get(&v.id).copied().unwrap_or_default();
+        let (low, high) = (lo.y - reach, hi.y + reach);
+        let ends = within(kept.start.unwrap_or(low), kept.end.unwrap_or(high)).or_else(|| within(low, high));
+        let Some((bottom, top)) = ends else { continue };
         let look = -(end - start).perp();
         let look = DVec2::X * look.dot(DVec2::new(frame.right.x, frame.right.y)).signum();
         // A split line leaves the middle of the view clear here too.
         let quarter = (top - bottom) * 0.25;
-        let segments = segments.map(|s| s.map(|s| s.min(quarter)));
+        let segments = segments.map(|s| kept.segments.unwrap_or(s.map(|s| s.min(quarter))));
+        let listed = (d.sections.len(), d.hidden_sections.len());
         view_section_mark(d, project, view, v, (DVec2::new(x, bottom), DVec2::new(x, top), look), segments);
+        let shown = d.sections.iter_mut().skip(listed.0);
+        for handle in shown.chain(d.hidden_sections.iter_mut().skip(listed.1)) {
+            (handle.upright, handle.room) = (true, room);
+        }
     }
     mark_graphics(d, from, &view.graphics, cc_core::Category::SectionMark);
 }
@@ -1734,16 +1741,14 @@ fn view_section_mark(
     let Some(style) = project.mark_style(section) else { return };
     let fields = MarkFields::of(project, section);
     let hidden = view.hidden_section_heads.get(&section.id).copied().unwrap_or(BubbleEnds::None);
-    let heads = BubbleEnds::at(style.heads.at_start() && !hidden.at_start(), style.heads.at_end() && !hidden.at_end());
+    let more = view.section_lines.get(&section.id).and_then(|l| l.heads).unwrap_or(BubbleEnds::None);
+    let typed = BubbleEnds::at(style.heads.at_start() || more.at_start(), style.heads.at_end() || more.at_end());
+    let heads = BubbleEnds::at(typed.at_start() && !hidden.at_start(), typed.at_end() && !hidden.at_end());
     let mut unseen = Drawing2D::default();
     let shown = view.graphics.shows_mark(cc_core::Category::SectionMark, section.id);
     let target = if shown { &mut *d } else { &mut unseen };
     let mut handle = section_mark(target, project, line, (segments, heads), view.scale, (&style, &fields));
-    handle.view = section.id;
-    if cc_core::view_mark::is_upright(&view.kind) {
-        handle.upright = true;
-        handle.segments = None;
-    }
+    (handle.view, handle.typed) = (section.id, typed);
     if shown { d.sections.push(handle) } else { d.hidden_sections.push(handle) }
 }
 
@@ -1886,6 +1891,8 @@ fn section_mark(
         segments,
         pieces,
         heads,
+        typed: heads,
+        room: None,
         radius: r,
         head: half_base,
     }

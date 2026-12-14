@@ -4001,6 +4001,7 @@ category-callout-mark = Обозначения выносок
 tx-create-view-mark-type = Создание типа обозначения вида
 tx-move-mark = Перемещение обозначения фасада
 tx-section-heads = Головки разреза
+tx-section-line = Линия разреза
 tpl-mark-section = Обозначение разреза
 tpl-mark-elevation = Обозначение фасада
 

@@ -4001,6 +4001,7 @@ category-callout-mark = Richiami di dettaglio
 tx-create-view-mark-type = Crea tipo di simbolo di vista
 tx-move-mark = Sposta simbolo di prospetto
 tx-section-heads = Teste di sezione
+tx-section-line = Linea di sezione
 tpl-mark-section = Simbolo di sezione
 tpl-mark-elevation = Simbolo di prospetto
 

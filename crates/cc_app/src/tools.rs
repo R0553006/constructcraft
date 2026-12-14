@@ -5048,6 +5048,17 @@ fn select(
     if crate::interior_ui::open_arrow(resp, state, xf, drawing) {
         return;
     }
+    let raw = resp.hover_pos().map(|p| xf.to_world(p));
+    let tol = 5.0 / xf.scale;
+    // What a click takes: the element under the pointer or, with the Select
+    // tool, the candidate Tab has stepped to.
+    use crate::preselect::Candidate;
+    let (candidates, index) = match cycling {
+        Some(view) => crate::preselect::frame(state, view, resp.rect, resp.hover_pos(), drawing, xf, tol),
+        None => (raw.and_then(|p| drawing.hit_test(p, tol)).map(Candidate::One).into_iter().collect(), 0),
+    };
+    let current = candidates.get(index);
+    state.interaction.tab.current = current.filter(|_| cycling.is_some()).cloned();
     // A double click on a section mark or an elevation marker opens its view.
     if crate::section_mark::open(resp, state, xf, drawing) {
         return;
@@ -5071,18 +5082,7 @@ fn select(
     {
         return;
     }
-    let raw = resp.hover_pos().map(|p| xf.to_world(p));
-    let tol = 5.0 / xf.scale;
     let (ctrl, shift) = ui.input(|i| (i.modifiers.command, i.modifiers.shift));
-
-    // What a click takes: the element under the pointer or, with the Select
-    // tool, the candidate Tab has stepped to.
-    use crate::preselect::Candidate;
-    let (candidates, index) = match cycling {
-        Some(view) => crate::preselect::frame(state, view, resp.rect, resp.hover_pos(), drawing, xf, tol),
-        None => (raw.and_then(|p| drawing.hit_test(p, tol)).map(Candidate::One).into_iter().collect(), 0),
-    };
-    let current = candidates.get(index);
     if cycling.is_some()
         && state.interaction.drag.is_none()
         && let Some(c) = current

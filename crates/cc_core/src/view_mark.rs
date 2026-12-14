@@ -243,6 +243,51 @@ pub fn is_upright(kind: &ViewKind) -> bool {
     matches!(kind, ViewKind::Elevation { .. } | ViewKind::Section { .. })
 }
 
+/// How one elevation or section draws the upright mark of a section: what is
+/// `None` is as it would be by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SectionLine {
+    /// The height of its lower end, meters on the view.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start: Option<f64>,
+    /// The height of its upper end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end: Option<f64>,
+    /// How much of a split line is drawn next to the lower and the upper end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub segments: Option<[f64; 2]>,
+    /// Ends with a head though the section's mark type draws none there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub heads: Option<BubbleEnds>,
+}
+
+/// Farthest an end of an upright mark may be put from the view's zero, meters.
+pub const MAX_LINE_END: f64 = 1e5;
+
+impl SectionLine {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Without the values no view can draw (not finite, too far, crossed
+    /// ends); `None` when nothing else is left.
+    pub fn repaired(self) -> Option<Self> {
+        let end = |v: &f64| v.is_finite() && v.abs() <= MAX_LINE_END;
+        let piece = |v: &f64| (0.0..=crate::MAX_SECTION_SEGMENT).contains(v);
+        let mut out = Self {
+            start: self.start.filter(end),
+            end: self.end.filter(end),
+            segments: self.segments.filter(|s| s.iter().all(piece)),
+            heads: self.heads.filter(|h| *h != BubbleEnds::None),
+        };
+        if out.start.zip(out.end).is_some_and(|(a, b)| a >= b) {
+            (out.start, out.end) = (None, None);
+        }
+        (!out.is_default()).then_some(out)
+    }
+}
+
 /// Whether `ty` is a view mark type of `kind`.
 pub fn is_mark_type_of(ty: Option<&ElementType>, kind: MarkKind) -> bool {
     matches!(ty.map(|t| &t.data), Some(TypeData::ViewMark { kind: k, .. }) if *k == kind)
@@ -254,7 +299,8 @@ pub fn is_mark_type_of(ty: Option<&ElementType>, kind: MarkKind) -> bool {
 /// offsets kept by a view that is no floor plan, of views that are no
 /// elevations, out of reach or not finite go, as do hidden heads of views
 /// that are no sections, or kept by a view that draws no section marks
-/// ([`shows_section_marks`]). Returns how many were fixed.
+/// ([`shows_section_marks`]), and what is kept of upright marks by views
+/// without them or cannot be drawn. Returns how many were fixed.
 pub fn repair_view_marks(
     view: &mut View,
     elevations: &BTreeSet<ViewId>,
@@ -277,7 +323,15 @@ pub fn repair_view_marks(
     let before = view.hidden_section_heads.len();
     let marks = shows_section_marks(&view.kind);
     view.hidden_section_heads.retain(|id, ends| marks && sections.contains(id) && *ends != BubbleEnds::None);
-    n + (before - view.hidden_section_heads.len())
+    n += before - view.hidden_section_heads.len();
+    let upright = is_upright(&view.kind);
+    view.section_lines.retain(|id, line| {
+        let kept = line.repaired().filter(|_| upright && sections.contains(id));
+        n += usize::from(kept != Some(*line));
+        *line = kept.unwrap_or_default();
+        kept.is_some()
+    });
+    n
 }
 
 impl crate::Project {

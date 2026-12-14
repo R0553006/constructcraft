@@ -4001,6 +4001,7 @@ category-callout-mark = Callout Marks
 tx-create-view-mark-type = Create View Mark Type
 tx-move-mark = Move Elevation Marker
 tx-section-heads = Section Heads
+tx-section-line = Section Line
 tpl-mark-section = Section mark
 tpl-mark-elevation = Elevation mark
 

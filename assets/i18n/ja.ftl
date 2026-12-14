@@ -4001,6 +4001,7 @@ category-callout-mark = 詳細参照マーク
 tx-create-view-mark-type = ビューマークタイプを作成
 tx-move-mark = 立面マークを移動
 tx-section-heads = 断面記号の頭
+tx-section-line = 断面線
 tpl-mark-section = 断面マーク
 tpl-mark-elevation = 立面マーク
 

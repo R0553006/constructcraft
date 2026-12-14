@@ -300,13 +300,17 @@ pub struct SectionHandle {
     /// Drawn upright in an elevation or a section (from the bottom up), not
     /// along the section's line as in plans.
     pub upright: bool,
-    /// The view's split line (see [`cc_core::ViewKind::Section`]); `None`
-    /// for an upright mark, whose pieces are not dragged.
+    /// The view's split line (see [`cc_core::ViewKind::Section`]); an
+    /// upright mark's pieces are its view's own ([`cc_core::view_mark::SectionLine`]).
     pub segments: Option<[f64; 2]>,
     /// The pieces of line drawn between the heads.
     pub pieces: Vec<(DVec2, DVec2)>,
     /// The ends with a head drawn.
     pub heads: cc_core::grid::BubbleEnds,
+    /// The ends its mark type (or the view) gives a head, hidden or not.
+    pub typed: cc_core::grid::BubbleEnds,
+    /// The heights an upright mark's ends stay within (inside the view's crop).
+    pub room: Option<(f64, f64)>,
     /// Radius of a head's circle.
     pub radius: f64,
     /// How far from each end the line starts (half the triangle's base).
