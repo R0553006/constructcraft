@@ -42,6 +42,11 @@ pub fn map_point(breaks: &[CropBreak], scale: u32, p: DVec2) -> DVec2 {
 /// the crop outline at each break (for a boundary drawn through it).
 pub fn apply(d: &Drawing2D, breaks: &[CropBreak], scale: u32) -> Drawing2D {
     let mut out = d.clone();
+    out.extents = d.extents.and_then(|(a, b)| {
+        let mut across = Drawing2D::default();
+        across.line(a, b, crate::LineStyle::Thin, None);
+        apply(&across, breaks, scale).bounds()
+    });
     for b in ordered(breaks) {
         let s = shift(&b, scale);
         let mut prims = Vec::with_capacity(out.prims.len());

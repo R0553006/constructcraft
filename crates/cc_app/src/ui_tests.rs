@@ -11166,6 +11166,19 @@ fn upright_section_marks_are_hidden_and_moved_in_elevations() {
     );
     assert_eq!(line(&h), (a2, b2));
 
+    // Dragged sideways by that grip the section moves, its line as long.
+    let to = longer.end + DVec2::new(1.0, 0.3);
+    press(&mut h, longer.end, egui::PointerButton::Primary, true);
+    for k in [0.5, 1.0] {
+        h.input_mut().events.push(egui::Event::PointerMoved(xf.to_screen(longer.end.lerp(to, k))));
+        h.run();
+    }
+    press(&mut h, to, egui::PointerButton::Primary, false);
+    let moved = mark(h.state_mut());
+    assert!((moved.end.x - to.x).abs() < 0.11 && moved.end.y == longer.end.y, "{moved:?}");
+    let (a2, b2) = line(&h);
+    assert!((a2.x - moved.end.x).abs() < 1e-9);
+
     // The arrow keys move it sideways too, and not up.
     h.key_press(egui::Key::ArrowUp);
     h.run();
@@ -11173,6 +11186,42 @@ fn upright_section_marks_are_hidden_and_moved_in_elevations() {
     h.key_press(egui::Key::ArrowRight);
     h.run();
     assert!(line(&h).0.x > a2.x && line(&h).0.y == a2.y);
+}
+
+/// Align in an elevation: the end of a wall, then a section's mark, which
+/// moves onto it.
+#[test]
+fn align_moves_an_upright_section_mark_onto_a_line() {
+    use glam::DVec2;
+    let mut state = sample_state();
+    let run = |s: &mut AppState, name: &str, args: serde_json::Value| {
+        s.session.execute(name, args).unwrap_or_else(|e| panic!("{name}: {e:?}"))["id"].as_u64().unwrap_or_default()
+    };
+    run(&mut state, "project_new", serde_json::json!({}));
+    run(&mut state, "wall_create", serde_json::json!({"start": [0, 0], "end": [3, 0]}));
+    let args = serde_json::json!({"kind": "section", "start": [4, 5], "end": [4, -5]});
+    let section = cc_core::ViewId(run(&mut state, "view_create", args));
+    let south =
+        |v: &&cc_core::View| matches!(v.kind, cc_core::ViewKind::Elevation { direction: cc_core::Direction::South });
+    let view = state.project().views.values().find(south).unwrap().id;
+    state.active_view = Some(view);
+    state.set_tool(crate::tools::Tool::Align);
+    let mut h = themed_harness(state, egui::vec2(800.0, 600.0), egui::Theme::Light, move |ui, state| {
+        crate::canvas::show(ui, state, view);
+    });
+    h.run();
+    let v = h.state_mut().view2d.get_mut(&view).unwrap();
+    (v.center, v.ppm, v.fitted) = (DVec2::new(3.0, 1.0), 100.0, true);
+    h.run();
+    let screen = |p: DVec2| egui::pos2(400.0 + (p.x - 3.0) as f32 * 100.0, 300.0 - (p.y - 1.0) as f32 * 100.0);
+    for at in [DVec2::new(3.0, 1.2), DVec2::new(4.0, 1.2)] {
+        spline_press(&mut h, screen(at), true);
+        spline_press(&mut h, screen(at), false);
+    }
+    let cc_core::ViewKind::Section { start, end, .. } = h.state().project().view(section).unwrap().kind else {
+        panic!("a section")
+    };
+    assert!(start.distance(DVec2::new(3.0, 5.0)) < 1e-6 && end.distance(DVec2::new(3.0, -5.0)) < 1e-6, "{start} {end}");
 }
 
 /// Over an element the line of an upright section mark is reached with Tab;

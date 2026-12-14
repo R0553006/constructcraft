@@ -261,6 +261,9 @@ pub struct Drawing2D {
     /// The crop region the view was cut to (its own, or an interior
     /// elevation's automatic one): shown and resized in the view.
     pub crop: Option<cc_core::CropBox>,
+    /// What places the view on a sheet, when not its [`bounds`](Self::bounds):
+    /// section marks dragged longer do not move the view there.
+    pub extents: Option<(DVec2, DVec2)>,
     /// Areas with nothing drawn in them that pick an element: the holes of
     /// wall openings, which have no lines of their own where a plan cuts
     /// through them or in elevations (issue #627). Picked after the lines,
@@ -309,7 +312,7 @@ pub struct SectionHandle {
     pub heads: cc_core::grid::BubbleEnds,
     /// The ends its mark type (or the view) gives a head, hidden or not.
     pub typed: cc_core::grid::BubbleEnds,
-    /// The heights an upright mark's ends stay within (inside the view's crop).
+    /// The heights an upright mark's ends stay within (the view's annotation crop).
     pub room: Option<(f64, f64)>,
     /// Radius of a head's circle.
     pub radius: f64,

@@ -256,7 +256,37 @@ fn elevations_and_sections_show_the_sections_that_cross_them() {
     let plan = first_plan(&mut s);
     assert!(s.execute("section_line_set", json!({"view": plan.0, "section": cross.0, "end": 5.0})).is_err());
     run(&mut s, "section_line_set", json!({"view": long.0, "section": cross.0, "end": 50.0}));
-    assert!(mark(&mut s, long, cross).end.y < 2.8, "inside the crop");
+    assert_eq!(mark(&mut s, long, cross).end.y, 50.0, "past the crop");
+    run(&mut s, "undo", json!({}));
+
+    // Past the crop the mark is drawn whole, and the view keeps its place on
+    // sheets; the annotation crop, when on, holds it back.
+    let span = |s: &mut Session| {
+        let d = s.drawing(south).unwrap();
+        (d.bounds().unwrap(), d.extents)
+    };
+    let settings = |annotation: bool| {
+        json!({"active": true, "annotation": annotation,
+            "offsets": {"left": 0.0, "right": 0.0, "top": 20.0, "bottom": 20.0}})
+    };
+    run(&mut s, "view_set", json!({"view": south.0, "crop": [[-1.0, -0.5], [9.0, 4.0]]}));
+    run(&mut s, "view_set", json!({"view": south.0, "crop_settings": settings(false)}));
+    let (placed, own) = span(&mut s);
+    assert!(own.is_none() && placed.1.y <= 4.0 + 1e-9, "by itself inside the crop: {placed:?}");
+    run(&mut s, "section_line_set", line(json!({"start": -4.0, "end": 9.0})));
+    let m = mark(&mut s, south, cross);
+    assert_eq!((m.start.y, m.end.y, m.room), (-4.0, 9.0, None));
+    let (drawn, own) = span(&mut s);
+    assert!(drawn.0.y < -3.5 && drawn.1.y > 9.0, "whole heads: {drawn:?}");
+    let own = own.unwrap();
+    assert!(own.0.distance(placed.0) < 1e-6 && own.1.distance(placed.1) < 1e-6, "{own:?} {placed:?}");
+    run(&mut s, "view_set", json!({"view": south.0, "crop_settings": settings(true)}));
+    let m = mark(&mut s, south, cross);
+    let scale = f64::from(s.project().view(south).unwrap().scale);
+    assert!(m.end.y > 4.0 && m.end.y < 4.0 + 20.0 * scale / 1000.0, "{m:?}");
+    for _ in 0..4 {
+        run(&mut s, "undo", json!({}));
+    }
 
     // A type with one head: this view alone draws the other too.
     let style = json!({"heads": "Start"});

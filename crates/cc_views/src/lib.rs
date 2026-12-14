@@ -297,8 +297,8 @@ pub fn generate_temporary(
         detail::lines(&mut d, project, view.id);
     }
     // The section marks of elevations and sections, over the regions as in plans.
-    if let Some((frame, span)) = upright {
-        plan::upright_section_marks(&mut d, project, view, &frame, span);
+    if let Some((frame, span)) = &upright {
+        plan::upright_section_marks(&mut d, project, view, (frame, *span), plan::UprightMarks::Automatic);
     }
     annotate::dimensions(&mut d, project, view.id, view.scale);
     notes::notes(&mut d, project, view.id, view.scale);
@@ -325,6 +325,9 @@ pub fn generate_temporary(
         }
         d.crop = Some(rect);
     }
+    if let Some((frame, span)) = upright.filter(|_| !view.section_lines.is_empty()) {
+        moved_section_marks(&mut d, project, view, (&frame, span));
+    }
     // The floor and the ceiling of an interior elevation's space, as cut
     // lines over what the crop left (the crop's own bottom and top, or
     // inside it when the crop takes in the surroundings).
@@ -338,6 +341,30 @@ pub fn generate_temporary(
     sun_path::draw(&mut d, project, geom, view, label);
     pick_ranks(&mut d, project);
     Some(d)
+}
+
+/// The section marks of an elevation or a section whose ends the view moved,
+/// drawn whole over what the crop left: they may reach past it. The view
+/// keeps its place on sheets, as if they had not been moved
+/// ([`Drawing2D::extents`]).
+fn moved_section_marks(
+    d: &mut Drawing2D,
+    project: &Project,
+    view: &View,
+    seen: (&projected::Frame, (glam::DVec2, glam::DVec2)),
+) {
+    let (mut over, mut home) = (Drawing2D::default(), Drawing2D::default());
+    plan::upright_section_marks(&mut over, project, view, seen, plan::UprightMarks::Moved);
+    plan::upright_section_marks(&mut home, project, view, seen, plan::UprightMarks::MovedHome);
+    if !over.prims.is_empty() {
+        d.extents = match (d.bounds(), home.bounds()) {
+            (Some((a, b)), Some((c, e))) => Some((a.min(c), b.max(e))),
+            (a, b) => a.or(b),
+        };
+    }
+    d.prims.append(&mut over.prims);
+    d.sections.append(&mut over.sections);
+    d.hidden_sections.append(&mut over.hidden_sections);
 }
 
 /// The holes of the wall openings the view shows, as areas that pick them

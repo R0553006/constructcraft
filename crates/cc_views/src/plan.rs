@@ -1656,27 +1656,47 @@ pub(crate) fn section_marks(d: &mut Drawing2D, project: &Project, plan: &cc_core
 /// heads over and under it, paper millimeters.
 const UPRIGHT_GAP_MM: f64 = 2.0;
 
+/// Which upright section marks [`upright_section_marks`] draws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UprightMarks {
+    /// Those whose ends the view leaves where they are by themselves.
+    Automatic,
+    /// Those with an end the view puts elsewhere, also past its crop.
+    Moved,
+    /// The same ones where they would be by themselves.
+    MovedHome,
+}
+
 /// The marks of the sections that cut square to `view`, an elevation or a
 /// section looking through `frame`: an upright line where the section cuts,
 /// with its heads over and under what the view draws, from `lo` to `hi`
 /// (within its crop), pointing where the section looks. A section view shows those that
 /// cross what it sees, as with grids ([`crate::annotate::projected_grids`]);
-/// detail views show none. Their line starts at the bottom.
+/// detail views show none. Their line starts at the bottom. An end the view
+/// moved may stand past the crop (within the annotation crop, when it has one).
 pub(crate) fn upright_section_marks(
     d: &mut Drawing2D,
     project: &Project,
     view: &cc_core::View,
-    frame: &crate::projected::Frame,
-    (lo, hi): (DVec2, DVec2),
+    (frame, (lo, hi)): (&crate::projected::Frame, (DVec2, DVec2)),
+    which: UprightMarks,
 ) {
     if view.is_detail() {
         return;
     }
     let mm = f64::from(view.scale.max(1)) / 1000.0;
     let crop = view.crop.filter(|r| r.is_valid() && view.crop_settings.active);
+    let annotation = crop.and_then(|c| view.crop_settings.annotation_rect(c, view.scale));
     let from = d.prims.len();
     for v in project.views.values().filter(|v| v.id != view.id) {
         let ViewKind::Section { start, end, segments, .. } = v.kind else { continue };
+        let mut kept = view.section_lines.get(&v.id).copied().unwrap_or_default();
+        if (kept.start.is_some() || kept.end.is_some()) == (which == UprightMarks::Automatic) {
+            continue;
+        }
+        if which == UprightMarks::MovedHome {
+            (kept.start, kept.end) = (None, None);
+        }
         let at = |p: DVec2| DVec3::new(p.x, p.y, 0.0);
         let (a, b) = (frame.project(at(start)).x, frame.project(at(end)).x);
         let length = start.distance(end);
@@ -1697,16 +1717,15 @@ pub(crate) fn upright_section_marks(
         // A wide arrow's base runs along the line, twice the circle wide.
         let wide = matches!(style.arrow, MarkArrow::Filled | MarkArrow::Open);
         let reach = UPRIGHT_GAP_MM * mm + if wide { 2.0 * r } else { r };
-        // Inside the crop, which would cut the heads off.
-        let room = crop.map(|c| (c.min.y + reach, c.max.y - reach));
-        let within = |bottom: f64, top: f64| {
-            let (bottom, top) = room.map_or((bottom, top), |(a, b)| (bottom.max(a), top.min(b)));
-            (bottom.is_finite() && top.is_finite() && top - bottom > 2.0 * r).then_some((bottom, top))
-        };
-        let kept = view.section_lines.get(&v.id).copied().unwrap_or_default();
+        let inside = |c: cc_core::CropBox| (c.min.y + reach, c.max.y - reach);
+        // By themselves the heads stay inside the crop.
         let (low, high) = (lo.y - reach, hi.y + reach);
-        let ends = within(kept.start.unwrap_or(low), kept.end.unwrap_or(high)).or_else(|| within(low, high));
-        let Some((bottom, top)) = ends else { continue };
+        let (low, high) = crop.map(inside).map_or((low, high), |(a, b)| (low.max(a), high.min(b)));
+        let room = annotation.map(inside);
+        let (least, most) = room.unwrap_or((f64::NEG_INFINITY, f64::INFINITY));
+        let ends = (kept.start.map_or(low, |y| y.max(least)), kept.end.map_or(high, |y| y.min(most)));
+        let fits = |(a, b): &(f64, f64)| a.is_finite() && b.is_finite() && b - a > 2.0 * r;
+        let Some((bottom, top)) = [ends, (low, high)].into_iter().find(fits) else { continue };
         let look = -(end - start).perp();
         let look = DVec2::X * look.dot(DVec2::new(frame.right.x, frame.right.y)).signum();
         // A split line leaves the middle of the view clear here too.

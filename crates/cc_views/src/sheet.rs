@@ -149,7 +149,7 @@ pub fn compose(
             if view.kind.croppable() && view.crop.is_some() { &view.crop_settings.breaks } else { &[] };
         let drawing =
             if breaks.is_empty() { drawing } else { Rc::new(crate::breaks::apply(&drawing, breaks, view.scale)) };
-        let (lo, hi) = drawing.bounds().unwrap_or((DVec2::ZERO, DVec2::ONE));
+        let (lo, hi) = drawing.extents.or_else(|| drawing.bounds()).unwrap_or((DVec2::ZERO, DVec2::ONE));
         let k = 1000.0 / view.scale.max(1) as f64;
         let anchor = (lo + hi) * 0.5;
         let map = |p: DVec2| vp.center + (p - anchor) * k;

@@ -212,7 +212,8 @@ pub fn select(ui: &Ui, resp: &Response, painter: &Painter, state: &mut AppState,
             state.interaction.drag = Some(drag);
             return true;
         }
-        if let Some(h) = pick(state, drawing, w, tol) {
+        // Also the one Tab stepped to.
+        if let Some(h) = pick(state, drawing, w, tol).or_else(|| clicked(state, drawing, w, tol)) {
             state.section_selection = Some(h.view);
             state.level_selection = None;
             state.selection.clear();
@@ -229,6 +230,12 @@ pub fn select(ui: &Ui, resp: &Response, painter: &Painter, state: &mut AppState,
             return true;
         };
         let level = state.active_view.and_then(|v| state.project().view(v)).and_then(|v| v.level());
+        // An upright mark is moved by its ends too, when they are dragged sideways.
+        let sideways = raw.or(state.cursor).is_some_and(|p| (p.x - start.x).abs() > (p.y - start.y).abs());
+        let part = match part {
+            Part::End { .. } if s.upright && sideways => Part::Body,
+            part => part,
+        };
         // Where the drag would leave the section.
         let mut moved: Option<(DVec2, DVec2, Option<[f64; 2]>)> = None;
         if let Some(raw) = raw.or(state.cursor) {
@@ -327,7 +334,8 @@ pub fn select(ui: &Ui, resp: &Response, painter: &Painter, state: &mut AppState,
 }
 
 /// The height an upright mark's end is dragged to: in line with another
-/// mark's same end near it, else a round one, inside the view's crop.
+/// mark's same end near it, else a round one, past the view's crop too (but
+/// inside its annotation crop).
 fn end_height(drawing: &Drawing2D, s: &SectionHandle, at_start: bool, y: f64, scale: f64) -> f64 {
     let others = drawing.sections.iter().filter(|o| o.upright && o.view != s.view);
     let near = others.map(|o| if at_start { o.start.y } else { o.end.y }).min_by(|a, b| {

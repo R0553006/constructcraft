@@ -421,7 +421,7 @@ pub(crate) fn align_line(state: &AppState, id: ElementId, at: DVec2) -> Option<A
 
 /// The active view when it is an elevation or a section (looking level),
 /// where Align works by the lines drawn in it rather than in plan.
-fn level_view(state: &AppState) -> Option<cc_core::ViewId> {
+pub(crate) fn level_view(state: &AppState) -> Option<cc_core::ViewId> {
     use cc_core::ViewKind::*;
     let view = state.project().view(state.active_view?)?;
     matches!(view.kind, Elevation { .. } | Section { .. } | InteriorElevation { .. }).then_some(view.id)
@@ -539,9 +539,18 @@ pub(crate) fn align_command(
     }
 }
 
+/// Where the reference line of Align stands upright in an elevation or a
+/// section: how far along the view, `None` for a line that leans.
+fn upright_reference(state: &AppState, drawing: &Drawing2D, reference: ElementId, pick: DVec2) -> Option<f64> {
+    let Path::Line(a, b) = align_line_2d(state, drawing, reference, pick)?.path else { return None };
+    let upright = (a.x - b.x).abs() <= 1e-4 * (a.y - b.y).abs() && a.y != b.y;
+    upright.then_some((a.x + b.x) * 0.5)
+}
+
 /// Align on a section in a plan: once the reference line is picked, a
 /// section mark under the pointer is lit and a click turns and moves its
-/// line onto the reference (`section_align`). Returns whether it took the
+/// line onto the reference (`section_align`); in an elevation or a section
+/// its upright mark moves sideways onto an upright reference. Returns whether it took the
 /// pointer.
 fn align_section(
     resp: &Response,
@@ -556,11 +565,12 @@ fn align_section(
     else {
         return false;
     };
-    if level_view(state).is_some() {
+    let onto = level_view(state).map(|_| upright_reference(state, drawing, reference, reference_pick));
+    if onto == Some(None) {
         return false;
     }
     let tol = 6.0 / xf.scale;
-    let Some(h) = drawing.section_at(raw, tol).filter(|h| !h.upright) else { return false };
+    let Some(h) = drawing.section_at(raw, tol).filter(|h| h.upright == onto.is_some()) else { return false };
     // A detail view follows its parent section.
     if state.project().view(h.view).is_none_or(|v| v.is_detail()) {
         return false;
@@ -569,14 +579,21 @@ fn align_section(
         painter.line_segment([xf.to_screen(a), xf.to_screen(b)], Stroke::new(3.0, PREVIEW));
     }
     if resp.clicked() {
-        let command = cmd::SectionAlign {
-            section: cc_engine::Ref::Id(h.view.0),
-            reference: reference.0,
-            pick: Some(raw.to_array()),
-            reference_pick: Some(reference_pick.to_array()),
-            view: state.active_view.map(|v| cc_engine::Ref::Id(v.0)),
-        };
-        report(state, command);
+        if let Some(x) = onto.flatten() {
+            let delta = crate::section_mark::plan_delta(state, h, DVec2::new(x - h.start.x, 0.0));
+            if delta.length() > 1e-9 {
+                crate::section_mark::move_by(state, h.view, None, delta);
+            }
+        } else {
+            let command = cmd::SectionAlign {
+                section: cc_engine::Ref::Id(h.view.0),
+                reference: reference.0,
+                pick: Some(raw.to_array()),
+                reference_pick: Some(reference_pick.to_array()),
+                view: state.active_view.map(|v| cc_engine::Ref::Id(v.0)),
+            };
+            report(state, command);
+        }
         state.interaction.targets.clear();
         state.interaction.points.clear();
         state.message = crate::i18n::tr(hint_key(&Tool::Align));
