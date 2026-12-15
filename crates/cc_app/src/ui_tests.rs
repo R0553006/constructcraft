@@ -11533,3 +11533,77 @@ fn a_double_tap_opens_a_section() {
         assert_eq!(h.state().open_requests.contains(&section), opens, "{case}");
     }
 }
+
+/// A tap selects the element under the finger in plans, elevations and
+/// sections, and a tap beside everything clears the selection (3D views,
+/// which need a GPU, pick where the click was).
+#[test]
+fn a_tap_selects_elements() {
+    use cc_core::ViewKind;
+    use egui::{Event, PointerButton, TouchDeviceId, TouchId, TouchPhase, pos2, vec2};
+    use glam::DVec2;
+    let build = || {
+        let mut state = sample_state();
+        let run = |s: &mut AppState, name: &str, args: serde_json::Value| {
+            s.session.execute(name, args).unwrap_or_else(|e| panic!("{name}: {e:?}"))["id"].as_u64().unwrap_or_default()
+        };
+        run(&mut state, "project_new", serde_json::json!({}));
+        let wall = run(&mut state, "wall_create", serde_json::json!({"start": [0, 0], "end": [8, 0]}));
+        let wall = cc_core::ElementId(wall);
+        run(&mut state, "view_create", serde_json::json!({"kind": "section", "start": [2, 5], "end": [2, -5]}));
+        (state, wall)
+    };
+    let (state, wall) = build();
+    let first = |is: fn(&ViewKind) -> bool| state.project().views.values().find(|v| is(&v.kind)).unwrap().id;
+    // The wall in each view: from above, from the south and cut across.
+    let views = [
+        (first(|k| matches!(k, ViewKind::FloorPlan { .. })), Some(DVec2::new(5.0, 0.0))),
+        (
+            first(|k| matches!(k, ViewKind::Elevation { direction: cc_core::Direction::South })),
+            Some(DVec2::new(5.0, 1.0)),
+        ),
+        (first(|k| matches!(k, ViewKind::Section { .. })), None),
+    ];
+    for (view, at) in views {
+        let (mut state, _) = build();
+        state.active_view = Some(view);
+        let drawing = state.drawing(view).unwrap();
+        let on_wall = |p: &DVec2| drawing.hit_test(*p, 0.01) == Some(wall);
+        // Across the section, wherever the wall is cut.
+        let mut across = (-200..200).map(|i| DVec2::new(f64::from(i) * 0.05, 1.0));
+        let at = at.filter(on_wall).or_else(|| across.find(on_wall)).expect("the wall in the view");
+        let mut h = themed_harness(state, vec2(600.0, 400.0), egui::Theme::Light, move |ui, state| {
+            crate::canvas::show(ui, state, view);
+        });
+        h.run();
+        let v = h.state_mut().view2d.get_mut(&view).unwrap();
+        (v.center, v.ppm) = (at, 40.0);
+        h.run();
+
+        let mut filter = crate::gestures::Filter::default();
+        let mut now = 10.0;
+        // A quick tap and a slower one, which presses before it lifts.
+        let mut tap = |h: &mut Harness<'static, AppState>, pos: egui::Pos2, held: f64| {
+            let modifiers = egui::Modifiers::NONE;
+            let button = |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers };
+            let touch = |phase| Event::Touch { device_id: TouchDeviceId(0), id: TouchId(1), phase, pos, force: None };
+            let down = vec![touch(TouchPhase::Start), Event::PointerMoved(pos), button(true)];
+            let up = vec![touch(TouchPhase::End), button(false), Event::PointerGone];
+            let half = held / 2.0;
+            for (wait, events) in [(1.0, down), (half, vec![]), (half, up), (0.02, vec![]), (0.02, vec![])] {
+                now += wait;
+                let mut raw = egui::RawInput { events, time: Some(now), ..Default::default() };
+                filter.apply(&h.ctx.clone(), &mut raw);
+                h.input_mut().events.extend(raw.events);
+                h.input_mut().time = Some(now);
+                h.step();
+            }
+        };
+        for held in [0.08, 0.5] {
+            tap(&mut h, pos2(300.0, 200.0), held);
+            assert!(h.state().selection.contains(&wall), "{view:?}, {held} s");
+            tap(&mut h, pos2(300.0, 15.0), held);
+            assert!(h.state().selection.is_empty(), "{view:?}, {held} s");
+        }
+    }
+}

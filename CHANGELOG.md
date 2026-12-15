@@ -4,7 +4,7 @@ Tag each entry with its area, e.g. [UI], [Export], [Core].
 
 ## 1.26.0 – 2026-12-15
 - [UI] On a touch screen, two quick taps about the same spot are a double click, everywhere in the app: on a section head they open the section, on a text they edit it. The taps may be up to half a second and 24 points apart.
-- [Fix] A tap selects section marks, which it missed: the pointer left before the views saw the click.
+- [Fix] A tap selects elements and section marks in plans, elevations and sections, which it missed: the pointer left before the views saw the click.
 
 ## 1.25.0 – 2026-12-15
 - [UI] On a touch screen, a finger held on a section head opens the head's right-click menu in plans, elevations and sections, also when it lands just beside the head.
@@ -119,7 +119,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- On touch screens, two quick taps about the same spot are a double click, and a tap selects section marks.
+- On touch screens, two quick taps about the same spot are a double click, and a tap selects elements and section marks in 2D views.
 - On touch screens, a finger held on or just beside a section head opens the head's right-click menu, and a held finger that slips a little no longer starts a drag.
 - Two fingers pan the views on Windows trackpads, which zoomed whatever *Trackpad scrolling pans* said, and on touch screens, where a pinch also zooms without the first finger selecting, moving or orbiting.
 - **Ctrl+P** exports the open sheet as PDF (*Export PDF*); with no sheet open, the status bar asks for one.
