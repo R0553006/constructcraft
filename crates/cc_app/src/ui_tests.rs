@@ -11796,3 +11796,100 @@ fn a_finger_drag_beside_an_upright_section_mark_leaves_it() {
         assert_eq!(h.state().session.doc.revision(), revision, "to {to:?}");
     }
 }
+
+/// Trim and Align take the line beside a finger, where the mouse must be on
+/// it, also a section's line; a second tap on the first pick does not take
+/// its neighbor.
+#[test]
+fn trim_and_align_take_the_line_beside_a_finger() {
+    use crate::tools::Tool;
+    use egui::{Event, PointerButton, TouchDeviceId, TouchId, TouchPhase, pos2, vec2};
+    use glam::{DVec2, dvec2};
+    // Taps at `at` (meters from the middle, 40 points each) with `tool` on
+    // `lines`, and on a section at x = -4: where they all are after it.
+    let after = |tool: Tool, lines: &[[f64; 4]], at: &[DVec2], finger: bool| {
+        let mut state = sample_state();
+        let mut run = |name: &str, args: serde_json::Value| {
+            state.session.execute(name, args).unwrap_or_else(|e| panic!("{name}: {e:?}"))
+        };
+        run("project_new", serde_json::json!({}));
+        let section = serde_json::json!({"kind": "section", "start": [-4, 8], "end": [-4, -8]});
+        let section = cc_core::ViewId(run("view_create", section)["id"].as_u64().unwrap());
+        let plan = state.project().views.values().find(|v| v.is_plan()).map(|v| v.id).unwrap();
+        let ids: Vec<_> = (lines.iter())
+            .map(|[a, b, c, d]| {
+                let curves = serde_json::json!([{"kind": "line", "start": [a, b], "end": [c, d]}]);
+                let args = serde_json::json!({"view": plan.0, "curves": curves});
+                let out = state.session.execute("detail_line_create", args).unwrap();
+                cc_core::ElementId(out["created"][0].as_u64().unwrap())
+            })
+            .collect();
+        state.active_view = Some(plan);
+        state.tool = tool;
+        let mut h = themed_harness(state, vec2(600.0, 400.0), egui::Theme::Light, move |ui, state| {
+            crate::canvas::show(ui, state, plan);
+        });
+        h.run();
+        let v = h.state_mut().view2d.get_mut(&plan).unwrap();
+        (v.center, v.ppm, v.fitted) = (DVec2::ZERO, 40.0, true);
+        h.run();
+        let mut filter = crate::gestures::Filter::default();
+        let mut now = 10.0;
+        for p in at {
+            let pos = pos2(300.0, 200.0) + vec2(p.x as f32, -p.y as f32) * 40.0;
+            let modifiers = egui::Modifiers::NONE;
+            let button = |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers };
+            let touch = |phase| Event::Touch { device_id: TouchDeviceId(0), id: TouchId(1), phase, pos, force: None };
+            let (mut down, mut up) = (vec![Event::PointerMoved(pos), button(true)], vec![button(false)]);
+            if finger {
+                down.insert(0, touch(TouchPhase::Start));
+                up.insert(0, touch(TouchPhase::End));
+                up.push(Event::PointerGone);
+            }
+            for (wait, events) in [(1.0, down), (0.05, up), (0.02, vec![]), (0.02, vec![])] {
+                now += wait;
+                let mut raw = egui::RawInput { events, time: Some(now), ..Default::default() };
+                filter.apply(&h.ctx.clone(), &mut raw);
+                h.input_mut().events.extend(raw.events);
+                h.input_mut().time = Some(now);
+                h.step();
+            }
+        }
+        let p = h.state().project();
+        let line = |id: &cc_core::ElementId| {
+            let cc_core::ElementKind::DetailLine(l) = &p.element(*id).unwrap().kind else { panic!("a line") };
+            let pts = l.curve.points();
+            let (a, b) = (pts[0], pts[pts.len() - 1]);
+            [a.x, a.y, b.x, b.y].map(|v| (v * 1000.0).round() / 1000.0 + 0.0)
+        };
+        let cc_core::ViewKind::Section { start, .. } = p.view(section).unwrap().kind else { panic!("a section") };
+        (ids.iter().map(line).collect::<Vec<_>>(), (start.x * 1000.0).round() / 1000.0 + 0.0)
+    };
+
+    // 13 points beside each of two lines that cross at the middle.
+    let cross = [[-3.0, 0.0, 1.0, 0.0], [0.0, -1.0, 0.0, 3.0]];
+    let taps = [dvec2(-1.5, 0.325), dvec2(0.325, 2.0)];
+    assert_eq!(after(Tool::TrimCorner, &cross, &taps, false).0, cross, "the mouse is on no line");
+    let corner = after(Tool::TrimCorner, &cross, &taps, true).0;
+    assert_eq!(corner, [[-3.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 3.0]]);
+    // The second line trimmed to the first.
+    let trimmed = after(Tool::TrimExtend, &cross, &taps, true).0;
+    assert_eq!(trimmed, [cross[0], [0.0, 0.0, 0.0, 3.0]]);
+
+    let level = [[-3.0, 0.0, 3.0, 0.0], [-2.0, 2.0, 2.0, 2.0]];
+    let taps = [dvec2(1.0, -0.325), dvec2(1.0, 2.325)];
+    assert_eq!(after(Tool::Align, &level, &taps, false).0, level, "the mouse is on no line");
+    assert_eq!(after(Tool::Align, &level, &taps, true).0, [level[0], [-2.0, 0.0, 2.0, 0.0]]);
+
+    // The same line twice, with another 12 points from it.
+    let close = [[-3.0, 0.0, 3.0, 0.0], [-2.0, 0.3, 2.0, 0.3]];
+    for tool in [Tool::Align, Tool::TrimExtend, Tool::TrimCorner] {
+        assert_eq!(after(tool.clone(), &close, &[dvec2(1.0, -0.02); 2], true).0, close, "{tool:?}");
+    }
+
+    // A section beside the finger goes onto an upright line.
+    let upright = [[1.0, -2.0, 1.0, 2.0]];
+    let taps = [dvec2(1.325, 1.0), dvec2(-3.7, 1.5)];
+    assert_eq!(after(Tool::Align, &upright, &taps, false).1, -4.0);
+    assert_eq!(after(Tool::Align, &upright, &taps, true).1, 1.0);
+}

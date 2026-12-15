@@ -786,25 +786,32 @@ impl Drawing2D {
         }
     }
 
-    /// The nearest point to `p`, within `tol`, of the lines of elements (the
-    /// lines of patterns left out, which lie all over a surface), or with
-    /// `background` of those of background elements.
-    pub fn line_point(&self, p: DVec2, tol: f64, background: bool) -> Option<DVec2> {
+    /// The nearest point to `p`, within `tol`, of the lines of the elements
+    /// `take` accepts (the lines of patterns left out, which lie all over a
+    /// surface), or with `background` of those of background elements, and
+    /// whose line it is.
+    pub fn line_point(
+        &self,
+        p: DVec2,
+        tol: f64,
+        background: bool,
+        take: impl Fn(ElementId) -> bool,
+    ) -> Option<(DVec2, ElementId)> {
         let near = |prim: &Prim| match prim {
             Prim::Line { a, b, style, element: Some(id), .. }
                 if self.background.contains(id) == background && (background || *style != LineStyle::Hatch) =>
             {
                 let q = cc_geom::polygon::closest_on_segment(*a, *b, p).0;
-                Some((q.distance(p), q)).filter(|(d, _)| *d <= tol)
+                Some((q.distance(p), q, *id)).filter(|(d, _, id)| *d <= tol && take(*id))
             }
             _ => None,
         };
-        let nearest = |a: &(f64, DVec2), b: &(f64, DVec2)| a.0.total_cmp(&b.0);
+        let nearest = |a: &(f64, DVec2, ElementId), b: &(f64, DVec2, ElementId)| a.0.total_cmp(&b.0);
         let best = match self.index.candidates(&self.prims, p, tol) {
             Some(found) => found.iter().filter_map(|i| self.prims.get(*i as usize)).filter_map(near).min_by(nearest),
             None => self.prims.iter().filter_map(near).min_by(nearest),
         };
-        best.map(|(_, q)| q)
+        best.map(|(_, q, id)| (q, id))
     }
 
     /// The lines of elements passing within `tol` of `p`, with their

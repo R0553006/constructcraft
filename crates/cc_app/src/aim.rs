@@ -4,8 +4,8 @@
 
 use crate::paint::Xf;
 use crate::state::AppState;
-use cc_core::ElementKind;
-use cc_views::Drawing2D;
+use cc_core::{ElementId, ElementKind};
+use cc_views::{Drawing2D, SectionHandle};
 use egui::{Context, Pos2};
 use glam::DVec2;
 
@@ -27,6 +27,42 @@ pub fn at(ctx: &Context, state: &AppState, drawing: &Drawing2D, xf: &Xf, pos: Po
     point(drawing, xf.to_world(pos), xf.scale.max(1e-9), is_note).map_or(pos, |p| xf.to_screen(p))
 }
 
+/// The nearest line within a finger's reach of `w` among those of the
+/// elements `take` accepts, for the tools that pick lines: the point on it
+/// and its element. `None` for the mouse.
+pub fn line(
+    ctx: &Context,
+    drawing: &Drawing2D,
+    xf: &Xf,
+    w: DVec2,
+    take: impl Fn(ElementId) -> bool,
+) -> Option<(DVec2, ElementId)> {
+    let reach = FINGER_PX / xf.scale.max(1e-9);
+    let near = |background| drawing.line_point(w, reach, background, &take);
+    crate::gestures::by_finger(ctx).then(|| near(false).or_else(|| near(true))).flatten()
+}
+
+/// The nearest section mark within a finger's reach of `w` among those
+/// `take` accepts, and how far it is. `None` for the mouse.
+pub fn section<'a>(
+    ctx: &Context,
+    drawing: &'a Drawing2D,
+    xf: &Xf,
+    w: DVec2,
+    take: impl Fn(&SectionHandle) -> bool,
+) -> Option<(f64, &'a SectionHandle)> {
+    if !crate::gestures::by_finger(ctx) {
+        return None;
+    }
+    let away = |s: &SectionHandle| {
+        let heads = s.shown_heads().map(|(_, c)| (c.distance(w) - s.radius).max(0.0));
+        let lines = s.pieces.iter().map(|&(a, b)| cc_geom::polygon::closest_on_segment(a, b, w).0.distance(w));
+        heads.chain(lines).min_by(f64::total_cmp).unwrap_or(f64::INFINITY)
+    };
+    let near = drawing.sections.iter().filter(|s| take(s)).map(|s| (away(s), s));
+    near.filter(|(d, _)| *d <= FINGER_PX / xf.scale.max(1e-9)).min_by(|a, b| a.0.total_cmp(&b.0))
+}
+
 /// The point a finger at `w` means, when it is another one.
 fn point(d: &Drawing2D, w: DVec2, scale: f64, is_note: impl Fn(cc_core::ElementId) -> bool) -> Option<DVec2> {
     let (on, reach) = (ON_PX / scale, FINGER_PX / scale);
@@ -38,7 +74,8 @@ fn point(d: &Drawing2D, w: DVec2, scale: f64, is_note: impl Fn(cc_core::ElementI
         || d.section_at(w, on).is_some()
         || d.callout_at(w, on).is_some()
         || d.level_at(w, on).is_some();
-    if on_symbol || d.line_point(w, on, false).is_some() || d.line_point(w, on, true).is_some() {
+    let line = |tol, background| d.line_point(w, tol, background, |_| true).map(|(p, _)| p);
+    if on_symbol || line(on, false).is_some() || line(on, true).is_some() {
         return None;
     }
     if d.hits_at(w, 0.0).into_iter().any(is_note) {
@@ -51,15 +88,14 @@ fn point(d: &Drawing2D, w: DVec2, scale: f64, is_note: impl Fn(cc_core::ElementI
     });
     let levels = d.levels.iter().map(|l| (l.a, l.b));
     let marks = sections.chain(callouts).chain(levels).map(|(a, b)| cc_geom::polygon::closest_on_segment(a, b, w).0);
-    let near = marks.chain(d.line_point(w, reach, false)).filter(|p| p.distance(w) <= reach);
+    let near = marks.chain(line(reach, false)).filter(|p| p.distance(w) <= reach);
     // An imported drawing lies under everything: its lines come last.
-    near.min_by(|a, b| a.distance(w).total_cmp(&b.distance(w))).or_else(|| d.line_point(w, reach, true))
+    near.min_by(|a, b| a.distance(w).total_cmp(&b.distance(w))).or_else(|| line(reach, true))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cc_core::ElementId;
     use cc_views::LineStyle;
 
     #[test]

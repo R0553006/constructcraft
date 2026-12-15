@@ -2,6 +2,9 @@
 Newest entries at the top. Bump the version on every merge into construct-craft-dev.
 Tag each entry with its area, e.g. [UI], [Export], [Core].
 
+## 1.28.0 – 2026-12-15
+- [Modify] On a touch screen, *Trim/Extend to Corner*, *Trim/Extend to Reference* and *Align* also take the nearest line up to 16 points beside the finger, as the Select tool does; Align likewise takes a section's line. *Split Element*, *Offset* and *Allow/Disallow Join*, which pick the same way, do too. The mouse works as before.
+
 ## 1.27.0 – 2026-12-15
 - [UI] On a touch screen, a finger has more room on thin lines in plans, elevations and sections: a tap, or a finger held for the right-click menu, up to 16 points beside a line takes the nearest one, also over a surface, where it had to land within 5. This goes for elements, section marks, callouts and levels. A finger on a line, a head, a tag or a note takes that, the mouse works as before, and a drag still grabs only what it starts on.
 
@@ -122,7 +125,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- On touch screens, a tap or a held finger beside a thin line in a 2D view takes the nearest line within 16 points: elements, section marks, callouts and levels. Drags and the mouse keep their precision.
+- On touch screens, a tap or a held finger beside a thin line in a 2D view takes the nearest line within 16 points: elements, section marks, callouts and levels. Trim, Align, Split, Offset and the wall join tool pick lines with the same room. Drags and the mouse keep their precision.
 - On touch screens, two quick taps about the same spot are a double click, and a tap selects elements and section marks in 2D views.
 - On touch screens, a finger held on or just beside a section head opens the head's right-click menu, and a held finger that slips a little no longer starts a drag.
 - Two fingers pan the views on Windows trackpads, which zoomed whatever *Trackpad scrolling pans* said, and on touch screens, where a pinch also zooms without the first finger selecting, moving or orbiting.

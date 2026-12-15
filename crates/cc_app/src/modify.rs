@@ -11,7 +11,7 @@ use cc_core::wall_ops::Path;
 use cc_core::{ElementId, ElementKind, LevelId, PlanTransform};
 use cc_engine::align::AlignLine;
 use cc_engine::commands::modify as cmd;
-use cc_views::{Drawing2D, Prim, format};
+use cc_views::{Drawing2D, Prim, SectionHandle, format};
 use egui::{Key, Painter, Response, Stroke, Ui};
 use glam::DVec2;
 use std::collections::BTreeSet;
@@ -397,10 +397,15 @@ fn spline_path(state: &AppState, id: ElementId) -> Option<cc_core::wall_spline::
 /// detail lines are picked: the view's coordinates are not the plan's.
 fn linear_at(state: &AppState, drawing: &Drawing2D, raw: DVec2, tol: f64) -> Option<(ElementId, (DVec2, DVec2))> {
     let id = drawing.hit_test(raw, tol)?;
+    Some((id, linear_line(state, id)?))
+}
+
+/// The line of `id` when the trims and the tools like them take it (see [`linear_at`]).
+fn linear_line(state: &AppState, id: ElementId) -> Option<(DVec2, DVec2)> {
     let e = state.project().element(id)?;
     if let ElementKind::DetailLine(l) = &e.kind {
         let pts = l.curve.points();
-        return Some((id, (*pts.first()?, *pts.last()?)));
+        return Some((*pts.first()?, *pts.last()?));
     }
     let plan = state
         .active_view
@@ -409,8 +414,7 @@ fn linear_at(state: &AppState, drawing: &Drawing2D, raw: DVec2, tol: f64) -> Opt
     if !plan {
         return None;
     }
-    let line = cc_core::wall_ops::line_of(e)?;
-    Some((id, line))
+    cc_core::wall_ops::line_of(e)
 }
 
 /// What Align uses of element `id` picked at `at` in plan, as the engine
@@ -460,6 +464,32 @@ pub(crate) fn align_pick(
         }
     }
     best.map(|(_, id, line)| (id, line))
+}
+
+/// [`align_pick`] with more room for a finger: also the line nearest to it
+/// within its reach, when that is nearer than what it is on. With the point
+/// picked, which lies on that line.
+fn align_aim(
+    ctx: &egui::Context,
+    state: &AppState,
+    drawing: &Drawing2D,
+    xf: &Xf,
+    raw: DVec2,
+    tol: f64,
+    but: Option<ElementId>,
+) -> Option<(ElementId, AlignLine, DVec2)> {
+    let on = align_pick(state, drawing, raw, tol, but).map(|(id, line)| (id, line, raw));
+    let away = on.as_ref().map_or(f64::INFINITY, |(_, line, _)| line.distance(raw));
+    // A second tap on the first pick is not meant for its neighbor.
+    if away <= tol || (but.is_some() && drawing.hit_test(raw, tol) == but) {
+        return on;
+    }
+    let take = |id| Some(id) != but && align_line_2d(state, drawing, id, raw).is_some();
+    let beside = crate::aim::line(ctx, drawing, xf, raw, take).and_then(|(at, _)| {
+        let (id, line) = align_pick(state, drawing, at, tol, but)?;
+        (at.distance(raw) < away).then_some((id, line, at))
+    });
+    beside.or(on)
 }
 
 /// The points of what Align uses, to draw it.
@@ -550,8 +580,9 @@ fn upright_reference(state: &AppState, drawing: &Drawing2D, reference: ElementId
 /// Align on a section in a plan: once the reference line is picked, a
 /// section mark under the pointer is lit and a click turns and moves its
 /// line onto the reference (`section_align`); in an elevation or a section
-/// its upright mark moves sideways onto an upright reference. Returns whether it took the
-/// pointer.
+/// its upright mark moves sideways onto an upright reference. A finger also
+/// takes a mark beside it that is nearer than `away`, where the line a click
+/// would align otherwise is. Returns whether it took the pointer.
 fn align_section(
     resp: &Response,
     painter: &Painter,
@@ -559,6 +590,7 @@ fn align_section(
     xf: &Xf,
     drawing: &Drawing2D,
     raw: DVec2,
+    away: f64,
 ) -> bool {
     let (Some(reference), Some(reference_pick)) =
         (state.interaction.targets.first().copied(), state.interaction.points.first().copied())
@@ -570,7 +602,9 @@ fn align_section(
         return false;
     }
     let tol = 6.0 / xf.scale;
-    let Some(h) = drawing.section_at(raw, tol).filter(|h| h.upright == onto.is_some()) else { return false };
+    let takes = |h: &SectionHandle| h.upright == onto.is_some();
+    let beside = || crate::aim::section(&resp.ctx, drawing, xf, raw, takes).filter(|(d, _)| *d < away).map(|(_, h)| h);
+    let Some(h) = drawing.section_at(raw, tol).filter(|h| takes(h)).or_else(beside) else { return false };
     // A detail view follows its parent section.
     if state.project().view(h.view).is_none_or(|v| v.is_detail()) {
         return false;
@@ -838,12 +872,22 @@ pub fn unjoin_roofs(state: &mut AppState) {
 fn pick_tool(resp: &Response, painter: &Painter, state: &mut AppState, xf: &Xf, drawing: &Drawing2D, tool: &Tool) {
     let Some(raw) = resp.hover_pos().map(|p| xf.to_world(p)) else { return };
     let tol = 6.0 / xf.scale;
-    let hovered = linear_at(state, drawing, raw, tol);
     let first = state.interaction.targets.first().copied();
+    // A finger also takes the nearest line beside it, but not the first
+    // pick's neighbor with a second tap on that one.
+    let beside = || {
+        let on_first = first.is_some() && drawing.hit_test(raw, tol) == first;
+        let take = |id| Some(id) != first && linear_line(state, id).is_some();
+        let (_, id) = crate::aim::line(&resp.ctx, drawing, xf, raw, take).filter(|_| !on_first)?;
+        Some((id, linear_line(state, id)?))
+    };
+    let hovered = linear_at(state, drawing, raw, tol).or_else(beside);
     // Align takes whatever has a side, a line or a center.
-    let aligned = (*tool == Tool::Align).then(|| align_pick(state, drawing, raw, tol, first)).flatten();
+    let aligned = (*tool == Tool::Align).then(|| align_aim(&resp.ctx, state, drawing, xf, raw, tol, first)).flatten();
+    // Where the click picks it.
+    let at = aligned.as_ref().map_or(raw, |a| a.2);
     let hovered_id = match tool {
-        Tool::Align => aligned.map(|a| a.0),
+        Tool::Align => aligned.as_ref().map(|a| a.0),
         _ => hovered.map(|h| h.0),
     };
     let first_pick = state.interaction.points.first().copied();
@@ -854,8 +898,9 @@ fn pick_tool(resp: &Response, painter: &Painter, state: &mut AppState, xf: &Xf, 
         lit.extend(hovered_id);
         paint_ghost(painter, xf, drawing, &lit, &PlanTransform::IDENTITY);
     } else {
+        let away = aligned.as_ref().map_or(f64::INFINITY, |a| a.1.distance(raw));
         align_feedback(painter, xf, state, drawing, aligned.map(|a| a.1), raw);
-        if align_section(resp, painter, state, xf, drawing, raw) {
+        if align_section(resp, painter, state, xf, drawing, raw, away) {
             return;
         }
     }
@@ -880,7 +925,7 @@ fn pick_tool(resp: &Response, painter: &Painter, state: &mut AppState, xf: &Xf, 
             match (first, first_pick) {
                 (None, _) | (_, None) => {
                     state.interaction.targets = vec![id];
-                    state.interaction.points = vec![raw];
+                    state.interaction.points = vec![at];
                     state.message = crate::i18n::tr(match tool {
                         Tool::TrimCorner => "hint-trim-corner-second",
                         Tool::Align => "hint-align-second",
@@ -893,7 +938,7 @@ fn pick_tool(resp: &Response, painter: &Painter, state: &mut AppState, xf: &Xf, 
                             state,
                             cmd::TrimCorner { a: a.0, pick_a: pick_a.to_array(), b: id.0, pick_b: raw.to_array() },
                         ),
-                        Tool::Align => report(state, align_command(id, raw, a, pick_a, state.active_view)),
+                        Tool::Align => report(state, align_command(id, at, a, pick_a, state.active_view)),
                         _ => report(state, cmd::TrimExtend { id: id.0, pick: raw.to_array(), reference: a.0 }),
                     }
                     // Trim/extend keeps its reference for more elements.
