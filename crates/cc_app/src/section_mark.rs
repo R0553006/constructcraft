@@ -23,6 +23,9 @@ use glam::DVec2;
 /// Screen distance at which a handle is grabbed, points.
 const GRIP_PX: f32 = 7.0;
 
+/// How far beside a head a held finger still means it, points.
+const FINGER_PX: f64 = 16.0;
+
 /// The selected section's mark in `drawing`.
 fn selected(state: &AppState, drawing: &Drawing2D) -> Option<SectionHandle> {
     let view = state.section_selection?;
@@ -387,13 +390,15 @@ fn set(state: &mut AppState, view: ViewId, a: DVec2, b: DVec2, new_segments: Opt
 
 /// The section whose mark a right click at `w` in `plan` falls on, and its
 /// head there (whether the start's): on a head, or, where no element is or
-/// the section is selected, where a hidden head was or on the line.
+/// the section is selected, where a hidden head was or on the line. A finger
+/// (`finger`) also takes the nearest head beside it.
 pub fn menu_at(
     state: &AppState,
     plan: ViewId,
     drawing: &Drawing2D,
     w: DVec2,
     xf: &Xf,
+    finger: bool,
 ) -> Option<(ViewId, Option<bool>)> {
     let tol = 5.0 / xf.scale.max(1e-9);
     let stepped = match state.interaction.tab.stepped() {
@@ -408,7 +413,13 @@ pub fn menu_at(
         .rev()
         .filter(|s| stepped.is_none_or(|v| v == s.view))
         .find_map(|s| s.head_at(w, 0.0).map(|start| (s.view, Some(start))));
-    head.or_else(|| {
+    let beside = || {
+        let marks = drawing.sections.iter().filter(|s| stepped.is_none_or(|v| v == s.view));
+        let heads = marks.flat_map(|s| s.shown_heads().map(|(start, c)| (c.distance(w) - s.radius, s.view, start)));
+        let near = heads.filter(|(gap, ..)| *gap <= FINGER_PX / xf.scale.max(1e-9));
+        near.min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, view, start)| (view, Some(start)))
+    };
+    head.or_else(|| if finger { beside() } else { None }).or_else(|| {
         let free = drawing.hit_test(w, tol).is_none();
         let open = |s: &&SectionHandle| match stepped {
             Some(v) => v == s.view,

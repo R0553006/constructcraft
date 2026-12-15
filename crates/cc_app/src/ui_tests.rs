@@ -11397,3 +11397,74 @@ fn two_fingers_pan_2d_views() {
         assert!(h.state().selection.is_empty() && h.state().interaction.drag.is_none());
     }
 }
+
+/// On a touch screen, a finger held on or beside a small section head opens
+/// the head's menu, in plans and elevations, though it slips a little.
+#[test]
+fn a_held_finger_opens_a_section_heads_menu() {
+    use egui::{Event, PointerButton, TouchDeviceId, TouchId, TouchPhase, vec2};
+    for (plan, beside, selected) in
+        [(true, 0.0, false), (true, 12.0, false), (true, 12.0, true), (false, 0.0, false), (false, 12.0, false)]
+    {
+        let case = format!("plan {plan}, {beside} beside, selected {selected}");
+        let mut state = sample_state();
+        let run = |s: &mut AppState, name: &str, args: serde_json::Value| {
+            s.session.execute(name, args).unwrap_or_else(|e| panic!("{name}: {e:?}"))["id"].as_u64().unwrap_or_default()
+        };
+        run(&mut state, "project_new", serde_json::json!({}));
+        run(&mut state, "wall_create", serde_json::json!({"start": [0, 0], "end": [8, 0]}));
+        let args = serde_json::json!({"kind": "section", "start": [4, 5], "end": [4, -5]});
+        let section = cc_core::ViewId(run(&mut state, "view_create", args));
+        let south = cc_core::ViewKind::Elevation { direction: cc_core::Direction::South };
+        let is = |v: &&cc_core::View| if plan { v.is_plan() } else { v.kind == south };
+        let view = state.project().views.values().find(is).unwrap().id;
+        state.active_view = Some(view);
+        state.section_selection = selected.then_some(section);
+        let drawing = state.drawing(view).unwrap();
+        let mark = drawing.sections.iter().find(|s| s.view == section).unwrap().clone();
+        let (at_start, head) = mark.shown_heads().last().unwrap();
+        let mut h = themed_harness(state, vec2(600.0, 400.0), egui::Theme::Light, move |ui, state| {
+            crate::canvas::show(ui, state, view);
+        });
+        h.run();
+        let v = h.state_mut().view2d.get_mut(&view).unwrap();
+        (v.center, v.ppm) = (head, 12.0);
+        h.run();
+        // Beside the circle, across the line.
+        let off = if beside > 0.0 { mark.radius as f32 * 12.0 + beside } else { 0.0 };
+        let at = egui::pos2(300.0 - off, 200.0);
+
+        let mut filter = crate::gestures::Filter::default();
+        let mut now = 10.0;
+        let mut frame = |h: &mut Harness<'static, AppState>, pos: egui::Pos2, phase: Option<TouchPhase>| {
+            now += 0.05;
+            let modifiers = egui::Modifiers::NONE;
+            let button = |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers };
+            let mouse = match phase {
+                Some(TouchPhase::Start) => vec![Event::PointerMoved(pos), button(true)],
+                Some(TouchPhase::Move) => vec![Event::PointerMoved(pos)],
+                Some(TouchPhase::End) => vec![button(false), Event::PointerGone],
+                _ => vec![],
+            };
+            let touch = |phase| Event::Touch { device_id: TouchDeviceId(0), id: TouchId(1), phase, pos, force: None };
+            let events = phase.map(touch).into_iter().chain(mouse).collect();
+            let mut raw = egui::RawInput { events, time: Some(now), ..Default::default() };
+            filter.apply(&h.ctx.clone(), &mut raw);
+            h.input_mut().events.extend(raw.events);
+            h.input_mut().time = Some(now);
+            h.step();
+        };
+        frame(&mut h, at, Some(TouchPhase::Start));
+        for i in 0..30 {
+            let slip = vec2(if i > 8 { 7.0 } else { 0.0 }, (i % 2) as f32);
+            frame(&mut h, at + slip, Some(TouchPhase::Move));
+        }
+        assert!(h.state().interaction.drag.is_none(), "{case}");
+        frame(&mut h, at, Some(TouchPhase::End));
+        for _ in 0..4 {
+            frame(&mut h, at, None);
+        }
+        assert_eq!(h.state().interaction.section_menu, Some((view, section, Some(at_start))), "{case}");
+        h.get_by_label(&t!("menu-hide-section-head"));
+    }
+}

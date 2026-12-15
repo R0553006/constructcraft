@@ -114,8 +114,10 @@ enum Fingers {
     Up,
     /// One came down at a place and time: its press is held back.
     Waiting(Pos2, f64),
-    /// One presses, as the mouse's left button.
-    Pressing,
+    /// One presses, as the mouse's left button. It came down at the place
+    /// given and has not moved from there yet: a finger held still opens the
+    /// right-click menu (egui's long touch), and no finger is quite still.
+    Pressing(Option<Pos2>),
     /// Two or more came down together: they hold the view until all are up.
     Holding,
 }
@@ -209,12 +211,12 @@ impl Filter {
             }
         }
         match self.fingers {
-            Fingers::Waiting(_, since) if now - since >= FINGER_WAIT => {
-                out.append(&mut self.held);
-                self.fingers = Fingers::Pressing;
+            Fingers::Waiting(at, since) if now - since >= FINGER_WAIT => {
+                out.extend(self.held.drain(..).filter(|e| !within_slop(e, at)));
+                self.fingers = Fingers::Pressing(Some(at));
             }
             // Every finger is up, and what its lifting did was sorted out.
-            Fingers::Pressing | Fingers::Holding if self.down.is_empty() => self.fingers = Fingers::Up,
+            Fingers::Pressing(_) | Fingers::Holding if self.down.is_empty() => self.fingers = Fingers::Up,
             _ => {}
         }
         out
@@ -223,7 +225,13 @@ impl Filter {
     /// A pointer event: the mouse's, or what the first finger does to it.
     fn pointer(&mut self, e: Event, out: &mut Vec<Event>) {
         match self.fingers {
-            Fingers::Up | Fingers::Pressing => out.push(e),
+            Fingers::Pressing(Some(at)) if within_slop(&e, at) => {}
+            Fingers::Up | Fingers::Pressing(_) => {
+                if matches!((self.fingers, &e), (Fingers::Pressing(_), Event::PointerMoved(_))) {
+                    self.fingers = Fingers::Pressing(None);
+                }
+                out.push(e);
+            }
             // The pointer leaves with the last finger; nothing is pressed.
             Fingers::Holding if self.down.is_empty() && e == Event::PointerGone => out.push(e),
             Fingers::Holding => {}
@@ -234,7 +242,7 @@ impl Filter {
                 out.push(e);
             }
             Fingers::Waiting(from, _) => {
-                let moved = matches!(e, Event::PointerMoved(p) if p.distance(from) > FINGER_SLOP);
+                let moved = matches!(e, Event::PointerMoved(_)) && !within_slop(&e, from);
                 if matches!(e, Event::PointerButton { pressed: false, .. } | Event::PointerGone) {
                     // A tap: pressed now, released in the next frame.
                     out.append(&mut self.held);
@@ -247,11 +255,16 @@ impl Filter {
                 self.held.push(e);
                 if moved {
                     out.append(&mut self.held);
-                    self.fingers = Fingers::Pressing;
+                    self.fingers = Fingers::Pressing(None);
                 }
             }
         }
     }
+}
+
+/// A move of a finger that is still about where it came down.
+fn within_slop(e: &Event, from: Pos2) -> bool {
+    matches!(e, Event::PointerMoved(p) if p.distance(from) <= FINGER_SLOP)
 }
 
 #[cfg(test)]
@@ -333,7 +346,7 @@ mod tests {
         assert!(out.iter().any(|e| matches!(e, Event::PointerButton { pos, .. } if *pos == START)));
         // A second finger now changes nothing.
         f.touch(finger(2, TouchPhase::Start, START, false), 1.1);
-        assert_eq!(f.fingers, Fingers::Pressing);
+        assert_eq!(f.fingers, Fingers::Pressing(None));
         f.touch(finger(2, TouchPhase::End, START, false), 1.2);
         assert_eq!(buttons(&f.touch(finger(1, TouchPhase::End, START, true), 1.3)), [false]);
         assert_eq!(f.fingers, Fingers::Up);
@@ -349,6 +362,12 @@ mod tests {
         // Held still, it presses after a moment.
         f.touch(finger(1, TouchPhase::Start, START, true), 2.0);
         assert_eq!(buttons(&f.touch(vec![], 2.0 + FINGER_WAIT)), [true]);
+        // A little slip is not a move; a drag then is, back to the start too.
+        let mut by = |x: f32, now| {
+            let out = f.touch(finger(1, TouchPhase::Move, START + egui::vec2(x, 0.0), true), now);
+            out.iter().filter(|e| matches!(e, Event::PointerMoved(_))).count()
+        };
+        assert_eq!([by(7.0, 2.5), by(20.0, 2.6), by(2.0, 2.7)], [0, 1, 1]);
     }
 
     /// Two fingers move and zoom a view and press nothing, in whatever order they lift.
