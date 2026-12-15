@@ -12,7 +12,8 @@
 //! the first finger on a touch screen as the mouse's left button.
 //! [`Filter`] sorts both out before egui sees the events: a trackpad's
 //! scroll becomes points, and two fingers on the screen pan and pinch
-//! without pressing anything.
+//! without pressing anything. Two quick taps about the same spot are a
+//! double click.
 
 use egui::{Context, Event, Id, MouseWheelUnit, Pos2, RawInput, TouchPhase, Ui, Vec2};
 use std::collections::BTreeMap;
@@ -106,6 +107,14 @@ const FINGER_WAIT: f64 = 0.2;
 /// How far a first finger moves, in points, before it presses.
 const FINGER_SLOP: f32 = 8.0;
 
+/// Seconds from one tap to the next for a double click, as Windows has it
+/// (fingers are slower than a mouse).
+const DOUBLE_TAP: f64 = 0.5;
+
+/// How far apart the taps of a double click are, in points: a finger does
+/// not come down twice on the same point.
+const DOUBLE_TAP_SLOP: f32 = 24.0;
+
 /// What the fingers on a touch screen do.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 enum Fingers {
@@ -131,8 +140,14 @@ pub struct Filter {
     down: BTreeMap<u64, Pos2>,
     /// The events of a waiting finger.
     held: Vec<Event>,
-    /// Events for the next frame: a tap is released a frame after its press.
+    /// Events for the next frames, one each: a tap is released a frame after
+    /// its press, and the pointer leaves a frame after that, since the views
+    /// look for it where a click is.
     later: Vec<Event>,
+    /// Where and when the last tap was.
+    tap: Option<(Pos2, f64)>,
+    /// The mouse's time for a double click, while the fingers' is set.
+    mouse_delay: Option<f64>,
 }
 
 impl Filter {
@@ -143,6 +158,7 @@ impl Filter {
             self.trackpad(&mut raw.events, now);
         }
         raw.events = self.touch(std::mem::take(&mut raw.events), now);
+        self.double_click_time(ctx, now);
         let held = self.fingers == Fingers::Holding;
         ctx.data_mut(|d| d.insert_temp(two_fingers_id(), held));
         if matches!(self.fingers, Fingers::Waiting(..)) {
@@ -150,6 +166,18 @@ impl Filter {
         }
         if !self.later.is_empty() {
             ctx.request_repaint();
+        }
+    }
+
+    /// Give the taps of a double click more time than the mouse's clicks.
+    fn double_click_time(&mut self, ctx: &Context, now: f64) {
+        let tapping = self.tap.is_some_and(|(_, at)| now - at < 2.0 * DOUBLE_TAP);
+        if tapping && self.mouse_delay.is_none() {
+            let mouse = ctx.options(|o| o.input_options.max_double_click_delay);
+            self.mouse_delay = Some(mouse);
+            ctx.options_mut(|o| o.input_options.max_double_click_delay = mouse.max(DOUBLE_TAP));
+        } else if !tapping && let Some(mouse) = self.mouse_delay.take() {
+            ctx.options_mut(|o| o.input_options.max_double_click_delay = mouse);
         }
     }
 
@@ -175,7 +203,11 @@ impl Filter {
     /// The events with the presses of the first finger held back until it is
     /// clear that no second one comes, and left out when one does.
     fn touch(&mut self, events: Vec<Event>, now: f64) -> Vec<Event> {
-        let mut out = std::mem::take(&mut self.later);
+        let pointer = |e: &Event| {
+            matches!(e, Event::Touch { .. } | Event::PointerMoved(_) | Event::PointerButton { .. } | Event::PointerGone)
+        };
+        let due = if events.iter().any(pointer) { self.later.len() } else { self.later.len().min(1) };
+        let mut out: Vec<Event> = self.later.drain(..due).collect();
         for e in events {
             match &e {
                 Event::Touch { id, phase, pos, .. } => {
@@ -200,7 +232,9 @@ impl Filter {
                         out.push(Event::PointerMoved((sum / self.down.len() as f32).to_pos2()));
                     }
                 }
-                Event::PointerMoved(_) | Event::PointerButton { .. } | Event::PointerGone => self.pointer(e, &mut out),
+                Event::PointerMoved(_) | Event::PointerButton { .. } | Event::PointerGone => {
+                    self.pointer(e, &mut out, now);
+                }
                 // Fingers lifted over another window are not reported.
                 Event::WindowFocused(false) => {
                     (self.fingers, self.down) = (Fingers::Up, BTreeMap::new());
@@ -223,9 +257,11 @@ impl Filter {
     }
 
     /// A pointer event: the mouse's, or what the first finger does to it.
-    fn pointer(&mut self, e: Event, out: &mut Vec<Event>) {
+    fn pointer(&mut self, mut e: Event, out: &mut Vec<Event>, now: f64) {
         match self.fingers {
             Fingers::Pressing(Some(at)) if within_slop(&e, at) => {}
+            // After the release, which may be a click.
+            Fingers::Pressing(_) if e == Event::PointerGone => self.later.push(e),
             Fingers::Up | Fingers::Pressing(_) => {
                 if matches!((self.fingers, &e), (Fingers::Pressing(_), Event::PointerMoved(_))) {
                     self.fingers = Fingers::Pressing(None);
@@ -241,10 +277,24 @@ impl Filter {
                 self.fingers = Fingers::Up;
                 out.push(e);
             }
-            Fingers::Waiting(from, _) => {
+            Fingers::Waiting(from, since) => {
                 let moved = matches!(e, Event::PointerMoved(_)) && !within_slop(&e, from);
                 if matches!(e, Event::PointerButton { pressed: false, .. } | Event::PointerGone) {
                     // A tap: pressed now, released in the next frame.
+                    if e != Event::PointerGone {
+                        let near = |(at, then): &(Pos2, f64)| {
+                            since - then < DOUBLE_TAP && at.distance(from) <= DOUBLE_TAP_SLOP
+                        };
+                        // The second tap of a double click is where the first was.
+                        if let Some((at, _)) = self.tap.filter(near) {
+                            for e in self.held.iter_mut().chain([&mut e]) {
+                                if let Event::PointerMoved(pos) | Event::PointerButton { pos, .. } = e {
+                                    *pos = at;
+                                }
+                            }
+                        }
+                        self.tap = Some((self.tap.filter(near).map_or(from, |(at, _)| at), now));
+                    }
                     out.append(&mut self.held);
                     self.later.push(e);
                     if self.later.contains(&Event::PointerGone) {
@@ -333,8 +383,9 @@ mod tests {
         let mut f = Filter::default();
         assert!(buttons(&f.touch(finger(1, TouchPhase::Start, START, true), 0.0)).is_empty());
         assert_eq!(buttons(&f.touch(finger(1, TouchPhase::End, START, true), 0.05)), [true]);
-        let after = f.touch(vec![], 0.06);
-        assert_eq!((buttons(&after), after.last()), (vec![false], Some(&Event::PointerGone)));
+        // The pointer is still there for the click, and leaves after it.
+        assert_eq!(buttons(&f.touch(vec![], 0.06)), [false]);
+        assert_eq!(f.touch(vec![], 0.065), [Event::PointerGone]);
         // Then the mouse is free.
         let moved = Event::PointerMoved(START);
         assert_eq!(f.touch(vec![moved.clone()], 0.07), [moved]);
@@ -358,6 +409,15 @@ mod tests {
         f.touch(finger(1, TouchPhase::Start, START, true), 1.6);
         f.touch(vec![Event::WindowFocused(false)], 1.65);
         assert!(f.fingers == Fingers::Up && f.down.is_empty());
+
+        // A tap right after another loses nothing, and presses where that one did.
+        f.touch(finger(1, TouchPhase::Start, START, true), 1.7);
+        f.touch(finger(1, TouchPhase::End, START, true), 1.75);
+        let near = START + egui::vec2(15.0, 0.0);
+        assert_eq!(buttons(&f.touch(finger(1, TouchPhase::Start, near, true), 1.76)), [false]);
+        let out = f.touch(finger(1, TouchPhase::End, near, true), 1.8);
+        assert!(buttons(&out) == [true], "{out:?}");
+        assert!(out.iter().any(|e| matches!(e, Event::PointerButton { pos, .. } if *pos == START)));
 
         // Held still, it presses after a moment.
         f.touch(finger(1, TouchPhase::Start, START, true), 2.0);

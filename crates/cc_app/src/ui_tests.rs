@@ -11468,3 +11468,68 @@ fn a_held_finger_opens_a_section_heads_menu() {
         h.get_by_label(&t!("menu-hide-section-head"));
     }
 }
+
+/// Two quick taps of a finger about the same spot are a double click: on a
+/// section head they open the section's view. Slow or far ones are two clicks.
+#[test]
+fn a_double_tap_opens_a_section() {
+    use egui::{Event, PointerButton, TouchDeviceId, TouchId, TouchPhase, vec2};
+    // Seconds between the taps, how far apart they are, and whether they open it.
+    for (pause, apart, opens) in
+        [(0.12, 0.0, true), (0.12, 15.0, true), (0.3, 15.0, true), (0.8, 0.0, false), (0.12, 60.0, false)]
+    {
+        let case = format!("{pause} s, {apart} pt");
+        let mut state = sample_state();
+        let run = |s: &mut AppState, name: &str, args: serde_json::Value| {
+            s.session.execute(name, args).unwrap_or_else(|e| panic!("{name}: {e:?}"))["id"].as_u64().unwrap_or_default()
+        };
+        run(&mut state, "project_new", serde_json::json!({}));
+        let args = serde_json::json!({"kind": "section", "start": [4, 5], "end": [4, -5]});
+        let section = cc_core::ViewId(run(&mut state, "view_create", args));
+        let view = state.project().views.values().find(|v| v.is_plan()).unwrap().id;
+        state.active_view = Some(view);
+        let drawing = state.drawing(view).unwrap();
+        let mark = drawing.sections.iter().find(|s| s.view == section).unwrap();
+        let (_, head) = mark.shown_heads().last().unwrap();
+        let mut h = themed_harness(state, vec2(600.0, 400.0), egui::Theme::Light, move |ui, state| {
+            crate::canvas::show(ui, state, view);
+        });
+        h.run();
+        let v = h.state_mut().view2d.get_mut(&view).unwrap();
+        (v.center, v.ppm) = (head, 30.0);
+        h.run();
+
+        let mut filter = crate::gestures::Filter::default();
+        let mut now = 10.0;
+        let mut frame = |h: &mut Harness<'static, AppState>, wait: f64, pos: egui::Pos2, phase: Option<TouchPhase>| {
+            now += wait;
+            let modifiers = egui::Modifiers::NONE;
+            let button = |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers };
+            let mouse = match phase {
+                Some(TouchPhase::Start) => vec![Event::PointerMoved(pos), button(true)],
+                Some(TouchPhase::End) => vec![button(false), Event::PointerGone],
+                _ => vec![],
+            };
+            let touch = |phase| Event::Touch { device_id: TouchDeviceId(0), id: TouchId(1), phase, pos, force: None };
+            let events = phase.map(touch).into_iter().chain(mouse).collect();
+            let mut raw = egui::RawInput { events, time: Some(now), ..Default::default() };
+            filter.apply(&h.ctx.clone(), &mut raw);
+            h.input_mut().events.extend(raw.events);
+            h.input_mut().time = Some(now);
+            h.step();
+        };
+        let mut tap = |h: &mut Harness<'static, AppState>, wait: f64, pos: egui::Pos2| {
+            frame(h, wait, pos, Some(TouchPhase::Start));
+            frame(h, 0.08, pos, Some(TouchPhase::End));
+            for _ in 0..3 {
+                frame(h, 0.016, pos, None);
+            }
+        };
+        let at = egui::pos2(300.0, 200.0);
+        tap(&mut h, 0.0, at);
+        assert_eq!(h.state().section_selection, Some(section), "a tap selects: {case}");
+        assert!(h.state().open_requests.is_empty());
+        tap(&mut h, pause, at + vec2(apart, 0.0));
+        assert_eq!(h.state().open_requests.contains(&section), opens, "{case}");
+    }
+}
