@@ -11893,3 +11893,100 @@ fn trim_and_align_take_the_line_beside_a_finger() {
     assert_eq!(after(Tool::Align, &upright, &taps, false).1, -4.0);
     assert_eq!(after(Tool::Align, &upright, &taps, true).1, 1.0);
 }
+
+/// Mirror and the join tools take the line beside a finger, where the mouse
+/// must be on it; a second tap on the first pick does not take its neighbor.
+#[test]
+fn mirror_and_the_joins_take_the_line_beside_a_finger() {
+    use crate::tools::Tool;
+    use cc_core::{ElementId, ElementKind};
+    use egui::{Event, PointerButton, TouchDeviceId, TouchId, TouchPhase, pos2, vec2};
+    use glam::{DVec2, dvec2};
+    // `what` is made in an empty plan; the tool starts with the first
+    // `targets` of it, and the taps are in meters from the middle (40 points each).
+    let after = |tool: &Tool, what: &[(&str, serde_json::Value)], targets: usize, at: &[DVec2], finger: bool| {
+        let mut state = sample_state();
+        state.session.execute("project_new", serde_json::json!({})).unwrap();
+        let plan = state.project().views.values().find(|v| v.is_plan()).map(|v| v.id).unwrap();
+        let mut ids = Vec::new();
+        for (name, args) in what {
+            let out = state.session.execute(name, args.clone()).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+            ids.push(ElementId(out["id"].as_u64().unwrap()));
+        }
+        state.active_view = Some(plan);
+        state.set_tool(tool.clone());
+        state.interaction.targets = ids[..targets].to_vec();
+        let mut h = themed_harness(state, vec2(600.0, 400.0), egui::Theme::Light, move |ui, state| {
+            crate::canvas::show(ui, state, plan);
+        });
+        h.run();
+        let v = h.state_mut().view2d.get_mut(&plan).unwrap();
+        (v.center, v.ppm, v.fitted) = (DVec2::ZERO, 40.0, true);
+        h.run();
+        let mut filter = crate::gestures::Filter::default();
+        let mut now = 10.0;
+        for p in at {
+            let pos = pos2(300.0, 200.0) + vec2(p.x as f32, -p.y as f32) * 40.0;
+            let modifiers = egui::Modifiers::NONE;
+            let button = |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers };
+            let touch = |phase| Event::Touch { device_id: TouchDeviceId(0), id: TouchId(1), phase, pos, force: None };
+            let (mut down, mut up) = (vec![Event::PointerMoved(pos), button(true)], vec![button(false)]);
+            if finger {
+                down.insert(0, touch(TouchPhase::Start));
+                up.insert(0, touch(TouchPhase::End));
+                up.push(Event::PointerGone);
+            }
+            for (wait, events) in [(1.0, down), (0.05, up), (0.02, vec![]), (0.02, vec![])] {
+                now += wait;
+                let mut raw = egui::RawInput { events, time: Some(now), ..Default::default() };
+                filter.apply(&h.ctx.clone(), &mut raw);
+                h.input_mut().events.extend(raw.events);
+                h.input_mut().time = Some(now);
+                h.step();
+            }
+        }
+        (h, ids)
+    };
+    let wall = |a: [f64; 2], b: [f64; 2]| ("wall_create", serde_json::json!({"start": a, "end": b}));
+
+    // A wall copied across a grid line, 13 points beside it.
+    let what = [wall([2.0, -1.0], [2.0, 1.0]), ("grid_create", serde_json::json!({"start": [0, -4], "end": [0, 4]}))];
+    for finger in [false, true] {
+        let (h, ids) = after(&Tool::Mirror { draw: false }, &what, 1, &[dvec2(0.325, 0.5)], finger);
+        let mirrored = h.state().project().walls().any(|(e, w)| e.id != ids[0] && (w.start.x + 2.0).abs() < 1e-6);
+        assert_eq!(mirrored, finger);
+    }
+
+    // Two walls that cross: 12 points beside the face of each.
+    let what = [wall([-4.0, 0.0], [4.0, 0.0]), wall([2.0, -3.0], [2.0, 3.0])];
+    let join = Tool::JoinGeometry { unjoin: false };
+    let (h, ids) = after(&join, &what, 0, &[], true);
+    let half = h.state().session.geom().plan_edges(ids[0]).iter().map(|(a, _)| a.y).fold(0.0, f64::max);
+    assert!(half > 0.0);
+    let taps = [dvec2(-2.0, half + 0.3), dvec2(2.0 + half + 0.3, 2.0)];
+    let (h, _) = after(&join, &what, 0, &taps, false);
+    assert!(h.state().interaction.targets.is_empty(), "the mouse is on no line");
+    let (h, ids) = after(&join, &what, 0, &taps[..1], true);
+    assert_eq!(h.state().interaction.targets, [ids[0]]);
+    let before = h.state().session.doc.revision();
+    let (h, _) = after(&join, &what, 0, &taps, true);
+    assert!(h.state().session.doc.revision() > before, "joined: {}", h.state().message);
+    // Twice on the first one, the other within a finger's reach.
+    let at = dvec2(2.0 - half - 0.3, 0.0);
+    let (h, ids) = after(&join, &what, 0, &[at, at], true);
+    assert_eq!(h.state().interaction.targets, [ids[0]]);
+    assert_eq!(h.state().session.doc.revision(), before);
+
+    // Roofs: the wing of Join Roof, and what Attach Top takes.
+    let outline = serde_json::json!([[-3, -2], [3, -2], [3, 2], [-3, 2]]);
+    let roof = ("roof_create", serde_json::json!({"boundary": outline, "offset": 0.5, "overhang": 0.0}));
+    let what = [wall([-1.0, 0.0], [1.0, 0.0]), roof];
+    for finger in [false, true] {
+        let beside = [dvec2(1.5, 2.3)];
+        let (h, ids) = after(&Tool::JoinRoof, &what, 0, &beside, finger);
+        assert_eq!(h.state().interaction.targets.contains(&ids[1]), finger, "Join Roof");
+        let (h, ids) = after(&Tool::AttachTop, &what, 1, &beside, finger);
+        let ElementKind::Wall(w) = &h.state().project().element(ids[0]).unwrap().kind else { panic!("a wall") };
+        assert_eq!(w.attach_top.is_some(), finger, "Attach Top: {}", h.state().message);
+    }
+}

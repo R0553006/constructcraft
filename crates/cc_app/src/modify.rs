@@ -331,6 +331,27 @@ pub(crate) fn axis_of(state: &AppState, id: ElementId) -> Option<(DVec2, DVec2)>
     }
 }
 
+/// The element a click at `raw` picks among those `take` accepts. A finger on
+/// no line also takes the nearest one beside it, but not a neighbor of
+/// `first`, the element picked before, with a second tap on that.
+fn pick_near(
+    ctx: &egui::Context,
+    drawing: &Drawing2D,
+    xf: &Xf,
+    raw: DVec2,
+    first: Option<ElementId>,
+    take: impl Fn(ElementId) -> bool,
+) -> Option<ElementId> {
+    let tol = 6.0 / xf.scale;
+    let under = drawing.hit_test(raw, tol);
+    let on = under.filter(|id| take(*id));
+    if (first.is_some() && under == first) || (on.is_some() && drawing.hit_test_line(raw, tol).is_some()) {
+        return on;
+    }
+    let beside = crate::aim::line(ctx, drawing, xf, raw, |id| Some(id) != first && take(id));
+    beside.map(|(_, id)| id).or(on)
+}
+
 /// Mirror across a picked line, or across an axis drawn with two clicks.
 #[allow(clippy::too_many_arguments)]
 fn mirror(
@@ -361,7 +382,8 @@ fn mirror(
             Some(_) => None,
         }
     } else {
-        drawing.hit_test(raw, 6.0 / xf.scale).and_then(|id| axis_of(state, id))
+        let axis = |id| axis_of(state, id);
+        pick_near(&resp.ctx, drawing, xf, raw, None, |id| axis(id).is_some()).and_then(axis)
     };
     let Some((a, b)) = axis else { return };
     let (sa, sb) = (xf.to_screen(a), xf.to_screen(b));
@@ -646,8 +668,8 @@ pub fn join_tool(resp: &Response, painter: &Painter, state: &mut AppState, xf: &
     let Some(raw) = resp.hover_pos().map(|p| xf.to_world(p)) else { return };
     let joinable =
         |id: ElementId| state.project().element(id).is_some_and(|e| cc_core::can_join_geometry(e.category()));
-    let hovered = drawing.hit_test(raw, 6.0 / xf.scale).filter(|id| joinable(*id));
     let first = state.interaction.targets.first().copied();
+    let hovered = pick_near(&resp.ctx, drawing, xf, raw, first, joinable);
     let mut lit: BTreeSet<ElementId> = first.into_iter().collect();
     lit.extend(hovered);
     paint_ghost(painter, xf, drawing, &lit, &PlanTransform::IDENTITY);
@@ -684,7 +706,7 @@ pub fn attach_target(state: &AppState, id: ElementId) -> bool {
 /// highlighted, and a click attaches the walls' tops to it.
 pub fn attach_tool(resp: &Response, painter: &Painter, state: &mut AppState, xf: &Xf, drawing: &Drawing2D) {
     let Some(raw) = resp.hover_pos().map(|p| xf.to_world(p)) else { return };
-    let hovered = drawing.hit_test(raw, 6.0 / xf.scale).filter(|id| attach_target(state, *id));
+    let hovered = pick_near(&resp.ctx, drawing, xf, raw, None, |id| attach_target(state, id));
     let mut lit: BTreeSet<ElementId> = state.interaction.targets.iter().copied().collect();
     lit.extend(hovered);
     paint_ghost(painter, xf, drawing, &lit, &PlanTransform::IDENTITY);
@@ -842,8 +864,9 @@ pub fn roof_join_escape(state: &mut AppState) -> bool {
 /// highlighted (with the wing picked), and clicks pick roofs.
 pub fn roof_join_tool(resp: &Response, painter: &Painter, state: &mut AppState, xf: &Xf, drawing: &Drawing2D) {
     let Some(raw) = resp.hover_pos().map(|p| xf.to_world(p)) else { return };
-    let hovered = drawing.hit_test(raw, 6.0 / xf.scale).filter(|id| is_roof(state, *id));
-    let mut lit: BTreeSet<ElementId> = state.interaction.targets.first().copied().into_iter().collect();
+    let first = state.interaction.targets.first().copied();
+    let hovered = pick_near(&resp.ctx, drawing, xf, raw, first, |id| is_roof(state, id));
+    let mut lit: BTreeSet<ElementId> = first.into_iter().collect();
     lit.extend(hovered);
     paint_ghost(painter, xf, drawing, &lit, &PlanTransform::IDENTITY);
     if resp.clicked() {
