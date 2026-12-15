@@ -2,6 +2,10 @@
 Newest entries at the top. Bump the version on every merge into construct-craft-dev.
 Tag each entry with its area, e.g. [UI], [Export], [Core].
 
+## 1.24.0 – 2026-12-15
+- [UI] Two fingers on a trackpad pan the views on Windows, as *Trackpad scrolling pans* says: plans, elevations, sections and 3D views zoomed instead. A mouse wheel still zooms; a mouse with smooth scrolling may pan, and then the preference turns it off.
+- [UI] Two fingers on a touch screen pan the views and a pinch zooms, without selecting, moving or orbiting. One finger still works as the left mouse button.
+
 ## 1.23.0 – 2026-12-14
 - [UI] Section mark types have a *45° arrow* tick box (Type Properties, *Graphics*): the sides of a filled or open arrow stand at 45° to the section line and touch the circle. Off by default, so existing marks look as before.
 
@@ -107,6 +111,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Two fingers pan the views on Windows trackpads, which zoomed whatever *Trackpad scrolling pans* said, and on touch screens, where a pinch also zooms without the first finger selecting, moving or orbiting.
 - **Ctrl+P** exports the open sheet as PDF (*Export PDF*); with no sheet open, the status bar asks for one.
 - Elevations and sections draw the marks of the sections that cut square to them: an upright line with a head above and below the drawing, pointing where the section looks. A section view shows those that cross what it sees, a crop keeps the heads inside it, and callout details show none. The marks are picked, moved sideways, flipped, opened and hidden (whole or one head) as in plans; *Section Marks* in Visibility/Graphics hides them all. **Tab** steps to a section's line where it runs over elements, and the grips of a selected mark change its ends and the pieces of a split line in that view alone. `section_heads_hide` takes elevations and sections, and the new `section_line_set` sets a mark's ends (also past the crop), pieces and extra heads in one view. **Align** moves a mark sideways onto an upright line.
 - Hidden heads are shown again from the right-click menu: *Show Section Head* in a plan that hides heads or section marks, and *Show Level Head* in an elevation or section that hides levels or draws some without a head. Each shows only the one nearest to the click, marked while the menu is open.

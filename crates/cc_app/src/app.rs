@@ -28,6 +28,8 @@ pub struct ConstructApp {
     dock_generation: u64,
     /// Autosave and crash recovery of the open project.
     recovery: crate::recovery::Recovery,
+    /// Tells trackpads and fingers from the mouse.
+    gestures: crate::gestures::Filter,
     /// What the interface last applied of the preferences (theme, zoom, font size).
     look: crate::preferences::Look,
     /// The window title last sent (see [`set_title`]).
@@ -114,7 +116,7 @@ impl ConstructApp {
         let dock_generation = state.generation;
         let recovery = crate::recovery::Recovery::new(crate::recovery::folder());
         let live = crate::live_link::Link::default();
-        Self { state, dock, dock_generation, recovery, look, title: String::new(), live }
+        Self { state, dock, dock_generation, recovery, gestures: Default::default(), look, title: String::new(), live }
     }
 }
 
@@ -460,6 +462,7 @@ impl eframe::App for ConstructApp {
     /// view with the Select tool, Tab and Shift+Tab step through the
     /// elements under the pointer (see [`crate::preselect`]).
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        self.gestures.apply(ctx, raw_input);
         // Set again by the Select tool each frame the pointer is over a canvas.
         let armed = self.state.interaction.tab.armed.take();
         let sketch = self.state.sketch.as_ref().is_some_and(|s| s.typing());

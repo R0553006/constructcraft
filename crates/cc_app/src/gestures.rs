@@ -7,8 +7,15 @@
 //! (on by default) two fingers move the view and a pinch zooms. The kind of
 //! the last wheel event is remembered, since egui spreads a wheel notch over
 //! a few frames that have no events of their own.
+//!
+//! Windows reports a trackpad as a wheel turned by fractions of a notch, and
+//! the first finger on a touch screen as the mouse's left button.
+//! [`Filter`] sorts both out before egui sees the events: a trackpad's
+//! scroll becomes points, and two fingers on the screen pan and pinch
+//! without pressing anything.
 
-use egui::{Context, Event, Id, MouseWheelUnit, Ui, Vec2};
+use egui::{Context, Event, Id, MouseWheelUnit, Pos2, RawInput, TouchPhase, Ui, Vec2};
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The preference, set once per frame by `preferences::sync_look`.
@@ -59,8 +66,19 @@ fn from_trackpad(ctx: &Context) -> bool {
     }
 }
 
+/// Whether two fingers on the screen hold the view (see [`Filter`]).
+fn two_fingers_id() -> Id {
+    Id::new("gesture-two-fingers")
+}
+
 /// The gesture of this frame (call it only while the view is hovered).
 pub fn read(ui: &Ui) -> Gesture {
+    if let Some(touch) = ui.input(|i| i.multi_touch()) {
+        let held = ui.data(|d| d.get_temp(two_fingers_id())).unwrap_or(false);
+        // A finger that came down during the drag of another does nothing.
+        let (pinch, pan) = if held { (touch.zoom_delta, touch.translation_delta) } else { (1.0, Vec2::ZERO) };
+        return Gesture { zoom_scroll: 0.0, pinch, pan };
+    }
     let trackpad = from_trackpad(ui.ctx());
     let (scroll, pinch) = ui.input(|i| (i.smooth_scroll_delta, i.zoom_delta()));
     split(scroll, pinch, trackpad && TRACKPAD_PANS.load(Ordering::Relaxed))
@@ -75,9 +93,299 @@ fn split(scroll: Vec2, pinch: f32, pans: bool) -> Gesture {
     }
 }
 
+/// Points a trackpad moves the view by for a wheel notch of scroll, as
+/// browsers do on Windows.
+const NOTCH_POINTS: f32 = 100.0;
+
+/// Seconds without scroll after which the next event may come from another device.
+const SCROLL_PAUSE: f64 = 0.4;
+
+/// Seconds a first finger waits for a second one before it presses.
+const FINGER_WAIT: f64 = 0.2;
+
+/// How far a first finger moves, in points, before it presses.
+const FINGER_SLOP: f32 = 8.0;
+
+/// What the fingers on a touch screen do.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+enum Fingers {
+    /// None is down.
+    #[default]
+    Up,
+    /// One came down at a place and time: its press is held back.
+    Waiting(Pos2, f64),
+    /// One presses, as the mouse's left button.
+    Pressing,
+    /// Two or more came down together: they hold the view until all are up.
+    Holding,
+}
+
+/// Sorts out the scroll and touch events of the window before egui takes them.
+#[derive(Debug, Default)]
+pub struct Filter {
+    /// The time of the last scroll by lines, and whether a trackpad made it.
+    scroll: Option<(f64, bool)>,
+    fingers: Fingers,
+    down: BTreeMap<u64, Pos2>,
+    /// The events of a waiting finger.
+    held: Vec<Event>,
+    /// Events for the next frame: a tap is released a frame after its press.
+    later: Vec<Event>,
+}
+
+impl Filter {
+    /// Sort out the events of a frame.
+    pub fn apply(&mut self, ctx: &Context, raw: &mut RawInput) {
+        let now = raw.time.unwrap_or_else(|| ctx.input(|i| i.time));
+        if cfg!(windows) && TRACKPAD_PANS.load(Ordering::Relaxed) {
+            self.trackpad(&mut raw.events, now);
+        }
+        raw.events = self.touch(std::mem::take(&mut raw.events), now);
+        let held = self.fingers == Fingers::Holding;
+        ctx.data_mut(|d| d.insert_temp(two_fingers_id(), held));
+        if matches!(self.fingers, Fingers::Waiting(..)) {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(FINGER_WAIT));
+        }
+        if !self.later.is_empty() {
+            ctx.request_repaint();
+        }
+    }
+
+    /// Scroll by fractions of a notch comes from a trackpad, as does whole
+    /// notches in the middle of it: in points from here on. With Ctrl, how
+    /// Windows reports a pinch, it stays as it is.
+    fn trackpad(&mut self, events: &mut [Event], now: f64) {
+        for e in events {
+            let Event::MouseWheel { unit, delta, modifiers, .. } = e else { continue };
+            if *unit != MouseWheelUnit::Line || modifiers.ctrl || modifiers.command {
+                continue;
+            }
+            let part = |v: f32| (v - v.round()).abs() > 1e-3;
+            let going = self.scroll.is_some_and(|(last, trackpad)| trackpad && now - last < SCROLL_PAUSE);
+            let trackpad = going || part(delta.x) || part(delta.y);
+            self.scroll = Some((now, trackpad));
+            if trackpad {
+                (*unit, *delta) = (MouseWheelUnit::Point, *delta * NOTCH_POINTS);
+            }
+        }
+    }
+
+    /// The events with the presses of the first finger held back until it is
+    /// clear that no second one comes, and left out when one does.
+    fn touch(&mut self, events: Vec<Event>, now: f64) -> Vec<Event> {
+        let mut out = std::mem::take(&mut self.later);
+        for e in events {
+            match &e {
+                Event::Touch { id, phase, pos, .. } => {
+                    let (phase, pos) = (*phase, *pos);
+                    match phase {
+                        TouchPhase::Start => {
+                            self.fingers = match self.fingers {
+                                _ if self.down.is_empty() => Fingers::Waiting(pos, now),
+                                Fingers::Waiting(..) => Fingers::Holding,
+                                other => other,
+                            };
+                            self.held.clear();
+                            self.down.insert(id.0, pos);
+                        }
+                        TouchPhase::Move => _ = self.down.insert(id.0, pos),
+                        TouchPhase::End | TouchPhase::Cancel => _ = self.down.remove(&id.0),
+                    }
+                    out.push(e);
+                    if self.fingers == Fingers::Holding && !self.down.is_empty() {
+                        // The pointer stands between them, where a pinch zooms.
+                        let sum = self.down.values().fold(Vec2::ZERO, |s, p| s + p.to_vec2());
+                        out.push(Event::PointerMoved((sum / self.down.len() as f32).to_pos2()));
+                    }
+                }
+                Event::PointerMoved(_) | Event::PointerButton { .. } | Event::PointerGone => self.pointer(e, &mut out),
+                // Fingers lifted over another window are not reported.
+                Event::WindowFocused(false) => {
+                    (self.fingers, self.down) = (Fingers::Up, BTreeMap::new());
+                    self.held.clear();
+                    out.push(e);
+                }
+                _ => out.push(e),
+            }
+        }
+        match self.fingers {
+            Fingers::Waiting(_, since) if now - since >= FINGER_WAIT => {
+                out.append(&mut self.held);
+                self.fingers = Fingers::Pressing;
+            }
+            // Every finger is up, and what its lifting did was sorted out.
+            Fingers::Pressing | Fingers::Holding if self.down.is_empty() => self.fingers = Fingers::Up,
+            _ => {}
+        }
+        out
+    }
+
+    /// A pointer event: the mouse's, or what the first finger does to it.
+    fn pointer(&mut self, e: Event, out: &mut Vec<Event>) {
+        match self.fingers {
+            Fingers::Up | Fingers::Pressing => out.push(e),
+            // The pointer leaves with the last finger; nothing is pressed.
+            Fingers::Holding if self.down.is_empty() && e == Event::PointerGone => out.push(e),
+            Fingers::Holding => {}
+            // The system took the finger away (no release came): nothing was pressed.
+            Fingers::Waiting(..) if e == Event::PointerGone && self.later.is_empty() => {
+                self.held.clear();
+                self.fingers = Fingers::Up;
+                out.push(e);
+            }
+            Fingers::Waiting(from, _) => {
+                let moved = matches!(e, Event::PointerMoved(p) if p.distance(from) > FINGER_SLOP);
+                if matches!(e, Event::PointerButton { pressed: false, .. } | Event::PointerGone) {
+                    // A tap: pressed now, released in the next frame.
+                    out.append(&mut self.held);
+                    self.later.push(e);
+                    if self.later.contains(&Event::PointerGone) {
+                        self.fingers = Fingers::Up;
+                    }
+                    return;
+                }
+                self.held.push(e);
+                if moved {
+                    out.append(&mut self.held);
+                    self.fingers = Fingers::Pressing;
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const START: Pos2 = Pos2::new(100.0, 100.0);
+
+    /// What the window sends for a finger: the touch and, for the first one,
+    /// the mouse it acts as.
+    fn finger(id: u64, phase: TouchPhase, pos: Pos2, first: bool) -> Vec<Event> {
+        let touch = Event::Touch { device_id: egui::TouchDeviceId(0), id: egui::TouchId(id), phase, pos, force: None };
+        let button = |pressed| Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let mouse = match phase {
+            _ if !first => vec![],
+            TouchPhase::Start => vec![Event::PointerMoved(pos), button(true)],
+            TouchPhase::Move => vec![Event::PointerMoved(pos)],
+            TouchPhase::End => vec![button(false), Event::PointerGone],
+            TouchPhase::Cancel => vec![Event::PointerGone],
+        };
+        std::iter::once(touch).chain(mouse).collect()
+    }
+
+    fn buttons(events: &[Event]) -> Vec<bool> {
+        let pressed = |e: &Event| match e {
+            Event::PointerButton { pressed, .. } => Some(*pressed),
+            _ => None,
+        };
+        events.iter().filter_map(pressed).collect()
+    }
+
+    #[test]
+    fn a_fraction_of_a_notch_is_a_trackpad() {
+        let wheel = |delta: Vec2, modifiers| Event::MouseWheel {
+            unit: MouseWheelUnit::Line,
+            delta,
+            phase: TouchPhase::Move,
+            modifiers,
+        };
+        let none = egui::Modifiers::NONE;
+        let mut f = Filter::default();
+        let mut scroll = |x: f32, y: f32, modifiers, now| {
+            let mut events = [wheel(egui::vec2(x, y), modifiers)];
+            f.trackpad(&mut events, now);
+            let Event::MouseWheel { unit, delta, .. } = events[0] else { panic!("a scroll") };
+            (unit, delta)
+        };
+        let line = MouseWheelUnit::Line;
+        assert_eq!(scroll(0.0, 1.0, none, 0.0), (line, egui::vec2(0.0, 1.0)), "a wheel");
+        assert_eq!(scroll(0.0, -3.0, none, 0.1).0, line, "a wheel turned fast");
+        let (unit, delta) = scroll(0.1, -0.25, none, 0.2);
+        assert!(unit == MouseWheelUnit::Point && (delta - egui::vec2(10.0, -25.0)).length() < 1e-3);
+        assert_eq!(scroll(0.0, 1.0, none, 0.3).0, MouseWheelUnit::Point, "still the trackpad");
+        assert_eq!(scroll(0.0, 0.25, egui::Modifiers::CTRL, 0.35).0, line, "a pinch");
+        assert_eq!(scroll(0.0, 1.0, none, 1.0).0, line, "the wheel again");
+    }
+
+    #[test]
+    fn one_finger_presses_once_no_second_one_comes() {
+        // A tap: pressed, and released a frame later.
+        let mut f = Filter::default();
+        assert!(buttons(&f.touch(finger(1, TouchPhase::Start, START, true), 0.0)).is_empty());
+        assert_eq!(buttons(&f.touch(finger(1, TouchPhase::End, START, true), 0.05)), [true]);
+        let after = f.touch(vec![], 0.06);
+        assert_eq!((buttons(&after), after.last()), (vec![false], Some(&Event::PointerGone)));
+        // Then the mouse is free.
+        let moved = Event::PointerMoved(START);
+        assert_eq!(f.touch(vec![moved.clone()], 0.07), [moved]);
+
+        // A drag presses where it started.
+        f.touch(finger(1, TouchPhase::Start, START, true), 1.0);
+        let out = f.touch(finger(1, TouchPhase::Move, START + egui::vec2(20.0, 0.0), true), 1.02);
+        assert_eq!(buttons(&out), [true]);
+        assert!(out.iter().any(|e| matches!(e, Event::PointerButton { pos, .. } if *pos == START)));
+        // A second finger now changes nothing.
+        f.touch(finger(2, TouchPhase::Start, START, false), 1.1);
+        assert_eq!(f.fingers, Fingers::Pressing);
+        f.touch(finger(2, TouchPhase::End, START, false), 1.2);
+        assert_eq!(buttons(&f.touch(finger(1, TouchPhase::End, START, true), 1.3)), [false]);
+        assert_eq!(f.fingers, Fingers::Up);
+
+        // Taken away by the system, it never presses.
+        f.touch(finger(1, TouchPhase::Start, START, true), 1.5);
+        assert!(buttons(&f.touch(finger(1, TouchPhase::Cancel, START, true), 1.55)).is_empty());
+        assert_eq!((f.fingers, f.touch(vec![], 1.56)), (Fingers::Up, vec![]));
+        f.touch(finger(1, TouchPhase::Start, START, true), 1.6);
+        f.touch(vec![Event::WindowFocused(false)], 1.65);
+        assert!(f.fingers == Fingers::Up && f.down.is_empty());
+
+        // Held still, it presses after a moment.
+        f.touch(finger(1, TouchPhase::Start, START, true), 2.0);
+        assert_eq!(buttons(&f.touch(vec![], 2.0 + FINGER_WAIT)), [true]);
+    }
+
+    /// Two fingers move and zoom a view and press nothing, in whatever order they lift.
+    #[test]
+    fn two_fingers_hold_the_view() {
+        for first_lifts_first in [true, false] {
+            let (ctx, mut f) = (Context::default(), Filter::default());
+            let mut seen = Gesture { zoom_scroll: 0.0, pinch: 1.0, pan: Vec2::ZERO };
+            let mut pressed = false;
+            let mut frame = |f: &mut Filter, events: Vec<Event>, now: f64| {
+                let mut input = RawInput { events, time: Some(now), ..Default::default() };
+                f.apply(&ctx, &mut input);
+                let mut out = ctx.run_ui(input, |ui| {
+                    let g = read(ui);
+                    (seen.pinch, seen.pan) = (seen.pinch * g.pinch, seen.pan + g.pan);
+                    pressed |= ui.input(|i| i.pointer.any_down() || i.pointer.any_released());
+                });
+                out.textures_delta.clear();
+            };
+            let other = START + egui::vec2(100.0, 0.0);
+            let by = egui::vec2(30.0, -20.0);
+            frame(&mut f, finger(1, TouchPhase::Start, START, true), 0.0);
+            frame(&mut f, finger(2, TouchPhase::Start, other, false), 0.03);
+            let both = |a, b| [finger(1, TouchPhase::Move, a, true), finger(2, TouchPhase::Move, b, false)].concat();
+            frame(&mut f, both(START, other), 0.04);
+            frame(&mut f, both(START + by, other + by), 0.06);
+            frame(&mut f, both(START + by - egui::vec2(50.0, 0.0), other + by + egui::vec2(50.0, 0.0)), 0.08);
+            // The last finger up takes the pointer away, whichever it is.
+            let (a, b) = if first_lifts_first { (1, 2) } else { (2, 1) };
+            frame(&mut f, finger(a, TouchPhase::End, START, a == 1), 0.1);
+            assert_eq!(f.fingers, Fingers::Holding);
+            frame(&mut f, finger(b, TouchPhase::End, START, true), 0.12);
+            assert_eq!((f.fingers, ctx.input(|i| i.pointer.has_pointer())), (Fingers::Up, false));
+            assert!(!pressed);
+            assert!((seen.pan - by).length() < 0.5 && (seen.pinch - 2.0).abs() < 0.05, "{seen:?}");
+        }
+    }
 
     #[test]
     fn a_wheel_zooms_and_a_trackpad_pans() {

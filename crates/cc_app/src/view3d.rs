@@ -954,7 +954,8 @@ pub fn show(ui: &mut Ui, state: &mut AppState, view_id: ViewId, render_state: Op
     let interacting = resp.dragged()
         || v3.walking
         || v3.anim.is_some()
-        || ui.input(|i| i.smooth_scroll_delta != egui::Vec2::ZERO || i.zoom_delta() != 1.0)
+        || ui
+            .input(|i| i.smooth_scroll_delta != egui::Vec2::ZERO || i.zoom_delta() != 1.0 || i.multi_touch().is_some())
         || cube.orbit.is_some()
         || cube.turn != 0.0;
     // Its drawing (on sheets) is redrawn in the background once the camera

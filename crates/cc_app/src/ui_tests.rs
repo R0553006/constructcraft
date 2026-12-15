@@ -11315,3 +11315,85 @@ fn ctrl_p_exports_the_open_sheet() {
     h.run();
     assert_eq!(h.state().message, t!("hint-export-sheet"));
 }
+
+/// Two fingers, on a trackpad (as Windows reports it) and on a touch screen,
+/// move plans, elevations and sections, and select nothing (3D views, which
+/// need a GPU, read the same gesture).
+#[test]
+fn two_fingers_pan_2d_views() {
+    use cc_core::ViewKind;
+    use egui::{Event, MouseWheelUnit, TouchDeviceId, TouchId, TouchPhase, pos2, vec2};
+    let mut state = sample_state();
+    let args = serde_json::json!({"kind": "section", "start": [4, 10], "end": [4, -5]});
+    state.session.execute("view_create", args).unwrap();
+    let first = |is: fn(&ViewKind) -> bool| state.project().views.values().find(|v| is(&v.kind)).unwrap().id;
+    let views = [
+        first(|k| matches!(k, ViewKind::FloorPlan { .. })),
+        first(|k| matches!(k, ViewKind::Elevation { .. })),
+        first(|k| matches!(k, ViewKind::Section { .. })),
+    ];
+    let touch = |id, phase, x: f32, y: f32| Event::Touch {
+        device_id: TouchDeviceId(0),
+        id: TouchId(id),
+        phase,
+        pos: pos2(x, y),
+        force: None,
+    };
+    for (i, view) in views.into_iter().enumerate() {
+        let mut state = sample_state();
+        let args = serde_json::json!({"kind": "section", "start": [4, 10], "end": [4, -5]});
+        state.session.execute("view_create", args).unwrap();
+        state.active_view = Some(view);
+        let mut h = themed_harness(state, vec2(600.0, 400.0), egui::Theme::Light, move |ui, state| {
+            crate::canvas::show(ui, state, view);
+        });
+        h.run();
+        // Where the view is, and how near.
+        let at = |h: &Harness<'static, AppState>| {
+            let v = &h.state().view2d[&view];
+            (v.center, v.ppm)
+        };
+        let mut filter = crate::gestures::Filter::default();
+        let mut now = 10.0;
+        let mut frame = |h: &mut Harness<'static, AppState>, events: Vec<Event>| {
+            now += 0.02;
+            let mut raw = egui::RawInput { events, time: Some(now), ..Default::default() };
+            filter.apply(&h.ctx.clone(), &mut raw);
+            h.input_mut().events.extend(raw.events);
+            h.step();
+        };
+        frame(&mut h, vec![Event::PointerMoved(pos2(300.0, 200.0))]);
+
+        let before = at(&h);
+        if cfg!(windows) {
+            let wheel = |x, y| Event::MouseWheel {
+                unit: MouseWheelUnit::Line,
+                delta: vec2(x, y),
+                phase: TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+            };
+            frame(&mut h, vec![wheel(0.3, 0.0), wheel(0.0, 0.2)]);
+            h.run();
+            let after = at(&h);
+            assert!(after.0.distance(before.0) > 1e-3 && after.1 == before.1, "trackpad in view {i}: {after:?}");
+        }
+
+        let before = at(&h);
+        let (start, moved) = (TouchPhase::Start, TouchPhase::Move);
+        let press = Event::PointerButton {
+            pos: pos2(250.0, 200.0),
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(&mut h, vec![touch(1, start, 250.0, 200.0), Event::PointerMoved(pos2(250.0, 200.0)), press]);
+        frame(&mut h, vec![touch(2, start, 350.0, 200.0)]);
+        for k in [0.0, 20.0, 40.0] {
+            frame(&mut h, vec![touch(1, moved, 250.0 + k, 200.0 + k), touch(2, moved, 350.0 + k, 200.0 + k)]);
+        }
+        let after = at(&h);
+        assert!(after.0.distance(before.0) > 1e-3, "touch in view {i}: {before:?}");
+        assert!((after.1 / before.1 - 1.0).abs() < 1e-3, "no zoom in view {i}: {before:?} {after:?}");
+        assert!(h.state().selection.is_empty() && h.state().interaction.drag.is_none());
+    }
+}
