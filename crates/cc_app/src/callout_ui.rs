@@ -165,6 +165,8 @@ pub fn select(ui: &Ui, resp: &Response, painter: &Painter, state: &mut AppState,
         return false;
     }
     let raw = resp.hover_pos().map(|p| xf.to_world(p));
+    // What a click takes, with more room for a finger (not for its drags).
+    let aimed = resp.hover_pos().map(|p| xf.to_world(crate::aim::at(ui.ctx(), state, drawing, xf, p)));
     let tol = 5.0 / xf.scale;
     let idle = state.interaction.drag.is_none();
     let current = selected(state, drawing);
@@ -187,7 +189,7 @@ pub fn select(ui: &Ui, resp: &Response, painter: &Painter, state: &mut AppState,
 
     // Pre-selection highlight.
     if idle
-        && let Some(h) = raw.and_then(|p| drawing.callout_at(p, tol))
+        && let Some(h) = aimed.and_then(|p| drawing.callout_at(p, tol))
         && Some(h.view) != state.section_selection
     {
         mark_outline(painter, xf, h, HIGHLIGHT.gamma_multiply(0.7));
@@ -199,7 +201,7 @@ pub fn select(ui: &Ui, resp: &Response, painter: &Painter, state: &mut AppState,
     // A double-click opens the callout's view (also when it follows a
     // click so closely that it counts as a triple one).
     if (resp.double_clicked() || resp.triple_clicked())
-        && let Some(h) = raw.and_then(|p| drawing.callout_at(p, tol))
+        && let Some(h) = aimed.and_then(|p| drawing.callout_at(p, tol))
     {
         let view = h.view;
         state.interaction.drag = None;
@@ -261,7 +263,7 @@ pub fn select(ui: &Ui, resp: &Response, painter: &Painter, state: &mut AppState,
     }
 
     if resp.clicked()
-        && let Some(h) = raw.and_then(|p| drawing.callout_at(p, tol))
+        && let Some(h) = aimed.and_then(|p| drawing.callout_at(p, tol))
     {
         state.section_selection = Some(h.view);
         state.selection.clear();

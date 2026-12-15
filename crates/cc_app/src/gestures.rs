@@ -72,6 +72,15 @@ fn two_fingers_id() -> Id {
     Id::new("gesture-two-fingers")
 }
 
+fn finger_id() -> Id {
+    Id::new("gesture-by-finger")
+}
+
+/// Whether the pointer is a finger on the screen, not the mouse.
+pub fn by_finger(ctx: &Context) -> bool {
+    ctx.data(|d| d.get_temp(finger_id())).unwrap_or(false)
+}
+
 /// The gesture of this frame (call it only while the view is hovered).
 pub fn read(ui: &Ui) -> Gesture {
     if let Some(touch) = ui.input(|i| i.multi_touch()) {
@@ -137,6 +146,8 @@ pub struct Filter {
     /// The time of the last scroll by lines, and whether a trackpad made it.
     scroll: Option<(f64, bool)>,
     fingers: Fingers,
+    /// A finger moved the pointer last.
+    by_finger: bool,
     down: BTreeMap<u64, Pos2>,
     /// The events of a waiting finger.
     held: Vec<Event>,
@@ -160,7 +171,10 @@ impl Filter {
         raw.events = self.touch(std::mem::take(&mut raw.events), now);
         self.double_click_time(ctx, now);
         let held = self.fingers == Fingers::Holding;
-        ctx.data_mut(|d| d.insert_temp(two_fingers_id(), held));
+        ctx.data_mut(|d| {
+            d.insert_temp(two_fingers_id(), held);
+            d.insert_temp(finger_id(), self.by_finger);
+        });
         if matches!(self.fingers, Fingers::Waiting(..)) {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(FINGER_WAIT));
         }
@@ -212,6 +226,7 @@ impl Filter {
             match &e {
                 Event::Touch { id, phase, pos, .. } => {
                     let (phase, pos) = (*phase, *pos);
+                    self.by_finger = true;
                     match phase {
                         TouchPhase::Start => {
                             self.fingers = match self.fingers {
@@ -263,6 +278,10 @@ impl Filter {
             // After the release, which may be a click.
             Fingers::Pressing(_) if e == Event::PointerGone => self.later.push(e),
             Fingers::Up | Fingers::Pressing(_) => {
+                // The mouse again.
+                if self.fingers == Fingers::Up && e != Event::PointerGone {
+                    self.by_finger = false;
+                }
                 if matches!((self.fingers, &e), (Fingers::Pressing(_), Event::PointerMoved(_))) {
                     self.fingers = Fingers::Pressing(None);
                 }

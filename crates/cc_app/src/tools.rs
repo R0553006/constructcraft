@@ -4870,8 +4870,9 @@ fn annotation_handles(
         ends.retain(|g| g.level == level);
     }
     // The level a click would select.
+    let aimed = resp.hover_pos().map(|p| xf.to_world(crate::aim::at(ui.ctx(), state, drawing, xf, p)));
     if levels_pick
-        && let Some(over) = raw.and_then(|w| crate::level_head_ui::clicked(drawing, w, xf))
+        && let Some(over) = aimed.and_then(|w| crate::level_head_ui::clicked(drawing, w, xf))
         && level != Some(over)
     {
         crate::level_head_ui::outline(painter, xf, drawing, over, HIGHLIGHT.gamma_multiply(0.7));
@@ -4937,7 +4938,7 @@ fn annotation_handles(
         }
         // With Ctrl or Shift the click adds to the elements selected.
         let adds = ui.input(|i| i.modifiers.command || i.modifiers.shift) && !state.selection.is_empty();
-        let hit = raw.filter(|_| levels_pick && !adds).and_then(|w| crate::level_head_ui::clicked(drawing, w, xf));
+        let hit = aimed.filter(|_| levels_pick && !adds).and_then(|w| crate::level_head_ui::clicked(drawing, w, xf));
         state.level_selection = None;
         if let Some(level) = hit {
             crate::level_head_ui::select(state, view_id, level);
@@ -4959,7 +4960,7 @@ fn annotation_handles(
         let fitting = raw.filter(|_| tags_ok && picked.is_none()).and_then(|w| drawing.fitting_tag_at(w));
         state.interaction.fitting_menu = fitting.as_ref().map(|t| (view_id, t.key.clone()));
         // Else a level's head or line.
-        let level = raw.filter(|_| levels_ok && picked.is_none() && fitting.is_none());
+        let level = aimed.filter(|_| levels_ok && picked.is_none() && fitting.is_none());
         state.interaction.level_menu =
             level.and_then(|w| crate::level_head_ui::picked(drawing, w, xf)).map(|l| (view_id, l));
         // Its menu is open: the level shows as selected.
@@ -4968,9 +4969,9 @@ fn annotation_handles(
         }
         // Else a section's mark.
         let free = state.interaction.level_menu.is_none() && picked.is_none() && fitting.is_none();
-        let section = raw
-            .filter(|_| sections_ok && free)
-            .and_then(|w| crate::section_mark::menu_at(state, view_id, drawing, w, xf, resp.long_touched()));
+        let section = raw.zip(aimed).filter(|_| sections_ok && free).and_then(|(w, aimed)| {
+            crate::section_mark::menu_at(state, view_id, drawing, w, aimed, xf, resp.long_touched())
+        });
         state.interaction.section_menu = section.map(|(section, head)| (view_id, section, head));
         if let Some((section, _)) = section {
             state.selection.clear();
@@ -5056,12 +5057,16 @@ fn select(
     }
     let raw = resp.hover_pos().map(|p| xf.to_world(p));
     let tol = 5.0 / xf.scale;
-    // What a click takes: the element under the pointer or, with the Select
-    // tool, the candidate Tab has stepped to.
+    // What a click takes: the element under the pointer (beside a finger,
+    // the nearest line's) or, with the Select tool, the candidate Tab has
+    // stepped to.
+    let aimed = resp.hover_pos().map(|p| crate::aim::at(ui.ctx(), state, drawing, xf, p));
     use crate::preselect::Candidate;
     let (candidates, index) = match cycling {
-        Some(view) => crate::preselect::frame(state, view, resp.rect, resp.hover_pos(), drawing, xf, tol),
-        None => (raw.and_then(|p| drawing.hit_test(p, tol)).map(Candidate::One).into_iter().collect(), 0),
+        Some(view) => crate::preselect::frame(state, view, resp.rect, aimed, drawing, xf, tol),
+        None => {
+            (aimed.and_then(|p| drawing.hit_test(xf.to_world(p), tol)).map(Candidate::One).into_iter().collect(), 0)
+        }
     };
     let current = candidates.get(index);
     state.interaction.tab.current = current.filter(|_| cycling.is_some()).cloned();

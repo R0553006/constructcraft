@@ -786,6 +786,27 @@ impl Drawing2D {
         }
     }
 
+    /// The nearest point to `p`, within `tol`, of the lines of elements (the
+    /// lines of patterns left out, which lie all over a surface), or with
+    /// `background` of those of background elements.
+    pub fn line_point(&self, p: DVec2, tol: f64, background: bool) -> Option<DVec2> {
+        let near = |prim: &Prim| match prim {
+            Prim::Line { a, b, style, element: Some(id), .. }
+                if self.background.contains(id) == background && (background || *style != LineStyle::Hatch) =>
+            {
+                let q = cc_geom::polygon::closest_on_segment(*a, *b, p).0;
+                Some((q.distance(p), q)).filter(|(d, _)| *d <= tol)
+            }
+            _ => None,
+        };
+        let nearest = |a: &(f64, DVec2), b: &(f64, DVec2)| a.0.total_cmp(&b.0);
+        let best = match self.index.candidates(&self.prims, p, tol) {
+            Some(found) => found.iter().filter_map(|i| self.prims.get(*i as usize)).filter_map(near).min_by(nearest),
+            None => self.prims.iter().filter_map(near).min_by(nearest),
+        };
+        best.map(|(_, q)| q)
+    }
+
     /// The lines of elements passing within `tol` of `p`, with their
     /// element: the model as the view draws it, for snapping. The underlay,
     /// background elements (imported drawings), pattern lines, faded

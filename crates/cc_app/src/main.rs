@@ -4,6 +4,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod actions;
+mod aim;
 mod app;
 mod backstage;
 mod bracing_ui;

@@ -223,6 +223,7 @@ pub fn canvas(resp: &Response, state: &mut AppState, view: ViewId, xf: &Xf, draw
         return false;
     }
     let Some(pos) = resp.hover_pos() else { return false };
+    let pos = crate::aim::at(&resp.ctx, state, drawing, xf, pos);
     let Some(hit) = drawing.hit_test(xf.to_world(pos), 5.0 / xf.scale) else { return false };
     let Some(ElementKind::Text(note)) = state.project().element(hit).map(|e| &e.kind) else { return false };
     if note.view != view {

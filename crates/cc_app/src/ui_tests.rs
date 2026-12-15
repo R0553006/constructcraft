@@ -11607,3 +11607,192 @@ fn a_tap_selects_elements() {
         }
     }
 }
+
+/// A finger beside a thin line takes it, over a surface too; the mouse takes
+/// what it is on, a note keeps the finger and a drag grabs only what it
+/// starts on.
+#[test]
+fn a_finger_has_more_room_beside_lines() {
+    use egui::{Event, PointerButton, TouchDeviceId, TouchId, TouchPhase, pos2, vec2};
+    use glam::DVec2;
+    let mut state = sample_state();
+    let run = |s: &mut AppState, name: &str, args: serde_json::Value| {
+        let out = s.session.execute(name, args).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        (out["id"].as_u64().or(out["created"][0].as_u64())).expect(name)
+    };
+    state.session.execute("project_new", serde_json::json!({})).unwrap();
+    let plan =
+        *state.project().views.iter().find(|(_, v)| matches!(v.kind, cc_core::ViewKind::FloorPlan { .. })).unwrap().0;
+    let outline = serde_json::json!([{"kind": "rectangle", "corner": [-1, -20], "opposite": [1.3, 20]}]);
+    let region = serde_json::json!({"view": plan.0, "curves": outline});
+    let region = cc_core::ElementId(run(&mut state, "filled_region_create", region));
+    let line = serde_json::json!({"view": plan.0, "curves": [{"kind": "line", "start": [-6, 0], "end": [6, 0]}]});
+    let line = cc_core::ElementId(run(&mut state, "detail_line_create", line));
+    let note = serde_json::json!({"view": plan.0, "position": [2, 0.5], "text": "NOTE"});
+    let note = cc_core::ElementId(run(&mut state, "text_create", note));
+    let section = serde_json::json!({"kind": "section", "start": [-4, 8], "end": [-4, -8]});
+    let section = cc_core::ViewId(run(&mut state, "view_create", section));
+    state.active_view = Some(plan);
+    let drawing = state.drawing(plan).unwrap();
+    // A place on the note beyond a mouse's reach of the line, within a finger's.
+    let on_note = (0..400).map(|i| DVec2::new(1.5 + f64::from(i % 40) * 0.05, 0.15 + f64::from(i / 40) * 0.025));
+    let on_note = on_note.into_iter().find(|p| drawing.hit_test(*p, 0.0) == Some(note)).expect("the note");
+    let mut h = themed_harness(state, vec2(600.0, 400.0), egui::Theme::Light, move |ui, state| {
+        crate::canvas::show(ui, state, plan);
+    });
+    h.run();
+    let v = h.state_mut().view2d.get_mut(&plan).unwrap();
+    (v.center, v.ppm) = (DVec2::ZERO, 40.0);
+    h.run();
+
+    let mut filter = crate::gestures::Filter::default();
+    let mut now = 10.0;
+    fn now_send(
+        h: &mut Harness<'static, AppState>,
+        filter: &mut crate::gestures::Filter,
+        now: &mut f64,
+        wait: f64,
+        events: Vec<Event>,
+    ) {
+        *now += wait;
+        let mut raw = egui::RawInput { events, time: Some(*now), ..Default::default() };
+        filter.apply(&h.ctx.clone(), &mut raw);
+        h.input_mut().events.extend(raw.events);
+        h.input_mut().time = Some(*now);
+        h.step();
+    }
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let touch = |phase, pos| Event::Touch { device_id: TouchDeviceId(0), id: TouchId(1), phase, pos, force: None };
+    let picked = |h: &Harness<'static, AppState>| h.state().selection.iter().copied().collect::<Vec<_>>();
+    let center = pos2(300.0, 200.0);
+    let note_at = center + vec2(on_note.x as f32, -on_note.y as f32) * 40.0;
+
+    let tap = |h: &mut Harness<'static, AppState>,
+               filter: &mut crate::gestures::Filter,
+               now: &mut f64,
+               pos: egui::Pos2,
+               finger: bool| {
+        let (mut down, mut up) = (vec![Event::PointerMoved(pos), button(pos, true)], vec![button(pos, false)]);
+        if finger {
+            down.insert(0, touch(TouchPhase::Start, pos));
+            up.insert(0, touch(TouchPhase::End, pos));
+            up.push(Event::PointerGone);
+        }
+        for (wait, events) in [(1.0, down), (0.05, up), (0.02, vec![]), (0.02, vec![])] {
+            now_send(h, filter, now, wait, events);
+        }
+    };
+    let beside = center + vec2(20.0, 13.0);
+    tap(&mut h, &mut filter, &mut now, beside, false);
+    assert_eq!(picked(&h), [region], "the mouse");
+    tap(&mut h, &mut filter, &mut now, beside, true);
+    assert_eq!(picked(&h), [line], "a finger beside the line");
+    tap(&mut h, &mut filter, &mut now, beside, false);
+    assert_eq!(picked(&h), [region], "the mouse again");
+    tap(&mut h, &mut filter, &mut now, center + vec2(20.0, 40.0), true);
+    assert_eq!(picked(&h), [region], "a finger away from the line");
+    tap(&mut h, &mut filter, &mut now, note_at, true);
+    assert_eq!(picked(&h), [note], "a finger on a note by the line");
+    tap(&mut h, &mut filter, &mut now, center + vec2(-160.0 + 12.0, 60.0), true);
+    assert_eq!((h.state().section_selection, picked(&h)), (Some(section), vec![]), "a finger beside a section line");
+
+    // A drag that starts beside the line or the section leaves them where they are.
+    for from in [center + vec2(200.0, 13.0), center + vec2(-160.0 + 12.0, 60.0)] {
+        tap(&mut h, &mut filter, &mut now, center + vec2(20.0, 40.0), false);
+        let revision = h.state().session.doc.revision();
+        let to = from + vec2(50.0, 50.0);
+        let moves = [
+            (1.0, vec![touch(TouchPhase::Start, from), Event::PointerMoved(from), button(from, true)]),
+            (0.3, vec![]),
+            (0.05, vec![touch(TouchPhase::Move, to), Event::PointerMoved(to)]),
+            (0.05, vec![touch(TouchPhase::Move, to), Event::PointerMoved(to)]),
+            (0.05, vec![touch(TouchPhase::End, to), button(to, false), Event::PointerGone]),
+            (0.02, vec![]),
+            (0.02, vec![]),
+        ];
+        for (wait, events) in moves {
+            now_send(&mut h, &mut filter, &mut now, wait, events);
+        }
+        assert_eq!(h.state().session.doc.revision(), revision, "a drag from {from:?}");
+    }
+
+    // Held there, it opens the menu of the line.
+    tap(&mut h, &mut filter, &mut now, center + vec2(20.0, 40.0), false);
+    assert_eq!(picked(&h), [region]);
+    let down = vec![touch(TouchPhase::Start, beside), Event::PointerMoved(beside), button(beside, true)];
+    for (wait, events) in [(1.0, down), (0.3, vec![]), (0.4, vec![]), (0.4, vec![]), (0.1, vec![])] {
+        now_send(&mut h, &mut filter, &mut now, wait, events);
+    }
+    assert_eq!(picked(&h), [line], "a held finger beside the line");
+}
+
+/// In an elevation a finger beside a section's upright line selects it with
+/// a tap, but a drag from there leaves the section where it is.
+#[test]
+fn a_finger_drag_beside_an_upright_section_mark_leaves_it() {
+    use egui::{Event, PointerButton, TouchDeviceId, TouchId, TouchPhase, pos2, vec2};
+    let mut state = sample_state();
+    let mut run = |name: &str, args: serde_json::Value| state.session.execute(name, args).unwrap();
+    run("project_new", serde_json::json!({}));
+    run("wall_create", serde_json::json!({"start": [0, 0], "end": [8, 0]}));
+    let section = serde_json::json!({"kind": "section", "start": [-2, 5], "end": [-2, -5]});
+    let section = cc_core::ViewId(run("view_create", section)["id"].as_u64().unwrap());
+    let south =
+        |v: &cc_core::View| matches!(v.kind, cc_core::ViewKind::Elevation { direction: cc_core::Direction::South });
+    let view = state.project().views.values().find(|v| south(v)).unwrap().id;
+    state.active_view = Some(view);
+    let drawing = state.drawing(view).unwrap();
+    let mark = drawing.sections.iter().find(|s| s.view == section).expect("the mark");
+    let (a, b) = mark.pieces[0];
+    // Off the levels' lines, on the mark's own.
+    let free = |p: &glam::DVec2| drawing.levels.iter().all(|l| !l.on_line(*p, 0.6));
+    let on = (1..40).map(|i| a.lerp(b, f64::from(i) / 40.0)).find(free).expect("a free place on the line");
+    let mut h = themed_harness(state, vec2(600.0, 400.0), egui::Theme::Light, move |ui, state| {
+        crate::canvas::show(ui, state, view);
+    });
+    h.run();
+    let v = h.state_mut().view2d.get_mut(&view).unwrap();
+    (v.center, v.ppm) = (on, 40.0);
+    h.run();
+
+    let mut filter = crate::gestures::Filter::default();
+    let mut now = 10.0;
+    let from = pos2(312.0, 200.0);
+    for (to, selected) in [(from, Some(section)), (from + vec2(60.0, 5.0), None)] {
+        h.state_mut().section_selection = None;
+        let revision = h.state().session.doc.revision();
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let touch = |phase, pos| Event::Touch { device_id: TouchDeviceId(0), id: TouchId(1), phase, pos, force: None };
+        let mut steps = vec![
+            (1.0, vec![touch(TouchPhase::Start, from), Event::PointerMoved(from), button(from, true)]),
+            (0.3, vec![]),
+        ];
+        if to != from {
+            // It creeps along the line first, then goes aside.
+            let along = [from + vec2(0.0, -10.0), from + vec2(0.0, -12.0), to, to];
+            steps.extend(along.map(|p| (0.05, vec![touch(TouchPhase::Move, p), Event::PointerMoved(p)])));
+        }
+        steps.push((0.05, vec![touch(TouchPhase::End, to), button(to, false), Event::PointerGone]));
+        steps.extend([(0.02, vec![]), (0.02, vec![])]);
+        for (wait, events) in steps {
+            now += wait;
+            let mut raw = egui::RawInput { events, time: Some(now), ..Default::default() };
+            filter.apply(&h.ctx.clone(), &mut raw);
+            h.input_mut().events.extend(raw.events);
+            h.input_mut().time = Some(now);
+            h.step();
+        }
+        assert_eq!(h.state().section_selection, selected, "to {to:?}");
+        assert_eq!(h.state().session.doc.revision(), revision, "to {to:?}");
+    }
+}

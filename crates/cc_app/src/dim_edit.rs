@@ -81,7 +81,8 @@ pub fn canvas(
     let Some(pos) = resp.hover_pos() else { return false };
     // Double-click on any dimension.
     if resp.double_clicked()
-        && let Some(hit) = drawing.hit_test(xf.to_world(pos), 5.0 / xf.scale)
+        && let Some(hit) =
+            drawing.hit_test(xf.to_world(crate::aim::at(ui.ctx(), state, drawing, xf, pos)), 5.0 / xf.scale)
         && dimension(state, hit).is_some()
     {
         state.selection = BTreeSet::from([hit]);

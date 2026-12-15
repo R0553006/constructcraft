@@ -23,9 +23,6 @@ use glam::DVec2;
 /// Screen distance at which a handle is grabbed, points.
 const GRIP_PX: f32 = 7.0;
 
-/// How far beside a head a held finger still means it, points.
-const FINGER_PX: f64 = 16.0;
-
 /// The selected section's mark in `drawing`.
 fn selected(state: &AppState, drawing: &Drawing2D) -> Option<SectionHandle> {
     let view = state.section_selection?;
@@ -145,7 +142,8 @@ pub fn open(resp: &Response, state: &mut AppState, xf: &Xf, drawing: &Drawing2D)
     if !(resp.double_clicked() || resp.triple_clicked()) {
         return false;
     }
-    let Some(p) = resp.hover_pos().map(|p| xf.to_world(p)) else { return false };
+    let aimed = resp.hover_pos().map(|p| xf.to_world(crate::aim::at(&resp.ctx, state, drawing, xf, p)));
+    let Some(p) = aimed else { return false };
     let tol = 5.0 / xf.scale.max(1e-9);
     let view = pick(state, drawing, p, tol).map(|h| h.view).or_else(|| drawing.mark_at(p).map(|m| m.view));
     let Some(view) = view.filter(|v| state.project().view(*v).is_some()) else { return false };
@@ -164,6 +162,8 @@ pub fn select(ui: &Ui, resp: &Response, painter: &Painter, state: &mut AppState,
         return false;
     }
     let raw = resp.hover_pos().map(|p| xf.to_world(p));
+    // What a click takes, with more room for a finger (not for its drags).
+    let aimed = resp.hover_pos().map(|p| xf.to_world(crate::aim::at(ui.ctx(), state, drawing, xf, p)));
     let tol = 5.0 / xf.scale;
     let shift = ui.input(|i| i.modifiers.shift);
     let current = selected(state, drawing);
@@ -199,7 +199,7 @@ pub fn select(ui: &Ui, resp: &Response, painter: &Painter, state: &mut AppState,
 
     // Pre-selection highlight.
     if idle
-        && let Some(h) = raw.and_then(|p| clicked(state, drawing, p, tol))
+        && let Some(h) = aimed.and_then(|p| clicked(state, drawing, p, tol))
         && Some(h.view) != state.section_selection
     {
         mark_outline(painter, xf, h, HIGHLIGHT.gamma_multiply(0.7));
@@ -216,7 +216,8 @@ pub fn select(ui: &Ui, resp: &Response, painter: &Painter, state: &mut AppState,
             return true;
         }
         // Also the one Tab stepped to.
-        if let Some(h) = pick(state, drawing, w, tol).or_else(|| clicked(state, drawing, w, tol)) {
+        let stepped = || clicked(state, drawing, w, tol).filter(|_| state.interaction.tab.stepped().is_some());
+        if let Some(h) = pick(state, drawing, w, tol).or_else(stepped) {
             state.section_selection = Some(h.view);
             state.level_selection = None;
             state.selection.clear();
@@ -324,7 +325,7 @@ pub fn select(ui: &Ui, resp: &Response, painter: &Painter, state: &mut AppState,
     }
 
     if resp.clicked() {
-        if let Some(h) = raw.and_then(|p| clicked(state, drawing, p, tol)) {
+        if let Some(h) = aimed.and_then(|p| clicked(state, drawing, p, tol)) {
             state.section_selection = Some(h.view);
             state.interaction.tab.cycle = None;
             state.level_selection = None;
@@ -391,12 +392,14 @@ fn set(state: &mut AppState, view: ViewId, a: DVec2, b: DVec2, new_segments: Opt
 /// The section whose mark a right click at `w` in `plan` falls on, and its
 /// head there (whether the start's): on a head, or, where no element is or
 /// the section is selected, where a hidden head was or on the line. A finger
-/// (`finger`) also takes the nearest head beside it.
+/// (`finger`) also takes the nearest head beside it; `aimed` is where it
+/// points among the lines (see [`crate::aim`]).
 pub fn menu_at(
     state: &AppState,
     plan: ViewId,
     drawing: &Drawing2D,
     w: DVec2,
+    aimed: DVec2,
     xf: &Xf,
     finger: bool,
 ) -> Option<(ViewId, Option<bool>)> {
@@ -416,10 +419,11 @@ pub fn menu_at(
     let beside = || {
         let marks = drawing.sections.iter().filter(|s| stepped.is_none_or(|v| v == s.view));
         let heads = marks.flat_map(|s| s.shown_heads().map(|(start, c)| (c.distance(w) - s.radius, s.view, start)));
-        let near = heads.filter(|(gap, ..)| *gap <= FINGER_PX / xf.scale.max(1e-9));
+        let near = heads.filter(|(gap, ..)| *gap <= crate::aim::FINGER_PX / xf.scale.max(1e-9));
         near.min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, view, start)| (view, Some(start)))
     };
     head.or_else(|| if finger { beside() } else { None }).or_else(|| {
+        let w = aimed;
         let free = drawing.hit_test(w, tol).is_none();
         let open = |s: &&SectionHandle| match stepped {
             Some(v) => v == s.view,
