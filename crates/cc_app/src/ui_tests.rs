@@ -11990,3 +11990,130 @@ fn mirror_and_the_joins_take_the_line_beside_a_finger() {
         assert_eq!(w.attach_top.is_some(), finger, "Attach Top: {}", h.state().message);
     }
 }
+
+/// A text note is dragged by its parts in plans, elevations and sections, by
+/// the mouse or a finger: the head of its leader alone, the text alone, or
+/// by the leader's line all of it; one undo step each.
+#[test]
+fn notes_are_dragged_by_their_leaders_heads_text_and_lines() {
+    use cc_core::{ElementId, ElementKind, TextNote, ViewKind};
+    use egui::{Event, PointerButton, Pos2, TouchDeviceId, TouchId, TouchPhase, pos2, vec2};
+    use glam::{DVec2, dvec2};
+    const HEAD: DVec2 = DVec2::new(-3.0, -1.0);
+    const AT: DVec2 = DVec2::new(1.0, 1.0);
+    let screen = |p: DVec2| pos2(300.0, 200.0) + vec2(p.x as f32, -p.y as f32) * 40.0;
+    let setup = |is: fn(&ViewKind) -> bool, elbow: Option<[f64; 2]>| {
+        let mut state = sample_state();
+        state.session.execute("project_new", serde_json::json!({})).unwrap();
+        // The head points at the wall in the plan.
+        state.session.execute("wall_create", serde_json::json!({"start": [-5, -1], "end": [5, -1]})).unwrap();
+        let section = serde_json::json!({"kind": "section", "start": [-5, 8], "end": [5, 8]});
+        state.session.execute("view_create", section).unwrap();
+        let view = state.project().views.values().find(|v| is(&v.kind)).unwrap().id;
+        let leaders = serde_json::json!([{"end": HEAD.to_array(), "elbow": elbow}]);
+        let args =
+            serde_json::json!({"view": view.0, "position": AT.to_array(), "text": "NOTE TEXT", "leaders": leaders});
+        let note = ElementId(state.session.execute("text_create", args).unwrap()["id"].as_u64().unwrap());
+        state.active_view = Some(view);
+        let mut h = themed_harness(state, vec2(600.0, 400.0), egui::Theme::Light, move |ui, state| {
+            crate::canvas::show(ui, state, view);
+        });
+        h.run();
+        let v = h.state_mut().view2d.get_mut(&view).unwrap();
+        (v.center, v.ppm, v.fitted) = (DVec2::ZERO, 40.0, true);
+        h.run();
+        (h, note)
+    };
+    let drag = |h: &mut Harness<'static, AppState>, from: Pos2, to: Pos2, finger: bool| {
+        let mut filter = crate::gestures::Filter::default();
+        let mut now = h.ctx.input(|i| i.time) + 2.0;
+        let modifiers = egui::Modifiers::NONE;
+        let button = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers };
+        let touch = |phase, pos| Event::Touch { device_id: TouchDeviceId(0), id: TouchId(1), phase, pos, force: None };
+        let mut steps =
+            vec![vec![touch(TouchPhase::Start, from), Event::PointerMoved(from), button(from, true)], vec![]];
+        let along = [from.lerp(to, 0.5), to, to];
+        steps.extend(along.map(|p| vec![touch(TouchPhase::Move, p), Event::PointerMoved(p)]));
+        steps.extend([vec![touch(TouchPhase::End, to), button(to, false), Event::PointerGone], vec![], vec![]]);
+        for mut events in steps {
+            if !finger {
+                events.retain(|e| !matches!(e, Event::Touch { .. } | Event::PointerGone));
+            }
+            now += 0.15;
+            let mut raw = egui::RawInput { events, time: Some(now), ..Default::default() };
+            filter.apply(&h.ctx.clone(), &mut raw);
+            h.input_mut().events.extend(raw.events);
+            h.input_mut().time = Some(now);
+            h.step();
+        }
+    };
+    let note_of = |h: &Harness<'static, AppState>, id: ElementId| -> TextNote {
+        let ElementKind::Text(n) = &h.state().project().element(id).unwrap().kind else { panic!("a note") };
+        (**n).clone()
+    };
+    let near = |a: DVec2, b: DVec2| a.distance(b) < 0.16;
+
+    let views: [fn(&ViewKind) -> bool; 3] = [
+        |k| matches!(k, ViewKind::FloorPlan { .. }),
+        |k| matches!(k, ViewKind::Elevation { direction: cc_core::Direction::South }),
+        |k| matches!(k, ViewKind::Section { .. }),
+    ];
+    let on_text = AT + dvec2(0.3, -0.1);
+    let by = dvec2(1.0, 1.5);
+    for (v, is) in views.into_iter().enumerate() {
+        for finger in [false, true] {
+            let case = format!("view {v}, finger {finger}");
+            // The head, then the text, then the line of the leader as it is now.
+            let (mut h, id) = setup(is, None);
+            let depth = h.state().session.doc.undo_depth();
+            drag(&mut h, screen(HEAD), screen(HEAD + by), finger);
+            let n = note_of(&h, id);
+            assert!(near(n.leaders[0].end, HEAD + by) && n.position == AT, "head, {case}: {n:?}");
+            assert_eq!(h.state().selection.iter().copied().collect::<Vec<_>>(), [id]);
+            let head = n.leaders[0].end;
+            drag(&mut h, screen(on_text), screen(on_text + by), finger);
+            let n = note_of(&h, id);
+            assert!(near(n.position, AT + by) && n.leaders[0].end == head, "text, {case}: {n:?}");
+            let middle = (head + n.position) * 0.5;
+            let (from, at) = (n.leaders[0].end, n.position);
+            let to = middle + dvec2(0.5, -1.0);
+            let on_line = {
+                let style = cc_views::notes::NoteStyle::of(
+                    h.state().project(),
+                    h.state().project().element(id).unwrap().type_id,
+                );
+                let scale = h.state().project().view(n.view).unwrap().scale;
+                let layout = cc_views::notes::text_layout(&n, (style.size, &style.font), scale);
+                let pts = cc_views::notes::leader_points(&layout, &n.leaders[0]);
+                (pts[0] + pts[1]) * 0.5
+            };
+            drag(&mut h, screen(on_line), screen(on_line + to - middle), finger);
+            let n = note_of(&h, id);
+            let moved = n.position - at;
+            assert!(near(moved, to - middle), "line, {case}: {n:?}");
+            assert!((n.leaders[0].end - from).distance(moved) < 1e-9, "line, {case}: {n:?}");
+            assert_eq!(h.state().session.doc.undo_depth(), depth + 3, "{case}");
+        }
+    }
+
+    // A bend stays when the head or the text is dragged, goes with the line,
+    // and has a grip of its own once the note is selected.
+    let bend = dvec2(-1.0, 0.8);
+    let (mut h, id) = setup(views[0], Some(bend.to_array()));
+    drag(&mut h, screen(HEAD), screen(HEAD + by), false);
+    drag(&mut h, screen(on_text), screen(on_text + by), false);
+    let n = note_of(&h, id);
+    assert_eq!(n.leaders[0].elbow, Some(bend));
+    drag(&mut h, screen(bend), screen(bend + dvec2(0.0, -1.0)), false);
+    let m = note_of(&h, id);
+    assert!(near(m.leaders[0].elbow.unwrap(), bend + dvec2(0.0, -1.0)), "{m:?}");
+    assert_eq!((m.position, m.leaders[0].end), (n.position, n.leaders[0].end));
+
+    // A pinned note stays.
+    let (mut h, id) = setup(views[0], None);
+    h.state_mut().session.execute("elements_pin", serde_json::json!({"ids": [id.0], "pinned": true})).unwrap();
+    let before = note_of(&h, id);
+    drag(&mut h, screen(HEAD), screen(HEAD + dvec2(0.0, 2.0)), false);
+    drag(&mut h, screen(on_text), screen(on_text + by), false);
+    assert_eq!(note_of(&h, id), before);
+}

@@ -545,6 +545,12 @@ pub enum Drag {
         id: ElementId,
         which: u8,
     },
+    /// A part of a text note, grabbed at `start` (see [`crate::leader_ui`]).
+    Note {
+        id: ElementId,
+        part: crate::leader_ui::Part,
+        start: DVec2,
+    },
     /// A point a spline wall passes through (its `knot`-th, between its
     /// ends): it moves with its handles.
     Knot {
@@ -4691,7 +4697,7 @@ pub(crate) fn rested_on_grip<G: Copy + PartialEq + Send + Sync + 'static>(ui: &U
 }
 
 /// Whether `pos` (screen) is on an end grip of a selected element.
-fn near_grip(state: &AppState, xf: &Xf, pos: Pos2) -> bool {
+pub(crate) fn near_grip(state: &AppState, xf: &Xf, pos: Pos2) -> bool {
     state.selection.iter().take(50).filter_map(|id| state.project().element(*id)).any(|e| {
         cc_core::wall_ops::line_of(e).is_some_and(|(a, b)| [a, b].iter().any(|p| xf.to_screen(*p).distance(pos) <= 8.0))
     })
@@ -5087,6 +5093,10 @@ fn select(
     if annotation_handles(ui, resp, painter, state, movable, xf, drawing) {
         return;
     }
+    // Text notes, by the heads and the lines of their leaders or by their text.
+    if cycling.is_some() && crate::leader_ui::drags(ui, resp, painter, state, xf, drawing) {
+        return;
+    }
     // The jambs, sill and head of a wall opening selected alone, and the opening itself.
     if let Some(view) = cycling
         && crate::opening_handles::canvas(ui, resp, painter, state, view, xf, drawing)
@@ -5457,6 +5467,7 @@ fn select(
             Some(
                 Drag::Grip { .. }
                 | Drag::DetailGrip { .. }
+                | Drag::Note { .. }
                 | Drag::Bend { .. }
                 | Drag::Knot { .. }
                 | Drag::Hotspot { .. }
