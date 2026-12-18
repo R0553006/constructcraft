@@ -2,6 +2,9 @@
 Newest entries at the top. Bump the version on every merge into construct-craft-dev.
 Tag each entry with its area, e.g. [UI], [Export], [Core].
 
+## 1.31.0 – 2026-12-18
+- [UI] Bar tags are dragged by their parts like text notes, in plans, elevations and sections: the head of the leader moves alone and the text stays, the text moves alone and the head stays on its bars, and the leader's line moves the whole tag. A selected tag shows a square grip at its leader's head.
+
 ## 1.30.0 – 2026-12-16
 - [UI] With the Select tool a text note is dragged by its parts, in every 2D view that holds notes: the head of a leader moves alone and the text stays, the text moves alone and the heads stay, and a leader's line moves the whole note. The line always runs between them. A selected note shows grips at its leaders' heads and a round one at a bend, which stays where it is unless it or the line is dragged.
 - [Fix] Text notes can be dragged in elevations, sections and drafting views, as in plans.
@@ -132,7 +135,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Text notes are dragged by their parts with the Select tool in every 2D view: a leader's head alone, the text alone with its leaders' heads staying, or by a leader's line the whole note. A selected note shows grips at its leaders' heads and bends.
+- Text notes are dragged by their parts with the Select tool in every 2D view: a leader's head alone, the text alone with its leaders' heads staying, or by a leader's line the whole note. A selected note shows grips at its leaders' heads and bends. Bar tags are dragged by their leader's head, their text and their leader's line the same way.
 - On touch screens, a tap or a held finger beside a thin line in a 2D view takes the nearest line within 16 points: elements, section marks, callouts and levels. Trim, Align, Split, Offset, Mirror, Attach Top and the join tools pick lines with the same room. Drags and the mouse keep their precision.
 - On touch screens, two quick taps about the same spot are a double click, and a tap selects elements and section marks in 2D views.
 - On touch screens, a finger held on or just beside a section head opens the head's right-click menu, and a held finger that slips a little no longer starts a drag.

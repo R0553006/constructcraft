@@ -1,14 +1,15 @@
-//! Text notes dragged by their parts with the Select tool, in every 2D view
-//! that holds them: the head of a leader alone, the text alone (its leaders
-//! stay on what they point at), or by a leader's line all of it. The bend of
-//! a selected note's leader has a grip too.
+//! Text notes and bar tags dragged by their parts with the Select tool, in
+//! every 2D view that holds them: the head of a leader alone, the text alone
+//! (its leaders stay on what they point at), or by a leader's line all of
+//! it. The bend of a selected note's leader has a grip too.
 
 use crate::paint::{HIGHLIGHT, PREVIEW, PaintOptions, Xf, paint_drawing};
 use crate::state::AppState;
 use crate::tools::{Drag, draw_snap, near_grip, round_step, snap_at};
-use cc_core::{ElementId, ElementKind, TextNote};
-use cc_views::Drawing2D;
+use cc_core::bar_tag::BarTag;
+use cc_core::{ElementId, ElementKind, TextFont, TextNote};
 use cc_views::notes::{NoteStyle, TextLayout, draw_note, leader_points, text_layout};
+use cc_views::{Drawing2D, bar_tags};
 use egui::{Color32, Painter, Pos2, Response, Stroke, Ui};
 use glam::DVec2;
 use std::collections::BTreeSet;
@@ -19,16 +20,96 @@ const GRIP_PX: f64 = 7.0;
 /// How near a leader's line it is grabbed, points.
 const LINE_PX: f64 = 5.0;
 
-/// What a drag of a note holds.
+/// What a drag of a note or a bar tag holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
-    /// The head of its `n`-th leader.
+    /// The head of its `n`-th leader (a bar tag's one leader: 0).
     Head(usize),
     /// The bend of its `n`-th leader.
     Elbow(usize),
     Text,
     /// A leader's line: the whole note.
     All,
+}
+
+/// How a bar tag is written in its view, as the view drew it.
+#[derive(Debug, Clone)]
+struct Written {
+    line: String,
+    size: f64,
+    font: TextFont,
+}
+
+/// A note or a bar tag, with how it is written and its view's scale.
+#[derive(Debug, Clone)]
+enum Item {
+    Note(TextNote, NoteStyle, u32),
+    Bar(BarTag, Written, u32),
+}
+
+impl Item {
+    /// Meters per paper millimeter in its view.
+    fn k(&self) -> f64 {
+        let (Item::Note(.., s) | Item::Bar(.., s)) = self;
+        f64::from(*s) / 1000.0
+    }
+
+    /// The item with `part` dragged by `delta`.
+    fn dragged(&self, part: Part, delta: DVec2) -> Item {
+        match self {
+            Item::Note(n, style, s) => Item::Note(dragged(n, part, delta), style.clone(), *s),
+            Item::Bar(t, w, s) => {
+                let mut t = t.clone();
+                if matches!(part, Part::Text | Part::All) {
+                    t.position += delta;
+                }
+                if matches!(part, Part::Head(_) | Part::All) {
+                    t.leader = t.leader.map(|l| l + delta);
+                }
+                Item::Bar(t, w.clone(), *s)
+            }
+        }
+    }
+
+    /// The points its leaders are grabbed at: heads and bends.
+    fn points(&self) -> Vec<(Part, DVec2)> {
+        match self {
+            Item::Note(n, ..) => points(n).collect(),
+            Item::Bar(t, ..) => t.leader.map(|l| (Part::Head(0), l)).into_iter().collect(),
+        }
+    }
+
+    /// The part at `w`, off its heads: its text, else a leader's line.
+    fn body_at(&self, w: DVec2, tol: f64) -> Option<Part> {
+        match self {
+            Item::Note(n, style, s) => body_at(n, &text_layout(n, (style.size, &style.font), *s), w, tol),
+            Item::Bar(t, wr, _) => {
+                let (outline, leader) = bar_tags::shape(t, &wr.line, (wr.size, &wr.font), self.k());
+                if cc_geom::polygon::contains(&outline, w) {
+                    return Some(Part::Text);
+                }
+                let on = |(a, b)| cc_geom::polygon::closest_on_segment(a, b, w).0.distance(w) <= tol;
+                leader.is_some_and(on).then_some(Part::All)
+            }
+        }
+    }
+
+    /// Draws it into `d`.
+    fn draw(&self, d: &mut Drawing2D) {
+        match self {
+            Item::Note(n, style, s) => draw_note(d, n, style, *s, None),
+            Item::Bar(t, w, _) => bar_tags::draw_tag(d, None, t, &w.line, (w.size, &w.font), self.k()),
+        }
+    }
+
+    /// Writes it over the element `e`.
+    fn write(self, e: &mut cc_core::Element) {
+        match (self, &mut e.kind) {
+            (Item::Note(new, ..), ElementKind::Text(n)) => **n = new,
+            (Item::Bar(new, ..), ElementKind::BarTag(t)) => **t = new,
+            _ => {}
+        }
+    }
 }
 
 /// `note` with `part` dragged by `delta`.
@@ -57,12 +138,23 @@ fn dragged(note: &TextNote, part: Part, delta: DVec2) -> TextNote {
     n
 }
 
-/// The note `id` of the active view, how its text is written and the view's scale.
-fn note_of(state: &AppState, id: ElementId) -> Option<(TextNote, NoteStyle, u32)> {
+/// The note or bar tag `id` of the active view; a bar tag is written as
+/// `drawing` wrote it (a tag of a set with no bars there is not).
+fn item_of(state: &AppState, drawing: &Drawing2D, id: ElementId) -> Option<Item> {
     let e = state.project().element(id)?;
-    let ElementKind::Text(note) = &e.kind else { return None };
-    let view = state.active_view.filter(|v| *v == note.view)?;
-    Some(((**note).clone(), NoteStyle::of(state.project(), e.type_id), state.project().view(view)?.scale.max(1)))
+    let view = state.active_view.filter(|v| Some(*v) == e.owner_view())?;
+    let scale = state.project().view(view)?.scale.max(1);
+    match &e.kind {
+        ElementKind::Text(note) => Some(Item::Note((**note).clone(), NoteStyle::of(state.project(), e.type_id), scale)),
+        ElementKind::BarTag(tag) => drawing.prims.iter().find_map(|p| match p {
+            cc_views::Prim::Text { text, size, font, element: Some(of), .. } if *of == id => {
+                let font = font.as_deref().cloned().unwrap_or_default();
+                Some(Item::Bar((**tag).clone(), Written { line: text.clone(), size: *size, font }, scale))
+            }
+            _ => None,
+        }),
+        _ => None,
+    }
 }
 
 /// The points a leader is grabbed at: its head and its bend.
@@ -81,7 +173,7 @@ fn body_at(note: &TextNote, layout: &TextLayout, w: DVec2, tol: f64) -> Option<P
     note.leaders.iter().any(line).then_some(Part::All)
 }
 
-/// The note and the part of it a drag from `p` takes. What is selected comes
+/// The note or tag and the part of it a drag from `p` takes. What is selected comes
 /// first: a note that is not gives way to it, and to the line of another
 /// element through its text.
 fn part_at(ui: &Ui, state: &AppState, drawing: &Drawing2D, xf: &Xf, p: Pos2) -> Option<(ElementId, Part)> {
@@ -95,7 +187,7 @@ fn part_at(ui: &Ui, state: &AppState, drawing: &Drawing2D, xf: &Xf, p: Pos2) -> 
     let chosen = |id: &ElementId| state.selection.contains(id);
     let mut notes: Vec<_> = (drawing.hits_at(w, wide).into_iter())
         .filter(|id| !state.project().is_pinned(*id))
-        .filter_map(|id| Some((id, note_of(state, id)?)))
+        .filter_map(|id| Some((id, item_of(state, drawing, id)?)))
         .collect();
     notes.sort_by_key(|(id, _)| !chosen(id));
     let other = drawing.hit_test(w, tol).filter(|id| !notes.iter().any(|(n, _)| n == id));
@@ -103,16 +195,16 @@ fn part_at(ui: &Ui, state: &AppState, drawing: &Drawing2D, xf: &Xf, p: Pos2) -> 
         notes.retain(|(id, _)| chosen(id));
     }
     let head = |reach: f64, all: bool| {
-        let near = notes.iter().filter(|(id, _)| all || chosen(id)).flat_map(|(id, (note, ..))| {
+        let near = notes.iter().filter(|(id, _)| all || chosen(id)).flat_map(|(id, item)| {
             // Only a selected note shows its bends' grips.
             let takes = |part: &Part| matches!(part, Part::Head(_)) || chosen(id);
-            points(note).filter(move |(part, _)| takes(part)).map(|(part, at)| (at.distance(w), *id, part))
+            item.points().into_iter().filter(move |(part, _)| takes(part)).map(|(part, at)| (at.distance(w), *id, part))
         });
         near.filter(|(d, ..)| *d <= reach).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, id, part)| (id, part))
     };
     let body = || {
-        notes.iter().find_map(|(id, (note, style, scale))| {
-            let part = body_at(note, &text_layout(note, (style.size, &style.font), *scale), w, tol)?;
+        notes.iter().find_map(|(id, item)| {
+            let part = item.body_at(w, tol)?;
             let crossed = part == Part::Text && !chosen(id) && drawing.hit_test_line(w, tol).is_some_and(|o| o != *id);
             // Several selected elements move together.
             let together = chosen(id) && state.selection.len() > 1;
@@ -130,12 +222,12 @@ fn delta(
     painter: &Painter,
     state: &mut AppState,
     xf: &Xf,
-    note: &TextNote,
+    item: &Item,
     part: Part,
     (start, raw): (DVec2, DVec2),
 ) -> DVec2 {
     let shift = ui.input(|i| i.modifiers.shift);
-    if let Some((_, at)) = points(note).find(|(p, _)| *p == part) {
+    if let Some((_, at)) = item.points().into_iter().find(|(p, _)| *p == part) {
         // The point keeps its place under the pointer.
         let s = snap_at(state, state.active_level(), raw + (at - start), None, &[], xf.scale, shift);
         draw_snap(painter, xf, s);
@@ -149,20 +241,20 @@ fn delta(
     (d / step).round() * step
 }
 
-/// The grips of selected notes' leaders, and the drags of notes by their
-/// parts. Returns whether it took the pointer.
+/// The grips of selected notes' and bar tags' leaders, and their drags by
+/// their parts. Returns whether it took the pointer.
 pub fn drags(ui: &Ui, resp: &Response, painter: &Painter, state: &mut AppState, xf: &Xf, drawing: &Drawing2D) -> bool {
     if let Some(Drag::Note { id, part, start }) = state.interaction.drag {
-        let Some((note, style, scale)) = note_of(state, id) else {
+        let Some(item) = item_of(state, drawing, id) else {
             state.interaction.drag = None;
             return true;
         };
         let at = resp.interact_pointer_pos().or(resp.hover_pos()).map(|p| xf.to_world(p)).or(state.cursor);
-        let new = at.map(|raw| dragged(&note, part, delta(ui, painter, state, xf, &note, part, (start, raw))));
+        let new = at.map(|raw| item.dragged(part, delta(ui, painter, state, xf, &item, part, (start, raw))));
         if let Some(new) = &new {
             let mut d = Drawing2D::default();
-            draw_note(&mut d, new, &style, scale, None);
-            let px_per_mm = xf.scale * f64::from(scale) / 1000.0;
+            new.draw(&mut d);
+            let px_per_mm = xf.scale * item.k();
             let opts = PaintOptions { highlight: &BTreeSet::new(), px_per_mm, mono: Some(PREVIEW), only: None };
             paint_drawing(painter, &d, xf, &opts);
         }
@@ -170,11 +262,7 @@ pub fn drags(ui: &Ui, resp: &Response, painter: &Painter, state: &mut AppState, 
         if resp.drag_stopped() {
             state.interaction.drag = None;
             if let Some(new) = new {
-                crate::engine_edit::element(state, id, None, |e| {
-                    if let ElementKind::Text(n) = &mut e.kind {
-                        **n = new;
-                    }
-                });
+                crate::engine_edit::element(state, id, None, |e| new.write(e));
             }
         }
         return true;
@@ -184,8 +272,8 @@ pub fn drags(ui: &Ui, resp: &Response, painter: &Painter, state: &mut AppState, 
     }
     let stroke = Stroke::new(1.5, HIGHLIGHT);
     for id in state.selection.iter().take(50).filter(|id| !state.project().is_pinned(**id)) {
-        let Some((note, ..)) = note_of(state, *id) else { continue };
-        for (part, at) in points(&note) {
+        let Some(item) = item_of(state, drawing, *id) else { continue };
+        for (part, at) in item.points() {
             let c = xf.to_screen(at);
             if matches!(part, Part::Elbow(_)) {
                 painter.circle(c, 4.5, Color32::WHITE, stroke);

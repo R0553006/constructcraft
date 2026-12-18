@@ -8,7 +8,7 @@
 
 use crate::{Anchor, Drawing2D, LineStyle, format};
 use cc_core::bar_tag::{BarTag, DEFAULT_TEXT_SIZE, TagMarks};
-use cc_core::{ElementId, ElementKind, Project, RebarLayout, TypeData, View};
+use cc_core::{ElementId, ElementKind, Project, RebarLayout, TextFont, TypeData, View};
 use cc_geom::ModelGeometry;
 use cc_geom::bar_marks::BarMarks;
 use glam::DVec2;
@@ -187,20 +187,40 @@ pub fn bar_tags(d: &mut Drawing2D, project: &Project, geom: &ModelGeometry, view
             Some(TypeData::BarTag { text_size, font }) => (*text_size, font),
             _ => (DEFAULT_TEXT_SIZE, &plain),
         };
-        let angle = tag.rotation_deg.to_radians();
-        let (u, v) = (DVec2::from_angle(angle), DVec2::from_angle(angle).perp());
-        let (w, h) = (crate::text_fonts::width(&line, size, font) * k, size * k);
-        let at = tag.position;
-        d.fill(vec![at, at + u * w, at + u * w + v * h, at + v * h], PICK_AREA, Some(id));
-        d.styled_text(at, line, size, (Anchor::LeftBottom, angle), Some(id), (None, font));
-        if let Some(end) = tag.leader {
-            // From the nearer end of the text's baseline.
-            let from = if end.distance(at) <= end.distance(at + u * w) { at } else { at + u * w };
-            d.line(from, end, LineStyle::Annotation, Some(id));
-            let r = 0.5 * k;
-            let dot = (0..16).map(|i| end + DVec2::from_angle(i as f64 / 16.0 * std::f64::consts::TAU) * r);
-            d.fill(dot.collect(), DOT_FILL, Some(id));
-        }
+        draw_tag(d, Some(id), tag, &line, (size, font), k);
+    }
+}
+
+/// Where a tag written `line` at `size` (paper millimeters, in `font`) lies
+/// in a view of `k` meters per paper millimeter: the outline of its text,
+/// and its leader's line from the nearer end of the text's baseline.
+pub fn shape(tag: &BarTag, line: &str, (size, font): (f64, &TextFont), k: f64) -> ([DVec2; 4], Option<(DVec2, DVec2)>) {
+    let angle = tag.rotation_deg.to_radians();
+    let (u, v) = (DVec2::from_angle(angle), DVec2::from_angle(angle).perp());
+    let (w, h) = (crate::text_fonts::width(line, size, font) * k, size * k);
+    let at = tag.position;
+    let leader =
+        tag.leader.map(|end| (if end.distance(at) <= end.distance(at + u * w) { at } else { at + u * w }, end));
+    ([at, at + u * w, at + u * w + v * h, at + v * h], leader)
+}
+
+/// The tag `id` written `line`: its text and its leader (see [`shape`]).
+pub fn draw_tag(
+    d: &mut Drawing2D,
+    id: Option<ElementId>,
+    tag: &BarTag,
+    line: &str,
+    (size, font): (f64, &TextFont),
+    k: f64,
+) {
+    let (outline, leader) = shape(tag, line, (size, font), k);
+    d.fill(outline.to_vec(), PICK_AREA, id);
+    d.styled_text(tag.position, line, size, (Anchor::LeftBottom, tag.rotation_deg.to_radians()), id, (None, font));
+    if let Some((from, end)) = leader {
+        d.line(from, end, LineStyle::Annotation, id);
+        let r = 0.5 * k;
+        let dot = (0..16).map(|i| end + DVec2::from_angle(i as f64 / 16.0 * std::f64::consts::TAU) * r);
+        d.fill(dot.collect(), DOT_FILL, id);
     }
 }
 

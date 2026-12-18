@@ -12117,3 +12117,98 @@ fn notes_are_dragged_by_their_leaders_heads_text_and_lines() {
     drag(&mut h, screen(on_text), screen(on_text + by), false);
     assert_eq!(note_of(&h, id), before);
 }
+
+/// Bar tags are dragged like notes in plans and sections, with the mouse
+/// or a finger: the head of the leader alone, the text alone, or by the
+/// leader's line all of it; one undo step each.
+#[test]
+fn bar_tags_are_dragged_by_their_leaders_heads_text_and_lines() {
+    use cc_core::bar_tag::BarTag;
+    use cc_core::{ElementId, ElementKind, ViewKind};
+    use egui::{Event, PointerButton, Pos2, TouchDeviceId, TouchId, TouchPhase, pos2, vec2};
+    use glam::{DVec2, dvec2};
+    const HEAD: DVec2 = DVec2::new(-3.0, -1.0);
+    const AT: DVec2 = DVec2::new(1.0, 1.0);
+    let screen = |p: DVec2| pos2(300.0, 200.0) + vec2(p.x as f32, -p.y as f32) * 40.0;
+    let setup = |is: fn(&ViewKind) -> bool| {
+        let mut state = sample_state();
+        let mut run = |name: &str, args| state.session.execute(name, args).unwrap();
+        run("project_new", serde_json::json!({}));
+        let column = run("column_create", serde_json::json!({"position": [0, 0]}))["id"].as_u64().unwrap();
+        let stirrups = serde_json::json!({"host": column, "layout": "stirrups", "spacing": 0.15});
+        let set = run("rebar_create", stirrups)["id"].as_u64().unwrap();
+        run("view_create", serde_json::json!({"kind": "section", "start": [-1, 0], "end": [1, 0], "depth": 2.0}));
+        let view = state.project().views.values().find(|v| is(&v.kind)).unwrap().id;
+        let args =
+            serde_json::json!({"view": view.0, "set": set, "position": AT.to_array(), "leader": HEAD.to_array()});
+        let tag = ElementId(state.session.execute("bar_tag_create", args).unwrap()["id"].as_u64().unwrap());
+        state.active_view = Some(view);
+        let mut h = themed_harness(state, vec2(600.0, 400.0), egui::Theme::Light, move |ui, state| {
+            crate::canvas::show(ui, state, view);
+        });
+        h.run();
+        let v = h.state_mut().view2d.get_mut(&view).unwrap();
+        (v.center, v.ppm, v.fitted) = (DVec2::ZERO, 40.0, true);
+        h.run();
+        (h, tag)
+    };
+    let drag = |h: &mut Harness<'static, AppState>, from: Pos2, to: Pos2, finger: bool| {
+        let mut filter = crate::gestures::Filter::default();
+        let mut now = h.ctx.input(|i| i.time) + 2.0;
+        let modifiers = egui::Modifiers::NONE;
+        let button = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers };
+        let touch = |phase, pos| Event::Touch { device_id: TouchDeviceId(0), id: TouchId(1), phase, pos, force: None };
+        let mut steps =
+            vec![vec![touch(TouchPhase::Start, from), Event::PointerMoved(from), button(from, true)], vec![]];
+        let along = [from.lerp(to, 0.5), to, to];
+        steps.extend(along.map(|p| vec![touch(TouchPhase::Move, p), Event::PointerMoved(p)]));
+        steps.extend([vec![touch(TouchPhase::End, to), button(to, false), Event::PointerGone], vec![], vec![]]);
+        for mut events in steps {
+            if !finger {
+                events.retain(|e| !matches!(e, Event::Touch { .. } | Event::PointerGone));
+            }
+            now += 0.15;
+            let mut raw = egui::RawInput { events, time: Some(now), ..Default::default() };
+            filter.apply(&h.ctx.clone(), &mut raw);
+            h.input_mut().events.extend(raw.events);
+            h.input_mut().time = Some(now);
+            h.step();
+        }
+    };
+    let tag_of = |h: &Harness<'static, AppState>, id: ElementId| -> BarTag {
+        let ElementKind::BarTag(t) = &h.state().project().element(id).unwrap().kind else { panic!("a bar tag") };
+        (**t).clone()
+    };
+    let near = |a: DVec2, b: DVec2| a.distance(b) < 0.16;
+
+    let views: [fn(&ViewKind) -> bool; 2] =
+        [|k| matches!(k, ViewKind::FloorPlan { .. }), |k| matches!(k, ViewKind::Section { .. })];
+    let on_text = AT + dvec2(0.3, 0.1);
+    let by = dvec2(1.0, 1.5);
+    for (v, is) in views.into_iter().enumerate() {
+        for finger in [false, true] {
+            let case = format!("view {v}, finger {finger}");
+            let (mut h, id) = setup(is);
+            let depth = h.state().session.doc.undo_depth();
+            drag(&mut h, screen(HEAD), screen(HEAD + by), finger);
+            let t = tag_of(&h, id);
+            assert!(near(t.leader.unwrap(), HEAD + by) && t.position == AT, "head, {case}: {t:?}");
+            assert_eq!(h.state().selection.iter().copied().collect::<Vec<_>>(), [id]);
+            let head = t.leader.unwrap();
+            drag(&mut h, screen(on_text), screen(on_text + by), finger);
+            let t = tag_of(&h, id);
+            assert!(near(t.position, AT + by) && t.leader == Some(head), "text, {case}: {t:?}");
+            // The leader runs from the text's start, the end nearer its head.
+            let (from, at) = (head, t.position);
+            // Nearer the head: the plan's north elevation marker lies over its middle.
+            let on_line = from + (at - from) * 0.25;
+            let shift = dvec2(0.5, -1.0);
+            drag(&mut h, screen(on_line), screen(on_line + shift), finger);
+            let t = tag_of(&h, id);
+            let moved = t.position - at;
+            assert!(near(moved, shift), "line, {case}: {t:?}");
+            assert!((t.leader.unwrap() - from).distance(moved) < 1e-9, "line, {case}: {t:?}");
+            assert_eq!(h.state().session.doc.undo_depth(), depth + 3, "{case}");
+        }
+    }
+}
