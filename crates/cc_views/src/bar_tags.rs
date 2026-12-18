@@ -217,7 +217,8 @@ pub fn draw_tag(
     d.fill(outline.to_vec(), PICK_AREA, id);
     d.styled_text(tag.position, line, size, (Anchor::LeftBottom, tag.rotation_deg.to_radians()), id, (None, font));
     if let Some((from, end)) = leader {
-        d.line(from, end, LineStyle::Annotation, id);
+        // In the ink of its text, like its dot.
+        d.line_pen(from, end, LineStyle::Annotation, Some(crate::notes::text_pen(None)), id);
         let r = 0.5 * k;
         let dot = (0..16).map(|i| end + DVec2::from_angle(i as f64 / 16.0 * std::f64::consts::TAU) * r);
         d.fill(dot.collect(), DOT_FILL, id);
@@ -226,7 +227,31 @@ pub fn draw_tag(
 
 #[cfg(test)]
 mod tests {
-    use super::mark_list;
+    use super::*;
+
+    /// The leader's line is in the ink of the tag's text, like its dot.
+    #[test]
+    fn a_leader_is_in_the_ink_of_its_text() {
+        let tag = BarTag {
+            view: cc_core::ViewId(1),
+            set: ElementId(1),
+            position: DVec2::ZERO,
+            leader: Some(DVec2::new(-1.0, -1.0)),
+            rotation_deg: 0.0,
+            multiplier: 1,
+            parts: Default::default(),
+            marks: Default::default(),
+            prefix: String::new(),
+            suffix: String::new(),
+        };
+        let mut d = Drawing2D::default();
+        draw_tag(&mut d, None, &tag, "N1", (2.5, &TextFont::default()), 0.05);
+        let lines = d.prims.iter().filter_map(|p| match p {
+            crate::Prim::Line { style, pen, .. } => Some(style.resolve(pen.as_ref()).color),
+            _ => None,
+        });
+        assert_eq!(lines.collect::<Vec<_>>(), [[20, 20, 20]]);
+    }
 
     #[test]
     fn mark_lists_join_runs_of_three_or_more() {

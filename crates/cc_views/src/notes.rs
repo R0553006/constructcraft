@@ -141,9 +141,14 @@ pub fn leader_points(layout: &TextLayout, leader: &Leader) -> Vec<DVec2> {
     pts
 }
 
+/// The pen of leaders of texts in `color` (`None`: the ink of texts without one).
+pub fn text_pen(color: Option<[u8; 3]>) -> crate::Pen {
+    crate::Pen { color: Some(color.unwrap_or(TEXT_INK)), ..Default::default() }
+}
+
 /// The symbol at `end` of a leader coming from `from`, sized for text of
-/// `size` paper millimeters at `scale`, filled with the text's `color`
-/// (`None`: the ink of texts without one).
+/// `size` paper millimeters at `scale`, drawn and filled in the text's
+/// `color` (`None`: the ink of texts without one).
 pub fn leader_symbol(
     d: &mut Drawing2D,
     symbol: LeaderSymbol,
@@ -155,7 +160,8 @@ pub fn leader_symbol(
 ) {
     let len = size.max(2.0) * 0.9 * scale as f64 / 1000.0;
     let u = (end - from).try_normalize().unwrap_or(DVec2::X);
-    let pens = SymbolPens { fill: symbol_fill(Some(color.unwrap_or(TEXT_INK))), ..Default::default() };
+    let line = (LineStyle::Annotation, Some(text_pen(color)));
+    let pens = SymbolPens { stroke: line, tick: line, fill: symbol_fill(Some(color.unwrap_or(TEXT_INK))) };
     symbol_at(d, symbol, u, end, len, pens, id);
 }
 
@@ -264,7 +270,7 @@ pub fn draw_note(d: &mut Drawing2D, note: &TextNote, style: &NoteStyle, scale: u
     }
     for leader in &note.leaders {
         let pts = leader_points(&layout, leader);
-        d.polyline(&pts, false, LineStyle::Annotation, id);
+        d.polyline_pen(&pts, false, LineStyle::Annotation, Some(text_pen(style.color)), id);
         if let [.., from, end] = pts.as_slice() {
             leader_symbol(d, leader.symbol, *from, *end, (size, style.color), scale, id);
         }
@@ -384,6 +390,16 @@ mod tests {
                     .collect();
                 let filled = matches!(s, LeaderSymbol::Arrow | LeaderSymbol::Dot | LeaderSymbol::FilledSquare);
                 assert_eq!(fills, if filled { vec![want] } else { vec![] }, "{s:?}");
+                // So do the leader's line and an outlined head.
+                let lines = d.prims.iter().filter_map(|p| match p {
+                    crate::Prim::Line { style, pen, .. } => Some(style.resolve(pen.as_ref())),
+                    _ => None,
+                });
+                let lines: Vec<_> = lines.collect();
+                assert!(
+                    !lines.is_empty() && lines.iter().all(|l| l.color == want[..3] && l.width == 0.18),
+                    "{lines:?}"
+                );
             }
         }
     }
