@@ -13,6 +13,8 @@ use glam::DVec2;
 const LINE_HEIGHT: f64 = 1.6;
 /// Fill of leader symbols.
 const SYMBOL_FILL: [u8; 4] = [40, 40, 40, 255];
+/// The ink of texts whose type has no color, on screen and in exports.
+const TEXT_INK: [u8; 3] = [20, 20, 20];
 /// Nearly invisible fill that makes the text clickable.
 const PICK_AREA: [u8; 4] = [255, 255, 255, 1];
 
@@ -140,19 +142,21 @@ pub fn leader_points(layout: &TextLayout, leader: &Leader) -> Vec<DVec2> {
 }
 
 /// The symbol at `end` of a leader coming from `from`, sized for text of
-/// `size` paper millimeters at `scale`.
+/// `size` paper millimeters at `scale`, filled with the text's `color`
+/// (`None`: the ink of texts without one).
 pub fn leader_symbol(
     d: &mut Drawing2D,
     symbol: LeaderSymbol,
     from: DVec2,
     end: DVec2,
-    size: f64,
+    (size, color): (f64, Option<[u8; 3]>),
     scale: u32,
     id: Option<ElementId>,
 ) {
     let len = size.max(2.0) * 0.9 * scale as f64 / 1000.0;
     let u = (end - from).try_normalize().unwrap_or(DVec2::X);
-    symbol_at(d, symbol, u, end, len, SymbolPens::default(), id);
+    let pens = SymbolPens { fill: symbol_fill(Some(color.unwrap_or(TEXT_INK))), ..Default::default() };
+    symbol_at(d, symbol, u, end, len, pens, id);
 }
 
 /// Pens of a symbol's strokes and of a tick, and the color of its fills.
@@ -262,7 +266,7 @@ pub fn draw_note(d: &mut Drawing2D, note: &TextNote, style: &NoteStyle, scale: u
         let pts = leader_points(&layout, leader);
         d.polyline(&pts, false, LineStyle::Annotation, id);
         if let [.., from, end] = pts.as_slice() {
-            leader_symbol(d, leader.symbol, *from, *end, size, scale, id);
+            leader_symbol(d, leader.symbol, *from, *end, (size, style.color), scale, id);
         }
     }
 }
@@ -364,8 +368,23 @@ mod tests {
         assert_eq!(d.hit_test(DVec2::new(10.1, 4.95), 0.0), Some(ElementId(7)), "the text is clickable");
         for s in LeaderSymbol::ALL {
             let mut d = Drawing2D::default();
-            leader_symbol(&mut d, s, DVec2::ZERO, DVec2::X, 2.5, 50, None);
+            leader_symbol(&mut d, s, DVec2::ZERO, DVec2::X, (2.5, None), 50, None);
             assert_eq!(d.prims.is_empty(), s == LeaderSymbol::None, "{s:?}");
+            // A filled head takes the color of the text, or its default ink.
+            for (color, want) in [(Some([200, 0, 10]), [200, 0, 10, 255]), (None, [20, 20, 20, 255])] {
+                let mut d = Drawing2D::default();
+                let mut n = note("abc", None);
+                let end = DVec2::new(0.0, 5.0);
+                n.leaders.push(cc_core::Leader { end, elbow: None, symbol: s });
+                draw_note(&mut d, &n, &NoteStyle { color, ..style.clone() }, 50, None);
+                let fills: Vec<[u8; 4]> = d
+                    .prims
+                    .iter()
+                    .filter_map(|p| if let crate::Prim::Fill { color, .. } = p { Some(*color) } else { None })
+                    .collect();
+                let filled = matches!(s, LeaderSymbol::Arrow | LeaderSymbol::Dot | LeaderSymbol::FilledSquare);
+                assert_eq!(fills, if filled { vec![want] } else { vec![] }, "{s:?}");
+            }
         }
     }
 }

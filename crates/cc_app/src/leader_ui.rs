@@ -1,11 +1,12 @@
 //! Text notes and bar tags dragged by their parts with the Select tool, in
 //! every 2D view that holds them: the head of a leader alone, the text alone
 //! (its leaders stay on what they point at), or by a leader's line all of
-//! it. The bend of a selected note's leader has a grip too.
+//! it. The bend of a selected note's leader has a grip too. A head, a bend
+//! and the text snap to where the leader's line is level or upright.
 
 use crate::paint::{HIGHLIGHT, PREVIEW, PaintOptions, Xf, paint_drawing};
 use crate::state::AppState;
-use crate::tools::{Drag, draw_snap, near_grip, round_step, snap_at};
+use crate::tools::{Drag, SNAP_PX, aligned, draw_snap, near_grip, round_step, snap_at, straight_with};
 use cc_core::bar_tag::BarTag;
 use cc_core::{ElementId, ElementKind, TextFont, TextNote};
 use cc_views::notes::{NoteStyle, TextLayout, draw_note, leader_points, text_layout};
@@ -76,6 +77,33 @@ impl Item {
         match self {
             Item::Note(n, ..) => points(n).collect(),
             Item::Bar(t, ..) => t.leader.map(|l| (Part::Head(0), l)).into_iter().collect(),
+        }
+    }
+
+    /// Where each leader's line meets the text, and the point it runs to
+    /// from there: its bend, else its head.
+    fn ties(&self) -> Vec<(DVec2, DVec2)> {
+        match self {
+            Item::Note(n, style, s) => {
+                let layout = text_layout(n, (style.size, &style.font), *s);
+                let next = n.leaders.iter().map(|l| l.elbow.unwrap_or(l.end));
+                next.map(|p| (layout.attach(p), p)).collect()
+            }
+            Item::Bar(t, w, _) => bar_tags::shape(t, &w.line, (w.size, &w.font), self.k()).1.into_iter().collect(),
+        }
+    }
+
+    /// The points a head or a bend is joined to by its leader's line.
+    fn joined(&self, part: Part) -> Vec<DVec2> {
+        let leader = |i: usize| match self {
+            Item::Note(n, ..) => n.leaders.get(i).map(|l| (l.elbow, l.end)),
+            Item::Bar(t, ..) => t.leader.map(|end| (None, end)),
+        };
+        let text = |i: usize| self.ties().get(i).map(|(at, _)| *at);
+        match part {
+            Part::Head(i) => leader(i).and_then(|(elbow, _)| elbow).or_else(|| text(i)).into_iter().collect(),
+            Part::Elbow(i) => text(i).into_iter().chain(leader(i).map(|(_, end)| end)).collect(),
+            Part::Text | Part::All => Vec::new(),
         }
     }
 
@@ -216,7 +244,10 @@ fn part_at(ui: &Ui, state: &AppState, drawing: &Drawing2D, xf: &Xf, p: Pos2) -> 
 }
 
 /// Where `part` of the note goes when it is dragged from `start` to `raw`:
-/// heads and bends snap as when they are placed, the rest moves by round steps.
+/// heads and bends snap as when they are placed, and to where their leader's
+/// line is level or upright on screen (Shift holds them there); the rest moves
+/// by round steps, level or upright with Shift, and the text also snaps to
+/// where a leader's line is straight.
 fn delta(
     ui: &Ui,
     painter: &Painter,
@@ -227,18 +258,53 @@ fn delta(
     (start, raw): (DVec2, DVec2),
 ) -> DVec2 {
     let shift = ui.input(|i| i.modifiers.shift);
+    let (r, step) = (SNAP_PX / xf.scale.max(1e-9), round_step(xf.scale));
+    let align = state.prefs.snaps.effective().alignment;
+    // The screen's axes, in a view turned on it too.
+    let turn = state.active_view.and_then(|v| state.project().view(v)).map_or(DVec2::X, cc_views::view_turn);
+    let axes = [DVec2::new(turn.x, -turn.y), DVec2::new(turn.y, turn.x)];
     if let Some((_, at)) = item.points().into_iter().find(|(p, _)| *p == part) {
         // The point keeps its place under the pointer.
-        let s = snap_at(state, state.active_level(), raw + (at - start), None, &[], xf.scale, shift);
+        let raw = raw + (at - start);
+        let mut s = snap_at(state, state.active_level(), raw, None, &[], xf.scale, false);
+        if align || shift {
+            let drawing = state.active_view.and_then(|v| state.drawing(v));
+            let near = drawing.map(|d| d.lines_near(raw, r * 1.5)).unwrap_or_default();
+            let lines: Vec<(DVec2, DVec2)> = near.into_iter().map(|(a, b, _)| (a, b)).collect();
+            s = straight_with(s, raw, &item.dragged(part, raw - at).joined(part), axes, (r, step), &lines, shift);
+        }
         draw_snap(painter, xf, s);
         return s.point - at;
     }
-    let mut d = raw - start;
+    let mut by = axes.map(|a| (raw - start).dot(a));
+    let mut free = [true; 2];
     if shift {
-        d = if d.x.abs() >= d.y.abs() { DVec2::new(d.x, 0.0) } else { DVec2::new(0.0, d.y) };
+        let still = if by[0].abs() >= by[1].abs() { 1 } else { 0 };
+        (by[still], free[still]) = (0.0, false);
     }
-    let step = round_step(xf.scale);
-    (d / step).round() * step
+    let vector = |by: [f64; 2]| axes[0] * by[0] + axes[1] * by[1];
+    // How far the text is from a straight line of one of its leaders, each way.
+    let mut off: [Option<(f64, usize)>; 2] = [None; 2];
+    if part == Part::Text && align {
+        for (i, (from, to)) in item.dragged(part, vector(by)).ties().into_iter().enumerate() {
+            let d = axes.map(|a| (to - from).dot(a));
+            for (k, other) in [(0, 1), (1, 0)] {
+                let nearer = off[k].is_none_or(|(o, _)| d[k].abs() < o.abs());
+                if free[k] && d[k].abs() <= r && d[other].abs() > r && nearer {
+                    off[k] = Some((d[k], i));
+                }
+            }
+        }
+    }
+    for (b, o) in by.iter_mut().zip(off) {
+        *b = o.map_or((*b / step).round() * step, |(o, _)| *b + o);
+    }
+    let delta = vector(by);
+    let ties = item.dragged(part, delta).ties();
+    for (from, to) in off.iter().flatten().filter_map(|(_, i)| ties.get(*i)) {
+        draw_snap(painter, xf, aligned(*to, *from));
+    }
+    delta
 }
 
 /// The grips of selected notes' and bar tags' leaders, and their drags by

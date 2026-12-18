@@ -1061,6 +1061,61 @@ pub(crate) fn along_line(s: Snap, fixed: DVec2, dir: DVec2, step: f64) -> Snap {
     Snap { point, kind, guides: [Some((fixed, point)), (!s.is_free()).then_some((s.point, point))] }
 }
 
+/// `s`, snapped from `raw`, held straight (along one of `axes`, unit vectors)
+/// with one of the points `from`: where it is near such a line or, with
+/// `hold`, always. What it was snapped to on one of `lines` gives the point
+/// where the two cross; a corner or a center it found is kept, unless held.
+pub(crate) fn straight_with(
+    s: Snap,
+    raw: DVec2,
+    from: &[DVec2],
+    axes: [DVec2; 2],
+    (r, step): (f64, f64),
+    lines: &[(DVec2, DVec2)],
+    hold: bool,
+) -> Snap {
+    let point = matches!(s.kind, SnapKind::Endpoint | SnapKind::Midpoint | SnapKind::Center | SnapKind::Intersection);
+    if point && s.guides[0].is_none() && !hold {
+        return s;
+    }
+    let off = |(o, dir): (DVec2, DVec2)| (raw - o).perp_dot(dir).abs();
+    let mut near: Vec<(DVec2, DVec2)> = Vec::new();
+    for o in from.iter().filter(|o| hold || o.distance(raw) > r) {
+        near.extend(axes.map(|d| (*o, d)).into_iter().filter(|g| off(*g) <= r));
+    }
+    near.sort_by(|a, b| off(*a).total_cmp(&off(*b)));
+    let all = from.iter().flat_map(|o| axes.map(|d| (*o, d)));
+    let nearest = || all.clone().min_by(|a, b| off(*a).total_cmp(&off(*b)));
+    let Some(g) = near.first().copied().or_else(|| hold.then(nearest).flatten()) else { return s };
+    // Straight with two of the points: the corner between them.
+    let corner = near.iter().find(|h| h.0.distance(g.0) > 1e-9 && h.1.perp_dot(g.1).abs() > 1e-6);
+    if let Some(h) = corner
+        && let Some(t) = polygon::line_intersect(g.0, g.1, h.0, h.1)
+    {
+        let point = g.0 + g.1 * t;
+        return Snap { point, kind: SnapKind::Intersection, guides: [Some((g.0, point)), Some((h.0, point))] };
+    }
+    if s.kind == SnapKind::Nearest {
+        let cross = |(a, b): &(DVec2, DVec2)| {
+            let q = g.0 + g.1 * polygon::line_intersect(g.0, g.1, *a, *b - *a)?;
+            let on = polygon::closest_on_segment(*a, *b, q).0.distance(q) <= 1e-6;
+            (on && q.distance(raw) <= r * 1.5).then_some(q)
+        };
+        let nearer = |a: &DVec2, b: &DVec2| a.distance(raw).total_cmp(&b.distance(raw));
+        if let Some(point) = lines.iter().filter_map(cross).min_by(nearer) {
+            return Snap { point, kind: SnapKind::Nearest, guides: [Some((g.0, point)), None] };
+        }
+    }
+    let held = along_line(s, g.0, g.1, step);
+    let kind = if held.is_free() { SnapKind::Alignment } else { held.kind };
+    Snap { kind, ..held }
+}
+
+/// `to`, shown as aligned with `from`.
+pub(crate) fn aligned(from: DVec2, to: DVec2) -> Snap {
+    Snap { point: to, kind: SnapKind::Alignment, guides: [Some((from, to)), None] }
+}
+
 /// Snap distance on screen, points.
 pub(crate) const SNAP_PX: f64 = 10.0;
 

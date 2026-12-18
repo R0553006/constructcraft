@@ -12118,6 +12118,136 @@ fn notes_are_dragged_by_their_leaders_heads_text_and_lines() {
     assert_eq!(note_of(&h, id), before);
 }
 
+/// Dragged near it, a leader's head, its bend and the text of a note or a
+/// bar tag snap to where the line is exactly level or upright; Shift holds a
+/// head there from anywhere, and a line crossed there is still met.
+#[test]
+fn leaders_are_dragged_straight() {
+    use cc_core::{ElementId, ElementKind, ViewKind};
+    use egui::{Event, Modifiers, PointerButton, pos2, vec2};
+    use glam::{DVec2, dvec2};
+    const AT: DVec2 = DVec2::new(1.0, 1.0);
+    let screen = |p: DVec2| pos2(300.0, 200.0) + vec2(p.x as f32, -p.y as f32) * 40.0;
+    // A note (else a bar tag) with its head and bend, and walls to snap to.
+    let setup = |note: bool, head: DVec2, elbow: Option<DVec2>, walls: &[[DVec2; 2]]| {
+        let mut state = sample_state();
+        let mut run = |name: &str, args| state.session.execute(name, args).unwrap()["id"].as_u64();
+        run("project_new", serde_json::json!({}));
+        for [a, b] in walls {
+            run("wall_create", serde_json::json!({"start": a.to_array(), "end": b.to_array()}));
+        }
+        let column = run("column_create", serde_json::json!({"position": [6, -4]}));
+        let set =
+            run("rebar_create", serde_json::json!({"host": column, "layout": "stirrups", "spacing": 0.15})).unwrap();
+        let view = state.project().views.values().find(|v| matches!(v.kind, ViewKind::FloorPlan { .. })).unwrap().id;
+        let (name, args) = if note {
+            let leaders = serde_json::json!([{"end": head.to_array(), "elbow": elbow.map(|e| e.to_array())}]);
+            let args =
+                serde_json::json!({"view": view.0, "position": AT.to_array(), "text": "NOTE", "leaders": leaders});
+            ("text_create", args)
+        } else {
+            let (position, leader) = (AT.to_array(), head.to_array());
+            ("bar_tag_create", serde_json::json!({"view": view.0, "set": set, "position": position, "leader": leader}))
+        };
+        let id = ElementId(state.session.execute(name, args).unwrap()["id"].as_u64().unwrap());
+        state.active_view = Some(view);
+        let mut h = themed_harness(state, vec2(600.0, 400.0), egui::Theme::Light, move |ui, state| {
+            crate::canvas::show(ui, state, view);
+        });
+        h.run();
+        let v = h.state_mut().view2d.get_mut(&view).unwrap();
+        (v.center, v.ppm, v.fitted) = (DVec2::ZERO, 40.0, true);
+        h.run();
+        (h, id)
+    };
+    let drag = |h: &mut Harness<'static, AppState>, from: DVec2, to: DVec2, modifiers: Modifiers| {
+        let button = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers };
+        let (from, to) = (screen(from), screen(to));
+        let mut now = h.ctx.input(|i| i.time) + 2.0;
+        h.input_mut().events.push(Event::ModifiersChanged(modifiers));
+        let moves = [from.lerp(to, 0.5), to, to].map(|p| vec![Event::PointerMoved(p)]);
+        let mut steps = vec![vec![Event::PointerMoved(from), button(from, true)], vec![]];
+        steps.extend(moves);
+        steps.extend([vec![button(to, false)], vec![]]);
+        for events in steps {
+            now += 0.15;
+            h.input_mut().events.extend(events);
+            h.input_mut().time = Some(now);
+            h.step();
+        }
+        h.input_mut().events.push(Event::ModifiersChanged(Modifiers::NONE));
+    };
+    // The points of the leader's line, from the text to its head.
+    let line = |h: &Harness<'static, AppState>, id: ElementId| -> Vec<DVec2> {
+        let p = h.state().project();
+        let e = p.element(id).unwrap();
+        match &e.kind {
+            ElementKind::Text(n) => {
+                let style = cc_views::notes::NoteStyle::of(p, e.type_id);
+                let layout = cc_views::notes::text_layout(n, (style.size, &style.font), p.view(n.view).unwrap().scale);
+                cc_views::notes::leader_points(&layout, &n.leaders[0])
+            }
+            // The heads here are on the left of the tag.
+            ElementKind::BarTag(t) => vec![t.position, t.leader.unwrap()],
+            _ => panic!("a note or a tag"),
+        }
+    };
+    let level = |a: DVec2, b: DVec2| (a.y - b.y).abs() < 1e-9 && (a.x - b.x).abs() > 0.3;
+    let upright = |a: DVec2, b: DVec2| (a.x - b.x).abs() < 1e-9 && (a.y - b.y).abs() > 0.3;
+    let head = dvec2(-3.0, -1.0);
+    let none = Modifiers::NONE;
+    for note in [true, false] {
+        let on_text = if note { AT + dvec2(0.15, -0.1) } else { AT + dvec2(0.15, 0.06) };
+        // The head, near level and near upright with the text, then away from both.
+        let (mut h, id) = setup(note, head, None, &[]);
+        let start = line(&h, id)[0];
+        drag(&mut h, head, start + dvec2(-3.0, 0.13), none);
+        let l = line(&h, id);
+        assert!(level(l[0], l[1]) && l[0] == start, "note {note}: {l:?}");
+        drag(&mut h, l[1], start + dvec2(-0.12, -2.5), none);
+        let l = line(&h, id);
+        assert!(upright(l[0], l[1]), "note {note}: {l:?}");
+        drag(&mut h, l[1], start + dvec2(-3.0, -1.0), none);
+        let l = line(&h, id);
+        assert!(!level(l[0], l[1]) && !upright(l[0], l[1]), "note {note}: {l:?}");
+        // Shift holds it level from farther off.
+        drag(&mut h, l[1], start + dvec2(-4.0, -0.7), Modifiers::SHIFT);
+        let l = line(&h, id);
+        assert!(level(l[0], l[1]), "note {note}, Shift: {l:?}");
+        // The text, to where its line is level.
+        let (mut h, id) = setup(note, head, None, &[]);
+        let rise = line(&h, id)[0].y - head.y;
+        drag(&mut h, on_text, on_text + dvec2(0.0, 0.12 - rise), none);
+        let l = line(&h, id);
+        assert!(level(l[0], l[1]) && l[1] == head, "note {note}, text: {l:?}");
+        // With alignment snaps off, only Shift straightens.
+        let (mut h, id) = setup(note, head, None, &[]);
+        h.state_mut().prefs.snaps.alignment = false;
+        drag(&mut h, head, start + dvec2(-3.0, 0.2), none);
+        let l = line(&h, id);
+        assert!(!level(l[0], l[1]), "note {note}, no alignment: {l:?}");
+        // A slanting wall under the head: level, and on one of the wall's lines.
+        let wall = [start + dvec2(-5.0, -2.0), start + dvec2(-2.0, 1.0)];
+        let (mut h, id) = setup(note, head, None, &[wall]);
+        drag(&mut h, head, start + dvec2(-3.0, 0.06), none);
+        let l = line(&h, id);
+        let view = h.state().active_view.unwrap();
+        let drawing = h.state_mut().session.drawing(view).unwrap();
+        assert!(level(l[0], l[1]), "note {note}, wall: {l:?}");
+        assert!(!drawing.lines_near(l[1], 1e-6).is_empty(), "note {note}, on the wall: {l:?}");
+    }
+    // A bend: level with the text and upright over the head, at once.
+    let (mut h, id) = setup(true, head, Some(dvec2(-1.0, 0.0)), &[]);
+    let start = line(&h, id)[0];
+    let on_text = AT + dvec2(0.15, -0.1);
+    drag(&mut h, on_text, on_text, none);
+    h.state_mut().selection = std::collections::BTreeSet::from([id]);
+    h.run();
+    drag(&mut h, dvec2(-1.0, 0.0), dvec2(head.x + 0.1, start.y - 0.12), none);
+    let l = line(&h, id);
+    assert!(level(l[0], l[1]) && upright(l[1], l[2]), "bend: {l:?}");
+}
+
 /// Bar tags are dragged like notes in plans and sections, with the mouse
 /// or a finger: the head of the leader alone, the text alone, or by the
 /// leader's line all of it; one undo step each.
