@@ -12248,6 +12248,84 @@ fn leaders_are_dragged_straight() {
     assert!(level(l[0], l[1]) && upright(l[1], l[2]), "bend: {l:?}");
 }
 
+/// A right click on one of a note's leaders offers to remove that one, until
+/// a single leader is left; not on the text, nor on a pinned note.
+#[test]
+fn a_right_click_removes_a_leader_down_to_one() {
+    use cc_core::{ElementId, ElementKind, ViewKind};
+    use egui::{Event, Key, Modifiers, PointerButton, pos2, vec2};
+    use glam::{DVec2, dvec2};
+    const HEADS: [DVec2; 3] = [DVec2::new(-4.0, 3.0), DVec2::new(-4.0, 0.0), DVec2::new(-4.0, -3.0)];
+    let screen = |p: DVec2| pos2(300.0, 200.0) + vec2(p.x as f32, -p.y as f32) * 40.0;
+    let mut state = sample_state();
+    state.session.execute("project_new", serde_json::json!({})).unwrap();
+    let view = state.project().views.values().find(|v| matches!(v.kind, ViewKind::FloorPlan { .. })).unwrap().id;
+    let leaders = HEADS.map(|p| serde_json::json!({"end": p.to_array()}));
+    let args = serde_json::json!({"view": view.0, "position": [1, 1], "text": "NOTE", "leaders": leaders});
+    let id = ElementId(state.session.execute("text_create", args).unwrap()["id"].as_u64().unwrap());
+    state.active_view = Some(view);
+    let mut h = themed_harness(state, vec2(600.0, 400.0), egui::Theme::Light, move |ui, state| {
+        crate::canvas::show(ui, state, view);
+    });
+    h.run();
+    let v = h.state_mut().view2d.get_mut(&view).unwrap();
+    (v.center, v.ppm, v.fitted) = (DVec2::ZERO, 40.0, true);
+    h.run();
+    let ends = |h: &Harness<'static, AppState>| -> Vec<DVec2> {
+        let ElementKind::Text(n) = &h.state().project().element(id).unwrap().kind else { panic!("a note") };
+        assert_eq!(n.position, dvec2(1.0, 1.0));
+        n.leaders.iter().map(|l| l.end).collect()
+    };
+    let right_click = |h: &mut Harness<'static, AppState>, at: DVec2| {
+        let (pos, modifiers) = (screen(at), Modifiers::NONE);
+        h.input_mut().events.push(Event::PointerMoved(pos));
+        h.run();
+        for pressed in [true, false] {
+            h.input_mut().events.push(Event::PointerButton {
+                pos,
+                button: PointerButton::Secondary,
+                pressed,
+                modifiers,
+            });
+            h.step();
+        }
+        h.run();
+    };
+    let label = t!("tx-remove-leader");
+    let from = dvec2(0.94, 0.9);
+    // On the text: the note's menu without it.
+    right_click(&mut h, dvec2(1.15, 0.9));
+    assert_eq!(h.state().selection.iter().copied().collect::<Vec<_>>(), [id]);
+    h.get_by_label(&t!("props-edit-type"));
+    assert!(h.query_by_label(&label).is_none());
+    h.key_press(Key::Escape);
+    h.run();
+    // Pinned: not offered.
+    for pinned in [true, false] {
+        h.state_mut().session.execute("elements_pin", serde_json::json!({"ids": [id.0], "pinned": pinned})).unwrap();
+        right_click(&mut h, HEADS[1].lerp(from, 0.3));
+        assert_eq!(h.query_by_label(&label).is_none(), pinned);
+        if pinned {
+            h.key_press(Key::Escape);
+            h.run();
+        }
+    }
+    // The middle one by its line, the first by its head; one undo step each.
+    let depth = h.state().session.doc.undo_depth();
+    h.get_by_label(&label).click();
+    h.run();
+    assert_eq!(ends(&h), [HEADS[0], HEADS[2]]);
+    right_click(&mut h, HEADS[0]);
+    h.get_by_label(&label).click();
+    h.run();
+    assert_eq!(ends(&h), [HEADS[2]]);
+    assert_eq!(h.state().session.doc.undo_depth(), depth + 2);
+    // The last one stays.
+    right_click(&mut h, HEADS[2].lerp(from, 0.3));
+    h.get_by_label(&t!("props-edit-type"));
+    assert!(h.query_by_label(&label).is_none());
+}
+
 /// Bar tags are dragged like notes in plans and sections, with the mouse
 /// or a finger: the head of the leader alone, the text alone, or by the
 /// leader's line all of it; one undo step each.

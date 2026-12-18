@@ -766,6 +766,9 @@ pub struct Interaction {
     pub chain_redo: Vec<ChainStep>,
     /// The tag (or grid bubbles) a context menu was opened on: the view and the element.
     pub tag_menu: Option<(ViewId, ElementId)>,
+    /// The text note and its leader (by index) the open right-click menu
+    /// offers to remove.
+    pub leader_menu: Option<(ElementId, usize)>,
     /// The fitting label a context menu was opened on: the view and the fitting's key.
     pub fitting_menu: Option<(ViewId, String)>,
     /// The level a context menu was opened on in an elevation or a section: the view and the level.
@@ -5183,8 +5186,12 @@ fn select(
         if resp.secondary_clicked() && !other_menu {
             let hit: Vec<ElementId> = current.map(|c| c.ids().to_vec()).unwrap_or_default();
             crate::context_menu::picked(state, view, &hit);
+            let alone = state.selection.iter().copied().next().filter(|id| state.selection.len() == 1 && hit == [*id]);
+            state.interaction.leader_menu = (alone.zip(resp.hover_pos()))
+                .and_then(|(id, p)| Some((id, crate::leader_ui::removable_at(ui, state, xf, id, p)?)));
         }
         crate::context_menu::show(resp, state, view);
+        crate::leader_ui::paint_menu_leader(painter, state, xf);
     }
 
     // Pre-selection highlight (a candidate Tab stepped to even when selected).

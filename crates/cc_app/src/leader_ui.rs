@@ -307,6 +307,42 @@ fn delta(
     delta
 }
 
+/// The leader of the note `id` at `p` that the right-click menu can remove:
+/// the nearest one, while the note has more than one and is not pinned.
+pub fn removable_at(ui: &Ui, state: &AppState, xf: &Xf, id: ElementId, p: Pos2) -> Option<usize> {
+    let (note, layout) = removable(state, id)?;
+    let (w, scale) = (xf.to_world(p), xf.scale.max(1e-9));
+    if cc_geom::polygon::contains(&layout.outline, w) {
+        return None;
+    }
+    let reach = if crate::gestures::by_finger(ui.ctx()) { crate::aim::FINGER_PX } else { GRIP_PX } / scale;
+    let distance = |l| {
+        let pts = leader_points(&layout, l);
+        let to = |s: &[DVec2]| cc_geom::polygon::closest_on_segment(s[0], s[1], w).0.distance(w);
+        pts.windows(2).map(to).fold(f64::INFINITY, f64::min)
+    };
+    let near = note.leaders.iter().map(distance).enumerate().filter(|(_, d)| *d <= reach);
+    near.min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i)
+}
+
+/// The note `id`, when one of its leaders can be removed and one stays.
+fn removable(state: &AppState, id: ElementId) -> Option<(TextNote, TextLayout)> {
+    let e = state.project().element(id).filter(|_| !state.project().is_pinned(id))?;
+    let ElementKind::Text(note) = &e.kind else { return None };
+    let view = state.active_view.filter(|v| *v == note.view && note.leaders.len() > 1)?;
+    let (style, scale) = (NoteStyle::of(state.project(), e.type_id), state.project().view(view)?.scale.max(1));
+    Some(((**note).clone(), text_layout(note, (style.size, &style.font), scale)))
+}
+
+/// The leader the open right-click menu offers to remove, shown thick.
+pub fn paint_menu_leader(painter: &Painter, state: &AppState, xf: &Xf) {
+    let Some((id, index)) = state.interaction.leader_menu else { return };
+    let Some((note, layout)) = removable(state, id) else { return };
+    let Some(leader) = note.leaders.get(index) else { return };
+    let pts = leader_points(&layout, leader).into_iter().map(|p| xf.to_screen(p)).collect();
+    painter.add(egui::Shape::line(pts, Stroke::new(4.0, HIGHLIGHT)));
+}
+
 /// The grips of selected notes' and bar tags' leaders, and their drags by
 /// their parts. Returns whether it took the pointer.
 pub fn drags(ui: &Ui, resp: &Response, painter: &Painter, state: &mut AppState, xf: &Xf, drawing: &Drawing2D) -> bool {

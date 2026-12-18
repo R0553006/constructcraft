@@ -32,9 +32,14 @@ pub fn show(resp: &Response, state: &mut AppState, view: ViewId) {
     let open = resp.context_menu(|ui| chosen = items(ui, state, view));
     if open.is_none() && !resp.secondary_clicked() {
         state.interaction.element_menu = None;
+        state.interaction.leader_menu = None;
     }
     match chosen {
         Some(Choice::Command(command)) => commands::run(state, &resp.ctx, command),
+        Some(Choice::RemoveLeader(id, index)) => {
+            state.interaction.leader_menu = None;
+            crate::actions::run_command(state, cc_engine::commands::annotate::TextRemoveLeader { id: id.0, index });
+        }
         Some(Choice::EditType(id)) => state.dialogs.type_editor = Some(id),
         Some(Choice::ShowSectionHead(head)) => crate::section_mark::show_head(state, view, head),
         Some(Choice::ShowLevelHead(level)) => crate::level_head_ui::show_head(state, view, level),
@@ -96,6 +101,8 @@ pub fn cancel_tool(state: &mut AppState) {
 enum Choice {
     Command(UiCommand),
     EditType(cc_core::ElementTypeId),
+    /// The leader of a text note, by its index.
+    RemoveLeader(ElementId, usize),
     ShowSectionHead(crate::section_mark::HiddenHead),
     ShowLevelHead(cc_core::LevelId),
 }
@@ -153,6 +160,8 @@ fn items(ui: &mut Ui, state: &AppState, view: ViewId) -> Option<Choice> {
         ui.separator();
         section(ui, &list);
     }
+    // A leader right-clicked, while its note has others.
+    let leader = state.interaction.leader_menu.filter(|_| ui.button(t!("tx-remove-leader")).clicked());
     ui.separator();
     // Unhide only shows for what Reveal Hidden let one pick.
     if crate::actions::hidden_selected(state) {
@@ -166,6 +175,10 @@ fn items(ui: &mut Ui, state: &AppState, view: ViewId) -> Option<Choice> {
     if edit_type_clicked && let Some(id) = edit_type {
         ui.close();
         return Some(Choice::EditType(id));
+    }
+    if let Some((id, index)) = leader {
+        ui.close();
+        return Some(Choice::RemoveLeader(id, index));
     }
     shown.or(chosen)
 }

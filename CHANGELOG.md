@@ -2,6 +2,9 @@
 Newest entries at the top. Bump the version on every merge into construct-craft-dev.
 Tag each entry with its area, e.g. [UI], [Export], [Core].
 
+## 1.33.0 – 2026-12-18
+- [UI] A right click on one of a text note's leaders, on its line or its head, offers *Remove Leader*, which removes that leader; it is drawn thick while the menu is open. It is offered while the note has more than one leader, so one always stays; the properties still remove the last.
+
 ## 1.32.0 – 2026-12-18
 - [UI] Leaders of text notes and bar tags can be dragged perfectly straight: a head snaps level or upright with the text, or with the leader's bend; a bend with the text and the head; and the text to where a leader's line is straight. Shift holds a head or a bend straight. An end point, a midpoint or a center near the pointer still comes first without Shift, and a line of an element is met where the straight leader crosses it. *Alignment* in the snap settings turns it off, except with Shift.
 - [Fix] The filled head of a text note's leader (arrow, dot or filled square) is in the text color of the note's type, where it was always dark gray.
@@ -139,7 +142,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Text notes are dragged by their parts with the Select tool in every 2D view: a leader's head alone, the text alone with its leaders' heads staying, or by a leader's line the whole note. A selected note shows grips at its leaders' heads and bends. Bar tags are dragged by their leader's head, their text and their leader's line the same way. Heads, bends and texts snap to where the leader is level or upright, and Shift holds a head or a bend there. The filled head of a text note's leader takes the text color of its type.
+- Text notes are dragged by their parts with the Select tool in every 2D view: a leader's head alone, the text alone with its leaders' heads staying, or by a leader's line the whole note. A selected note shows grips at its leaders' heads and bends. Bar tags are dragged by their leader's head, their text and their leader's line the same way. Heads, bends and texts snap to where the leader is level or upright, and Shift holds a head or a bend there. The filled head of a text note's leader takes the text color of its type. A right click on one of a note's several leaders offers to remove it.
 - On touch screens, a tap or a held finger beside a thin line in a 2D view takes the nearest line within 16 points: elements, section marks, callouts and levels. Trim, Align, Split, Offset, Mirror, Attach Top and the join tools pick lines with the same room. Drags and the mouse keep their precision.
 - On touch screens, two quick taps about the same spot are a double click, and a tap selects elements and section marks in 2D views.
 - On touch screens, a finger held on or just beside a section head opens the head's right-click menu, and a held finger that slips a little no longer starts a drag.
