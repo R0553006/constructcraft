@@ -2,6 +2,12 @@
 Newest entries at the top. Bump the version on every merge into construct-craft-dev.
 Tag each entry with its area, e.g. [UI], [Export], [Core].
 
+## 1.36.0 – 2026-12-18
+- [UI] In elevations, sections and legends too, a drag moves what it starts on, and with Ctrl leaves it and puts a copy where the button is let go: what the view holds, and in elevations and sections also the model, along the view and in height (walls and columns whole, doors and windows within their wall, as with the arrow keys). A drag on a line drew a selection box there; from empty paper it still does.
+- [UI] Ctrl+drag copies a wall opening selected alone, in plans too; it moved the opening.
+- [Fix] A dimension moved with the arrow keys together with all it measures keeps measuring it.
+- [Core] `elements_nudge` takes `copy`.
+
 ## 1.35.0 – 2026-12-18
 - [UI] In drafting views a drag moves what it starts on, and with Ctrl leaves it and puts a copy where the button is let go, as in plans: detail lines, regions, detail components, dimensions, texts and imported drawings, one or several selected. A drag drew a selection box there, except on text notes; from empty paper it still does.
 - [UI] Ctrl+drag copies a text note or a bar tag by its text without selecting it first, in plans too.
@@ -150,7 +156,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Text notes are dragged by their parts with the Select tool in every 2D view: a leader's head alone, the text alone with its leaders' heads staying, or by a leader's line the whole note. A selected note shows grips at its leaders' heads and bends. Bar tags are dragged by their leader's head, their text and their leader's line the same way. Heads, bends and texts snap to where the leader is level or upright, and Shift holds a head or a bend there. The line and the head of a text note's leader take the text color of its type, and a bar tag's leader line the ink of its text. A right click on one of a note's several leaders offers to remove it.
-- In drafting views, a drag with the Select tool moves what it starts on and Ctrl+drag copies it to where the button is let go, as in plans. Ctrl+drag copies a text note or a bar tag without selecting it first.
+- In elevations, sections, legends and drafting views, a drag with the Select tool moves what it starts on and Ctrl+drag copies it to where the button is let go, as in plans. Elements of the model go along the view and up or down, as with the arrow keys (`elements_nudge`, which takes `copy`). Ctrl+drag copies a text note or a bar tag without selecting it first.
 - On touch screens, a tap or a held finger beside a thin line in a 2D view takes the nearest line within 16 points: elements, section marks, callouts and levels. Trim, Align, Split, Offset, Mirror, Attach Top and the join tools pick lines with the same room. Drags and the mouse keep their precision.
 - On touch screens, two quick taps about the same spot are a double click, and a tap selects elements and section marks in 2D views.
 - On touch screens, a finger held on or just beside a section head opens the head's right-click menu, and a held finger that slips a little no longer starts a drag.

@@ -97,6 +97,9 @@ impl Command for ElementsMove {
 /// dimension tied to elements that stay keeps measuring them: its line
 /// moves. Returns the elements `changed`, the pinned ones left
 /// (`pinned_skipped`) and those that cannot move this way (`skipped`).
+/// With `copy`, the elements stay and copies of them go there instead
+/// (`created`); walls take copies of their doors and windows along, and a
+/// dimension copied without what it measures is free of it.
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ElementsNudge {
@@ -106,6 +109,115 @@ pub struct ElementsNudge {
     pub ids: Vec<u64>,
     /// Displacement `[right, up]` in the view's coordinates, meters.
     pub delta: Point,
+    /// Move copies, keeping the originals.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub copy: bool,
+}
+
+/// Elements sorted by how a move as a view shows them goes.
+#[derive(Default)]
+struct Shift {
+    /// What the view holds: moved in it.
+    flat: Vec<ElementId>,
+    /// Elements of the model: moved in plan by `across`.
+    plan: Vec<ElementId>,
+    across: DVec2,
+    /// Elements raised or lowered, and dimensions whose line moves.
+    kinds: Vec<(ElementId, ElementKind)>,
+    skipped: Vec<ElementId>,
+}
+
+impl Shift {
+    /// `ids` moved by `delta` along the right and up of view `view_id`.
+    fn new(p: &Project, view_id: cc_core::ViewId, ids: &[ElementId], delta: DVec2) -> Self {
+        // What the delta is to the model: a move in plan and a rise.
+        let model = p.view(view_id).and_then(|view| match view.projection() {
+            Some(projection) => Some((projection.right * delta.x, delta.y)),
+            None => view.is_plan().then_some((delta, 0.0)),
+        });
+        let moving: BTreeSet<ElementId> = ids.iter().copied().collect();
+        let mut out = Shift { across: model.map_or(DVec2::ZERO, |(across, _)| across), ..Default::default() };
+        for id in ids.iter().copied() {
+            let Some(element) = p.element(id) else { continue };
+            match (element.owner_view(), model) {
+                (Some(owner), _) if owner != view_id => out.skipped.push(id),
+                (Some(_), _) => match &element.kind {
+                    ElementKind::Dimension(d) if tied(d, &moving) => match line_moved(d, delta) {
+                        Some(d) => out.kinds.push((id, ElementKind::Dimension(d))),
+                        None => out.skipped.push(id),
+                    },
+                    _ => out.flat.push(id),
+                },
+                (None, None) => out.skipped.push(id),
+                (None, Some((across, rise))) => {
+                    let hosted = element.as_hosted().is_some_and(|h| moving.contains(&h.host));
+                    // Doors and windows go up with their wall.
+                    let lifted = if rise == 0.0 || hosted { None } else { lifted(&element.kind, rise) };
+                    if across != DVec2::ZERO {
+                        out.plan.push(id);
+                    } else if lifted.is_none() && !hosted {
+                        out.skipped.push(id);
+                    }
+                    out.kinds.extend(lifted.map(|kind| (id, kind)));
+                }
+            }
+        }
+        out
+    }
+
+    /// Moves them; returns what changed.
+    fn apply(self, e: &mut cc_core::EditCtx<'_>, delta: DVec2) -> BTreeSet<ElementId> {
+        let mut changed = BTreeSet::new();
+        // The kinds first: they were made from the elements as they are.
+        for (id, kind) in self.kinds {
+            if let Some(element) = e.element_mut(id) {
+                element.kind = kind;
+                changed.insert(id);
+            }
+        }
+        // These dimensions go with all they measure, which moves apart from
+        // them below: they keep hold of it.
+        let dimensions: Vec<(ElementId, Box<cc_core::Dimension>)> = (self.flat.iter())
+            .filter_map(|id| match &e.project().element(*id)?.kind {
+                ElementKind::Dimension(d) => Some((*id, d.clone())),
+                _ => None,
+            })
+            .collect();
+        changed.extend(e.transform_elements(&self.flat, &PlanTransform::translate(delta)));
+        for (id, mut before) in dimensions {
+            if let Some(ElementKind::Dimension(d)) = e.element_mut(id).map(|x| &mut x.kind) {
+                for (now, was) in d.all_refs_mut().zip(before.all_refs_mut()) {
+                    *now = *was;
+                }
+            }
+        }
+        if self.across != DVec2::ZERO {
+            changed.extend(e.transform_elements(&self.plan, &PlanTransform::translate(self.across)));
+        }
+        changed
+    }
+}
+
+/// Copies of `ids` moved as view `view_id` shows them (see [`ElementsNudge`]).
+fn copy_in_view(s: &mut Session, view_id: cc_core::ViewId, ids: Vec<ElementId>, delta: DVec2) -> Result<Value> {
+    let p = s.project();
+    let moving: BTreeSet<ElementId> = ids.iter().copied().collect();
+    // A copy would measure what the original does: it goes free instead.
+    let (loose, rest): (Vec<_>, Vec<_>) = ids.into_iter().partition(|id| {
+        p.element(*id).is_some_and(|x| {
+            x.owner_view() == Some(view_id) && matches!(&x.kind, ElementKind::Dimension(d) if tied(d, &moving))
+        })
+    });
+    // What cannot go there is not copied: its copy would lie on it.
+    let skipped = Shift::new(p, view_id, &rest, delta).skipped;
+    let rest: Vec<_> = rest.into_iter().filter(|id| !skipped.contains(id)).collect();
+    let created = edit(s, t!("tx-copy"), |e| {
+        let mut created = e.copy_elements(&rest, &[PlanTransform::IDENTITY]);
+        Shift::new(e.project(), view_id, &created, delta).apply(e, delta);
+        created.extend(e.copy_elements(&loose, &[PlanTransform::translate(delta)]));
+        Ok(created)
+    })?;
+    Ok(json!({ "created": ids_json(&created), "skipped": ids_json(&skipped) }))
 }
 
 impl Command for ElementsNudge {
@@ -114,57 +226,15 @@ impl Command for ElementsNudge {
     fn run(self, s: &mut Session) -> Result<Value> {
         let p = s.project();
         let view_id = refs::view(p, &self.view)?;
-        let view = p.view(view_id).ok_or_else(|| EngineError::not_found("view"))?;
         let delta = point(self.delta)?;
-        // What the delta is to the model: a move in plan and a rise.
-        let model = match view.projection() {
-            Some(projection) => Some((projection.right * delta.x, delta.y)),
-            None => view.is_plan().then_some((delta, 0.0)),
-        };
-        let (free, pinned) = unpinned(p, refs::elements(p, &self.ids)?);
-        let moving: BTreeSet<ElementId> = free.iter().copied().collect();
-        let (mut flat, mut plan, mut skipped) = (Vec::new(), Vec::new(), Vec::new());
-        let mut kinds: Vec<(ElementId, ElementKind)> = Vec::new();
-        for id in free {
-            let Some(element) = p.element(id) else { continue };
-            match (element.owner_view(), model) {
-                (Some(owner), _) if owner != view_id => skipped.push(id),
-                (Some(_), _) => match &element.kind {
-                    ElementKind::Dimension(d) if tied(d, &moving) => match line_moved(d, delta) {
-                        Some(d) => kinds.push((id, ElementKind::Dimension(d))),
-                        None => skipped.push(id),
-                    },
-                    _ => flat.push(id),
-                },
-                (None, None) => skipped.push(id),
-                (None, Some((across, rise))) => {
-                    let hosted = element.as_hosted().is_some_and(|h| moving.contains(&h.host));
-                    // Doors and windows go up with their wall.
-                    let lifted = if rise == 0.0 || hosted { None } else { lifted(&element.kind, rise) };
-                    if across != DVec2::ZERO {
-                        plan.push(id);
-                    } else if lifted.is_none() && !hosted {
-                        skipped.push(id);
-                    }
-                    kinds.extend(lifted.map(|kind| (id, kind)));
-                }
-            }
+        let ids = refs::elements(p, &self.ids)?;
+        if self.copy {
+            return copy_in_view(s, view_id, ids, delta);
         }
-        let changed = edit(s, t!("tx-move"), |e| {
-            let mut changed: BTreeSet<ElementId> = BTreeSet::new();
-            // The kinds first: they were made from the elements as they are.
-            for (id, kind) in kinds {
-                if let Some(element) = e.element_mut(id) {
-                    element.kind = kind;
-                    changed.insert(id);
-                }
-            }
-            changed.extend(e.transform_elements(&flat, &PlanTransform::translate(delta)));
-            if let Some((across, _)) = model {
-                changed.extend(e.transform_elements(&plan, &PlanTransform::translate(across)));
-            }
-            Ok(changed.into_iter().collect::<Vec<_>>())
-        })?;
+        let (free, pinned) = unpinned(p, ids);
+        let mut shift = Shift::new(p, view_id, &free, delta);
+        let skipped = std::mem::take(&mut shift.skipped);
+        let changed = edit(s, t!("tx-move"), |e| Ok(shift.apply(e, delta).into_iter().collect::<Vec<_>>()))?;
         Ok(json!({
             "changed": ids_json(&changed),
             "pinned_skipped": ids_json(&pinned),

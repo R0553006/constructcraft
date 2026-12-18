@@ -573,7 +573,9 @@ pub fn canvas(
     }
     if resp.drag_started_by(PointerButton::Primary) {
         let origin = ui.input(|i| i.pointer.press_origin()).unwrap_or_default();
-        if let Some(part) = part_at(origin) {
+        // With Ctrl, the opening is copied, as any element.
+        let copies = ui.input(|i| i.modifiers.command);
+        if let Some(part) = part_at(origin).filter(|part| !copies || *part != Part::Body) {
             let (_, zm) = hole.mid();
             let grab = face.local(&hole.g, origin, zm).unwrap_or(hole.mid());
             state.interaction.drag = Some(Drag::Opening(Held { id: hole.id, part, view, grab }));

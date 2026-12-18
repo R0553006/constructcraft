@@ -131,11 +131,33 @@ pub fn canvas(ui: &Ui, state: &mut AppState, view: &View, xf: &Xf, drawing: &Dra
     }
 }
 
+fn nudge_of(view: ViewId, ids: &[ElementId], delta: DVec2, copy: bool) -> ElementsNudge {
+    ElementsNudge { view: Ref::Id(view.0), ids: ids.iter().map(|id| id.0).collect(), delta: delta.to_array(), copy }
+}
+
+/// `ids` dragged by `delta` in an elevation, a section, a legend or a
+/// drafting view: moved as the view shows them, or copied there.
+pub fn dragged(state: &mut AppState, view: ViewId, ids: &[ElementId], delta: DVec2, copy: bool) {
+    let Some(out) = crate::actions::run_command(state, nudge_of(view, ids, delta, copy)) else { return };
+    let list = |what: &str| -> Vec<ElementId> {
+        let ids = out[what].as_array().into_iter().flatten();
+        ids.filter_map(serde_json::Value::as_u64).map(ElementId).collect()
+    };
+    let (created, pinned) = (list("created"), list("pinned_skipped").len());
+    if pinned > 0 {
+        state.message = t!("msg-pinned-skipped", "count" => pinned);
+    } else if created.is_empty() && list("changed").is_empty() {
+        state.message = t!("msg-nudge-fixed");
+    }
+    if !created.is_empty() {
+        state.selection = created.into_iter().collect();
+    }
+}
+
 fn elements(state: &mut AppState, view: ViewId, delta: DVec2, mm: DVec2) {
     let ids: Vec<ElementId> = state.selection.iter().copied().collect();
     let key = crate::properties::key(("nudge", view, &ids));
-    let command =
-        ElementsNudge { view: Ref::Id(view.0), ids: ids.iter().map(|id| id.0).collect(), delta: delta.to_array() };
+    let command = nudge_of(view, &ids, delta, false);
     match state.session.run_merged(key, command) {
         Ok(out) => {
             let count = |what: &str| out[what].as_array().map_or(0, Vec::len);

@@ -83,6 +83,79 @@ fn elevations_move_along_the_view_and_up() {
     assert!((g.start.x - 2.0).abs() < 1e-9);
 }
 
+/// Copies go along the view and up too; the originals stay.
+#[test]
+fn elevations_copy_along_the_view_and_up() {
+    let (mut s, _) = new();
+    let wall = id(&run(&mut s, "wall_create", json!({"start": [0, 0], "end": [6, 0], "height": 3})));
+    let window = id(&run(&mut s, "window_create", json!({"wall": wall, "point": [2, 0]})));
+    let (ElementKind::Wall(w0), ElementKind::Window(h0)) = (kind(&s, wall), kind(&s, window)) else { panic!("kinds") };
+    let view = elevation(&s, DVec2::NEG_X).0;
+    let copy = |s: &mut Session, ids: Value, delta: Value| {
+        let out = run(s, "elements_nudge", json!({"view": view, "ids": ids, "delta": delta, "copy": true}));
+        assert!(kind(s, wall) == ElementKind::Wall(w0.clone()) && kind(s, window) == ElementKind::Window(h0.clone()));
+        out["created"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap()).collect::<Vec<_>>()
+    };
+    // A window alone: in the same wall.
+    let created = copy(&mut s, json!([window]), json!([-1.5, 0.4]));
+    let ElementKind::Window(h) = kind(&s, created[0]) else { panic!("a window") };
+    assert!(created.len() == 1 && h.host.0 == wall);
+    assert!((h.offset - h0.offset - 1.5).abs() < 1e-9 && (h.sill_height - h0.sill_height - 0.4).abs() < 1e-9);
+    run(&mut s, "undo", json!({}));
+    assert!(s.project().element(ElementId(created[0])).is_none(), "one undo step");
+    // A wall takes a copy of its window, which keeps its sill.
+    let created = copy(&mut s, json!([wall]), json!([-7, 0.5]));
+    assert_eq!(created.len(), 2);
+    let (ElementKind::Wall(w), ElementKind::Window(h)) = (kind(&s, created[0]), kind(&s, created[1])) else {
+        panic!("a wall and its window")
+    };
+    assert!(w.start.distance(w0.start + DVec2::new(7.0, 0.0)) < 1e-9, "{w:?}");
+    assert!((w.base_offset - w0.base_offset - 0.5).abs() < 1e-9);
+    assert!(h.host.0 == created[0] && (h.offset - h0.offset).abs() < 1e-9 && h.sill_height == h0.sill_height);
+    // What the view holds goes in it.
+    let note = id(&run(&mut s, "text_create", json!({"view": view, "position": [1, 1], "text": "A"})));
+    let created = copy(&mut s, json!([note]), json!([0.5, -0.25]));
+    let ElementKind::Text(t) = kind(&s, created[0]) else { panic!("a note") };
+    assert!(t.position.distance(DVec2::new(1.5, 0.75)) < 1e-9 && t.view.0 == view);
+    // What has no height is not copied onto itself.
+    let grid = id(&run(&mut s, "grid_create", json!({"start": [1, -2], "end": [1, 8], "name": "Q"})));
+    assert!(copy(&mut s, json!([grid]), json!([0, 1])).is_empty());
+}
+
+/// A dimension copied alone goes where it is put, free of what the original
+/// measures; copied with it, it measures the copies.
+#[test]
+fn a_copied_dimension_measures_the_copies_or_nothing() {
+    let (mut s, plan) = new();
+    let columns: Vec<u64> =
+        [0.0, 5.0].map(|x| id(&run(&mut s, "column_create", json!({"position": [x, 0.0]})))).to_vec();
+    let args = json!({"view": plan, "a": [0.1, 0.0], "b": [4.9, 0.0], "kind": "linear"});
+    let dim = id(&run(&mut s, "dimension_create", args));
+    let copy = |s: &mut Session, ids: Vec<u64>| {
+        let args = json!({"view": plan, "ids": ids, "delta": [0.3, 2.0], "copy": true});
+        let out = run(s, "elements_nudge", args);
+        let created: Vec<u64> = out["created"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap()).collect();
+        let dims: Vec<_> = (created.iter())
+            .filter_map(|id| if let ElementKind::Dimension(d) = kind(s, *id) { Some(d) } else { None })
+            .collect();
+        assert!(dims.len() == 1 && dims[0].a.distance(DVec2::new(0.4, 2.0)) < 1e-6, "{dims:?}");
+        (created, dims[0].refs)
+    };
+    let dimension = |s: &Session| if let ElementKind::Dimension(d) = kind(s, dim) { d } else { panic!("a dimension") };
+    let before = dimension(&s);
+    let (_, refs) = copy(&mut s, vec![dim]);
+    assert!(refs.iter().all(Option::is_none), "{refs:?}");
+    let (created, refs) = copy(&mut s, vec![dim, columns[0], columns[1]]);
+    assert_eq!(created.len(), 3);
+    assert!(refs.iter().all(|r| r.and_then(|r| r.element()).is_some_and(|e| created.contains(&e.0))), "{refs:?}");
+    // Moved with the columns, the original still measures them.
+    let ids = [dim, columns[0], columns[1]];
+    run(&mut s, "elements_nudge", json!({"view": plan, "ids": ids, "delta": [0.3, 2.0]}));
+    let after = dimension(&s);
+    assert_eq!(after.refs, before.refs);
+    assert!(after.a.distance(before.a + DVec2::new(0.3, 2.0)) < 1e-6);
+}
+
 /// A dimension tied to columns keeps measuring them: only its line moves.
 #[test]
 fn a_tied_dimension_moves_its_line() {
@@ -114,7 +187,7 @@ fn nudges_add_up() {
     let depth = s.doc.undo_depth();
     s.start_recording();
     for _ in 0..3 {
-        let nudge = ElementsNudge { view: cc_engine::Ref::Id(plan), ids: vec![wall], delta: [0.25, -0.5] };
+        let nudge = ElementsNudge { view: cc_engine::Ref::Id(plan), ids: vec![wall], delta: [0.25, -0.5], copy: false };
         s.run_merged(7, nudge).unwrap();
     }
     let steps = s.stop_recording();

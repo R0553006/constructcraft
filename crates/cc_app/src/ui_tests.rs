@@ -12326,27 +12326,40 @@ fn a_right_click_removes_a_leader_down_to_one() {
     assert!(h.query_by_label(&label).is_none());
 }
 
-/// In a drafting view Ctrl and a drag copies a line, a region and a note to
+/// In every 2D view Ctrl and a drag copies a line, a region and a note to
 /// where the button is let go, as in a plan; without Ctrl the drag moves
 /// them. What another view holds stays, selected or not.
 #[test]
-fn ctrl_and_a_drag_copies_in_drafting_views() {
+fn ctrl_and_a_drag_copies_in_every_2d_view() {
     use cc_core::{ElementId, ViewId};
     use egui::{Event, Modifiers, PointerButton, pos2, vec2};
     use glam::{DVec2, dvec2};
     let screen = |p: DVec2| pos2(300.0, 200.0) + vec2(p.x as f32, -p.y as f32) * 40.0;
-    for plan in [false, true] {
+    for made in ["plan", "drafting", "legend", "section", "elevation"] {
         let mut state = sample_state();
         let mut run = |name: &str, args| state.session.execute(name, args).unwrap();
         run("project_new", serde_json::json!({}));
-        let drafting = ViewId(run("view_create", serde_json::json!({"kind": "drafting"}))["id"].as_u64().unwrap());
+        let mut create = |args| ViewId(run("view_create", args)["id"].as_u64().unwrap());
+        let drafting = create(serde_json::json!({"kind": "drafting"}));
+        let legend = create(serde_json::json!({"kind": "legend", "category": "wall"}));
+        let section = create(serde_json::json!({"kind": "section", "start": [-5, 9], "end": [5, 9]}));
         let floor = state.project().views.values().find(|v| v.is_plan()).unwrap().id;
-        let view = if plan { floor } else { drafting };
+        let plan = made == "plan";
+        let view = match made {
+            "plan" => floor,
+            "drafting" => drafting,
+            "legend" => legend,
+            "section" => section,
+            _ => {
+                let is = |v: &&cc_core::View| matches!(v.kind, cc_core::ViewKind::Elevation { .. });
+                state.project().views.values().find(is).unwrap().id
+            }
+        };
         let mut run = |name: &str, args| state.session.execute(name, args).unwrap();
         let line = |view: ViewId, y: f64| serde_json::json!({"view": view.0, "curves": [{"kind": "line", "start": [-5, y], "end": [-1, y]}]});
         let created = |v: serde_json::Value| ElementId(v["created"][0].as_u64().or(v["id"].as_u64()).unwrap());
-        let a = created(run("detail_line_create", line(view, 3.0)));
-        let b = created(run("detail_line_create", line(view, 2.0)));
+        let a = created(run("detail_line_create", line(view, 3.4)));
+        let b = created(run("detail_line_create", line(view, 2.4)));
         let elsewhere = created(run("detail_line_create", line(if plan { drafting } else { floor }, 3.0)));
         let square = [[-5, -3], [-3, -3], [-3, -1], [-5, -1]];
         let sides: Vec<_> = (0..4)
@@ -12408,14 +12421,14 @@ fn ctrl_and_a_drag_copies_in_drafting_views() {
         let mm = f64::from(h.state().project().view(view).unwrap().scale) / 1000.0;
         let text = dvec2(1.0, 1.0) + dvec2(4.0, -2.0) * mm;
         let by = dvec2(2.0, -0.5);
-        for (id, from) in [(a, dvec2(-3.5, 3.0)), (region, dvec2(-4.5, -3.0)), (note, text)] {
+        for (id, from) in [(a, dvec2(-3.5, 3.4)), (region, dvec2(-4.5, -3.0)), (note, text)] {
             h.state_mut().selection.clear();
             h.run();
             let (count, depth) = (h.state().project().elements.len(), h.state().session.doc.undo_depth());
             let (before, want) = (kind(&h, id), moved(&h, id, by));
             drag(&mut h, from, from + by, Modifiers::COMMAND);
             assert_eq!(kind(&h, id), before, "the original stays");
-            assert_eq!(h.state().project().elements.len(), count + 1, "one copy of {id:?}, plan: {plan}");
+            assert_eq!(h.state().project().elements.len(), count + 1, "one copy of {id:?}: {made}");
             let copy = h.state().selection.iter().copied().collect::<Vec<_>>();
             assert!(copy.len() == 1 && copy[0] != id, "the copy is selected");
             same(&kind(&h, copy[0]).0, &want);
@@ -12433,23 +12446,93 @@ fn ctrl_and_a_drag_copies_in_drafting_views() {
         h.state_mut().selection = chosen;
         h.run();
         let count = h.state().project().elements.len();
-        drag(&mut h, dvec2(-3.5, 3.0), dvec2(-1.5, 2.5), Modifiers::COMMAND);
+        drag(&mut h, dvec2(-3.5, 3.4), dvec2(-1.5, 2.9), Modifiers::COMMAND);
         assert_eq!(h.state().project().elements.len(), count + 2);
         h.state_mut().session.execute("undo", serde_json::json!({})).unwrap();
         // Without Ctrl the line moves.
         h.state_mut().selection.clear();
         h.run();
         let (want, other) = (moved(&h, a, by), kind(&h, elsewhere));
-        drag(&mut h, dvec2(-3.5, 3.0), dvec2(-1.5, 2.5), Modifiers::NONE);
+        drag(&mut h, dvec2(-3.5, 3.4), dvec2(-1.5, 2.9), Modifiers::NONE);
         assert_eq!(h.state().project().elements.len(), count);
         same(&kind(&h, a).0, &want);
         assert_eq!(kind(&h, elsewhere), other);
         // From empty paper a drag still draws a selection box, with Ctrl too.
         h.state_mut().selection.clear();
-        drag(&mut h, dvec2(-6.0, 2.3), dvec2(-0.5, 1.7), Modifiers::COMMAND);
+        drag(&mut h, dvec2(-6.0, 2.7), dvec2(-0.5, 2.1), Modifiers::COMMAND);
         assert_eq!(h.state().project().elements.len(), count);
         assert_eq!(h.state().selection.iter().copied().collect::<Vec<_>>(), [b]);
     }
+}
+
+/// In an elevation a drag moves a window along the view and up, and with
+/// Ctrl a copy of it; what is selected in a plan and not seen stays.
+#[test]
+fn windows_are_dragged_and_copied_in_an_elevation() {
+    use cc_core::{ElementId, ElementKind};
+    use egui::{Event, Modifiers, PointerButton, pos2, vec2};
+    use glam::{DVec2, dvec2};
+    let mut state = sample_state();
+    let mut run = |name: &str, args| state.session.execute(name, args).unwrap();
+    run("project_new", serde_json::json!({}));
+    let id = |v: serde_json::Value| ElementId(v["id"].as_u64().unwrap());
+    let wall = serde_json::json!({"start": [-4, 0], "end": [4, 0], "height": 3});
+    let wall = id(run("wall_create", wall));
+    let window = id(run("window_create", serde_json::json!({"wall": wall.0, "point": [-1, 0]})));
+    let is = |v: &&cc_core::View| v.projection().is_some_and(|p| p.right.distance(DVec2::X) < 1e-9);
+    let view = state.project().views.values().find(is).unwrap().id;
+    let floor = state.project().views.values().find(|v| v.is_plan()).unwrap().id;
+    let note = serde_json::json!({"view": floor.0, "position": [1, 1], "text": "PLAN"});
+    let note = id(state.session.execute("text_create", note).unwrap());
+    state.active_view = Some(view);
+    let mut h = themed_harness(state, vec2(600.0, 400.0), egui::Theme::Light, move |ui, state| {
+        crate::canvas::show(ui, state, view);
+    });
+    h.run();
+    let v = h.state_mut().view2d.get_mut(&view).unwrap();
+    (v.center, v.ppm, v.fitted) = (dvec2(0.0, 1.5), 40.0, true);
+    h.run();
+    let screen = |p: DVec2| pos2(300.0, 200.0) + vec2(p.x as f32, 1.5 - p.y as f32) * 40.0;
+    let drawing = h.state_mut().drawing(view).unwrap();
+    let on = |p: &cc_views::Prim| match p {
+        cc_views::Prim::Line { a, b, element: Some(e), .. } if *e == window && a.distance(*b) > 0.4 => {
+            Some(a.lerp(*b, 0.4)).filter(|m| drawing.hit_test_line(*m, 0.05) == Some(window))
+        }
+        _ => None,
+    };
+    let from = drawing.prims.iter().find_map(on).unwrap();
+    let drag = |h: &mut Harness<'static, AppState>, by: DVec2, held: Modifiers| {
+        h.state_mut().selection = std::collections::BTreeSet::from([window, note]);
+        let to = from + by;
+        h.input_mut().events.push(Event::ModifiersChanged(held));
+        h.input_mut().events.push(Event::PointerMoved(screen(from)));
+        h.step();
+        for (at, pressed) in [(from, Some(true)), (from.lerp(to, 0.5), None), (to, None), (to, Some(false))] {
+            let pos = screen(at);
+            h.input_mut().events.push(match pressed {
+                Some(pressed) => Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: held },
+                None => Event::PointerMoved(pos),
+            });
+            h.step();
+        }
+        h.input_mut().events.push(Event::ModifiersChanged(Modifiers::NONE));
+        h.run();
+    };
+    let at = |h: &Harness<'static, AppState>, id: ElementId| match &h.state().project().element(id).unwrap().kind {
+        ElementKind::Window(w) => (w.host, dvec2(w.offset, w.sill_height)),
+        other => panic!("{other:?}"),
+    };
+    let (before, count) = (at(&h, window), h.state().project().elements.len());
+    let by = dvec2(2.5, 0.25);
+    drag(&mut h, by, Modifiers::COMMAND);
+    assert_eq!((at(&h, window), h.state().project().elements.len()), (before, count + 1));
+    let copy = *h.state().selection.iter().next().unwrap();
+    assert!(copy != window && at(&h, copy).0 == wall);
+    assert!(at(&h, copy).1.distance(before.1 + by) < 1e-6, "{:?} {before:?}", at(&h, copy));
+    h.state_mut().session.execute("undo", serde_json::json!({})).unwrap();
+    drag(&mut h, by, Modifiers::NONE);
+    assert_eq!(h.state().project().elements.len(), count);
+    assert!(at(&h, window).1.distance(before.1 + by) < 1e-6);
 }
 
 /// Bar tags are dragged like notes in plans and sections, with the mouse

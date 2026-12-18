@@ -5290,6 +5290,10 @@ fn select(
         ui.ctx().set_cursor_icon(resize_cursor(xf.to_screen(mid) - xf.to_screen(arc.center)));
     }
 
+    // The elevation, section, legend or drafting view whose elements are
+    // moved and copied as it shows them.
+    let holds = |v: &ViewId| state.project().view(*v).is_some_and(|v| cc_views::hosts_cad(&v.kind));
+    let in_view = cycling.filter(|v| !movable && holds(v));
     if resp.drag_started_by(egui::PointerButton::Primary) {
         let origin = ui.input(|i| i.pointer.press_origin()).unwrap_or_default();
         let w = xf.to_world(origin);
@@ -5322,17 +5326,17 @@ fn select(
             matches!(kind, Some(ElementKind::Text(_) | ElementKind::BarTag(_)))
         };
         let grabbed = grabbed.or_else(|| drawing.hit_test(w, tol).filter(|id| ctrl && is_text(id)));
-        // Drafting views move and copy what they hold, as plans do.
-        let drafting = cycling.filter(|v| state.project().view(*v).is_some_and(|v| v.is_drafting()));
         match grabbed {
-            Some(hit) if movable || drafting.is_some() => {
+            Some(hit) if movable || in_view.is_some() => {
                 if !state.selection.contains(&hit) {
                     state.selection = BTreeSet::from([hit]);
                 }
-                // What is still selected from other views stays there.
-                let here = |id: &ElementId| {
-                    drafting.is_none() || state.project().element(*id).and_then(|e| e.owner_view()) == drafting
+                // What is still selected from a plan, and not seen here, stays.
+                let seen: BTreeSet<ElementId> = match in_view {
+                    Some(_) => drawing.own_prims().iter().filter_map(|p| p.element()).collect(),
+                    None => BTreeSet::new(),
                 };
+                let here = |id: &ElementId| in_view.is_none() || seen.contains(id);
                 let ids = state.selection.iter().copied().filter(here).collect();
                 state.interaction.drag = Some(Drag::Move { start: w, ids, copy: ctrl });
             }
@@ -5530,7 +5534,9 @@ fn select(
                 if let Some(raw) = raw.or(state.cursor) {
                     let delta = delta_of(start, raw);
                     if delta.length() > 1e-6 {
-                        if copy {
+                        if let Some(view) = in_view {
+                            crate::nudge::dragged(state, view, &ids, delta, copy);
+                        } else if copy {
                             duplicate(state, &ids, delta);
                         } else {
                             move_elements(state, &ids, delta);
