@@ -5315,12 +5315,25 @@ fn select(
         let grabbed = drawing
             .hit_test_line(w, tol)
             .or_else(|| drawing.hit_test(w, tol).filter(|id| state.selection.contains(id)));
+        // With Ctrl, also the text of a note or a bar tag not selected yet:
+        // without it, the text is dragged by its own handles.
+        let is_text = |id: &ElementId| {
+            let kind = state.project().element(*id).map(|e| &e.kind);
+            matches!(kind, Some(ElementKind::Text(_) | ElementKind::BarTag(_)))
+        };
+        let grabbed = grabbed.or_else(|| drawing.hit_test(w, tol).filter(|id| ctrl && is_text(id)));
+        // Drafting views move and copy what they hold, as plans do.
+        let drafting = cycling.filter(|v| state.project().view(*v).is_some_and(|v| v.is_drafting()));
         match grabbed {
-            Some(hit) if movable => {
+            Some(hit) if movable || drafting.is_some() => {
                 if !state.selection.contains(&hit) {
                     state.selection = BTreeSet::from([hit]);
                 }
-                let ids = state.selection.iter().copied().collect();
+                // What is still selected from other views stays there.
+                let here = |id: &ElementId| {
+                    drafting.is_none() || state.project().element(*id).and_then(|e| e.owner_view()) == drafting
+                };
+                let ids = state.selection.iter().copied().filter(here).collect();
                 state.interaction.drag = Some(Drag::Move { start: w, ids, copy: ctrl });
             }
             _ => state.interaction.drag = Some(Drag::Box { start: origin }),
