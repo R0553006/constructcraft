@@ -6,7 +6,7 @@
 use crate::paint::{PREVIEW, PaintOptions, Xf, paint_drawing};
 use crate::state::AppState;
 use crate::t;
-use crate::tools::{Tool, draw_snap, label, snap_at, temp_dimension};
+use crate::tools::{Tool, draw_snap, label, move_elements, snap_at, temp_dimension};
 use cc_core::wall_ops::Path;
 use cc_core::{ElementId, ElementKind, LevelId, PlanTransform};
 use cc_engine::align::AlignLine;
@@ -63,9 +63,27 @@ pub fn start(state: &mut AppState, tool: Tool) {
         state.message = t!("msg-select-first");
         return;
     }
+    // Outside plans and 3D views, the model is only moved and copied: say so
+    // rather than start a tool that could not go on.
+    let flat = state.active_view.and_then(|v| state.project().view(v));
+    if flat.is_some_and(|v| !v.is_plan() && cc_views::hosts_cad(&v.kind)) && as_shown(state, &tool).is_none() {
+        let owned = |id: &ElementId| state.project().element(*id).is_some_and(|e| e.owner_view().is_some());
+        if !targets.iter().all(owned) {
+            state.set_tool(Tool::Select);
+            state.selection = targets.into_iter().collect();
+            state.message = t!("msg-plan-only");
+            return;
+        }
+    }
     state.set_tool(tool.clone());
     state.interaction.targets = targets;
     state.message = crate::i18n::tr(hint_key(&tool));
+}
+
+/// The active elevation or section, where Move and Copy take elements of the
+/// model too: along the view and up or down, as a drag does.
+pub fn as_shown(state: &AppState, tool: &Tool) -> Option<cc_core::ViewId> {
+    level_view(state).filter(|_| matches!(tool, Tool::Move | Tool::Copy))
 }
 
 /// Start a pick tool (trim, split, offset, align): it acts on clicked elements.
@@ -222,19 +240,30 @@ pub(crate) fn apply_base_target(state: &mut AppState, tool: &Tool, targets: &BTr
     let count = state.modify.count.max(2);
     let ids: Vec<ElementId> = targets.iter().copied().collect();
     state.typed.clear();
+    let shown = as_shown(state, tool);
     match tool {
         Tool::Move => {
-            crate::tools::move_elements(state, &ids, delta);
+            match shown {
+                Some(view) => {
+                    crate::nudge::dragged(state, view, &ids, delta, false);
+                }
+                None => move_elements(state, &ids, delta),
+            }
             finish(state, ids);
         }
         Tool::Copy => {
-            crate::tools::copy_elements(state, &ids, delta, 1);
-            if state.modify.multiple {
+            let copies = match shown {
+                Some(view) => crate::nudge::dragged(state, view, &ids, delta, true),
+                None => crate::tools::copy_elements(state, &ids, delta, 1),
+            };
+            if copies.is_empty() {
+                // Why is in the message.
+                state.interaction.targets = ids;
+            } else if state.modify.multiple {
                 // Keep copying the same selection from the same base point.
                 state.interaction.targets = ids;
                 state.message = t!("hint-copy-more");
             } else {
-                let copies: Vec<ElementId> = state.selection.iter().copied().collect();
                 finish(state, copies);
             }
         }

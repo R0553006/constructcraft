@@ -12465,6 +12465,111 @@ fn ctrl_and_a_drag_copies_in_every_2d_view() {
     }
 }
 
+/// In a section a group goes whole when one of it is dragged, selected before
+/// or not, also what the view does not show; *Move* and *Copy* take the model
+/// there, and *Rotate* says it does not instead of holding the pointer.
+#[test]
+fn groups_and_the_move_tool_take_the_model_in_a_section() {
+    use crate::tools::Tool;
+    use cc_core::{ElementId, ElementKind, ViewId};
+    use egui::{Event, Modifiers, PointerButton, pos2, vec2};
+    use glam::{DVec2, dvec2};
+    let mut state = sample_state();
+    let mut run = |name: &str, args| state.session.execute(name, args).unwrap();
+    run("project_new", serde_json::json!({}));
+    let id = |v: serde_json::Value| ElementId(v["id"].as_u64().unwrap());
+    let mut wall = |y: f64| id(run("wall_create", serde_json::json!({"start": [-4, y], "end": [-1, y], "height": 2})));
+    let (seen, hidden) = (wall(1.0), wall(6.0));
+    run("group_create", serde_json::json!({"ids": [seen.0, hidden.0], "name": "G"}));
+    let args = serde_json::json!({"kind": "section", "start": [0, 0], "end": [-6, 0], "depth": 2});
+    let view = ViewId(run("view_create", args)["id"].as_u64().unwrap());
+    let right = state.project().view(view).unwrap().projection().unwrap().right;
+    state.active_view = Some(view);
+    let mut h = themed_harness(state, vec2(600.0, 400.0), egui::Theme::Light, move |ui, state| {
+        crate::canvas::show(ui, state, view);
+        state.follow_selection();
+    });
+    h.run();
+    let v = h.state_mut().view2d.get_mut(&view).unwrap();
+    (v.center, v.ppm, v.fitted) = (dvec2(0.0, 1.5), 40.0, true);
+    h.run();
+    let screen = |p: DVec2| pos2(300.0, 200.0) + vec2(p.x as f32, 1.5 - p.y as f32) * 40.0;
+    let event = |h: &mut Harness<'static, AppState>, at: DVec2, pressed: Option<bool>| {
+        let (pos, modifiers) = (screen(at), Modifiers::NONE);
+        h.input_mut().events.push(match pressed {
+            Some(pressed) => Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers },
+            None => Event::PointerMoved(pos),
+        });
+        h.step();
+    };
+    let at = |h: &Harness<'static, AppState>, id: ElementId| match &h.state().project().element(id).unwrap().kind {
+        ElementKind::Wall(w) => (w.start.dot(right), w.base_offset),
+        other => panic!("{other:?}"),
+    };
+    let drawing = h.state_mut().drawing(view).unwrap();
+    assert!(!drawing.prims.iter().any(|p| p.element() == Some(hidden)), "behind the section's depth");
+    // The top of the wall seen.
+    let top = |p: &cc_views::Prim| match p {
+        cc_views::Prim::Line { a, b, element: Some(e), .. } if *e == seen && a.y.min(b.y) > 1.99 => {
+            Some(a.lerp(*b, 0.35)).filter(|m| drawing.hit_test_line(*m, 0.05) == Some(seen))
+        }
+        _ => None,
+    };
+    let from = drawing.prims.iter().find_map(top).unwrap();
+    let undo = |h: &mut Harness<'static, AppState>| {
+        h.state_mut().session.execute("undo", serde_json::json!({})).unwrap();
+        h.run();
+    };
+    let by = dvec2(1.0, 0.5);
+    let (a, b) = (at(&h, seen), at(&h, hidden));
+    let moved = |h: &Harness<'static, AppState>, by: DVec2| {
+        for (id, was) in [(seen, a), (hidden, b)] {
+            let now = at(h, id);
+            assert!((now.0 - was.0 - by.x).abs() < 1e-6 && (now.1 - was.1 - by.y).abs() < 1e-6, "{now:?} {was:?}");
+        }
+    };
+    for selected in [false, true] {
+        h.state_mut().selection = if selected { [seen, hidden].into() } else { Default::default() };
+        h.run();
+        for (p, pressed) in [(from, None), (from, Some(true)), (from + by * 0.5, None), (from + by, None)] {
+            event(&mut h, p, pressed);
+        }
+        event(&mut h, from + by, Some(false));
+        h.run();
+        moved(&h, by);
+        undo(&mut h);
+    }
+    // From the ribbon: the base point, then where it goes (a round length away).
+    let by = dvec2(0.8, 0.6);
+    let count = h.state().project().elements.len();
+    for tool in [Tool::Move, Tool::Copy] {
+        h.state_mut().selection = [seen, hidden].into();
+        h.run();
+        crate::modify::start(h.state_mut(), tool.clone());
+        assert_eq!(h.state().tool, tool);
+        let base = dvec2(3.5, 1.0);
+        for p in [base, base + by] {
+            event(&mut h, p, None);
+            event(&mut h, p, Some(true));
+            event(&mut h, p, Some(false));
+            h.run_steps(30);
+        }
+        if tool == Tool::Move {
+            moved(&h, by);
+            assert_eq!(h.state().tool, Tool::Select);
+        } else {
+            assert_eq!((at(&h, seen), at(&h, hidden)), (a, b));
+            assert_eq!(h.state().project().elements.len(), count + 2);
+        }
+        undo(&mut h);
+    }
+    h.state_mut().set_tool(Tool::Select);
+    h.state_mut().selection = [seen, hidden].into();
+    crate::modify::start(h.state_mut(), Tool::Rotate);
+    assert_eq!((&h.state().tool, &h.state().message), (&Tool::Select, &t!("msg-plan-only")));
+    assert_eq!(h.state().selection.len(), 2);
+}
+
 /// In an elevation a drag moves a window along the view and up, and with
 /// Ctrl a copy of it; what is selected in a plan and not seen stays.
 #[test]

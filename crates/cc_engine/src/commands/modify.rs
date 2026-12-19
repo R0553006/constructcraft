@@ -91,7 +91,7 @@ impl Command for ElementsMove {
 /// Move elements as a view shows them: `delta` runs along the view's own
 /// right and up. In plans that is [`ElementsMove`]. In elevations and
 /// sections the elements of the model go along the view in plan and up or
-/// down in height: walls and columns whole, doors and windows within their
+/// down in height: walls, columns, stairs and sweeps whole, doors and windows within their
 /// wall (never under its base). What a view holds (text notes, dimensions,
 /// detail lines, pictures, imported drawings) moves in that view only. A
 /// dimension tied to elements that stay keeps measuring them: its line
@@ -294,6 +294,18 @@ fn lifted(kind: &ElementKind, dz: f64) -> Option<ElementKind> {
             run.start_offset += dz;
             run.end_offset += dz;
         }
+        ElementKind::Sweep(s) => s.base_offset += dz,
+        // A stair's railing goes up with its stair.
+        ElementKind::Railing(r) if r.stair.is_none() => r.base_offset += dz,
+        ElementKind::Stair(s) => {
+            s.base_offset += dz;
+            top(&mut s.top);
+        }
+        ElementKind::Ramp(r) => {
+            r.base_offset += dz;
+            top(&mut r.top);
+        }
+        ElementKind::Mass(m) => m.base_offset += dz,
         _ => return raised(&kind, false, dz),
     }
     Some(kind)

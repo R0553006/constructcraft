@@ -2176,7 +2176,7 @@ No parameters.
 
 ### `elements_nudge`
 
-*edit* — Move elements as a view shows them: `delta` runs along the view's own right and up. In plans that is [`ElementsMove`]. In elevations and sections the elements of the model go along the view in plan and up or down in height: walls and columns whole, doors and windows within their wall (never under its base). What a view holds (text notes, dimensions, detail lines, pictures, imported drawings) moves in that view only. A dimension tied to elements that stay keeps measuring them: its line moves. Returns the elements `changed`, the pinned ones left (`pinned_skipped`) and those that cannot move this way (`skipped`). With `copy`, the elements stay and copies of them go there instead (`created`); walls take copies of their doors and windows along, and a dimension copied without what it measures is free of it.
+*edit* — Move elements as a view shows them: `delta` runs along the view's own right and up. In plans that is [`ElementsMove`]. In elevations and sections the elements of the model go along the view in plan and up or down in height: walls, columns, stairs and sweeps whole, doors and windows within their wall (never under its base). What a view holds (text notes, dimensions, detail lines, pictures, imported drawings) moves in that view only. A dimension tied to elements that stay keeps measuring them: its line moves. Returns the elements `changed`, the pinned ones left (`pinned_skipped`) and those that cannot move this way (`skipped`). With `copy`, the elements stay and copies of them go there instead (`created`); walls take copies of their doors and windows along, and a dimension copied without what it measures is free of it.
 
 | Parameter | Type | | Description |
 |---|---|---|---|

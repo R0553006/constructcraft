@@ -137,8 +137,9 @@ fn nudge_of(view: ViewId, ids: &[ElementId], delta: DVec2, copy: bool) -> Elemen
 
 /// `ids` dragged by `delta` in an elevation, a section, a legend or a
 /// drafting view: moved as the view shows them, or copied there.
-pub fn dragged(state: &mut AppState, view: ViewId, ids: &[ElementId], delta: DVec2, copy: bool) {
-    let Some(out) = crate::actions::run_command(state, nudge_of(view, ids, delta, copy)) else { return };
+/// Returns the copies, which are selected.
+pub fn dragged(state: &mut AppState, view: ViewId, ids: &[ElementId], delta: DVec2, copy: bool) -> Vec<ElementId> {
+    let Some(out) = crate::actions::run_command(state, nudge_of(view, ids, delta, copy)) else { return Vec::new() };
     let list = |what: &str| -> Vec<ElementId> {
         let ids = out[what].as_array().into_iter().flatten();
         ids.filter_map(serde_json::Value::as_u64).map(ElementId).collect()
@@ -150,8 +151,9 @@ pub fn dragged(state: &mut AppState, view: ViewId, ids: &[ElementId], delta: DVe
         state.message = t!("msg-nudge-fixed");
     }
     if !created.is_empty() {
-        state.selection = created.into_iter().collect();
+        state.selection = created.iter().copied().collect();
     }
+    created
 }
 
 fn elements(state: &mut AppState, view: ViewId, delta: DVec2, mm: DVec2) {

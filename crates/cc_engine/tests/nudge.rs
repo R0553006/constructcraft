@@ -74,6 +74,12 @@ fn elevations_move_along_the_view_and_up() {
     run(&mut s, "elements_nudge", json!({"view": view, "ids": [wall, window], "delta": [0, 0.2]}));
     let (ElementKind::Wall(w), ElementKind::Window(h)) = (kind(&s, wall), kind(&s, window)) else { panic!("kinds") };
     assert!((w.base_offset - 0.2).abs() < 1e-9 && (w.height - 3.0).abs() < 1e-9 && h.sill_height == 0.0);
+    // A gutter goes up and along.
+    let args = json!({"path": [[0, 1], [4, 1]], "base_offset": 2.0});
+    let sweep = id(&run(&mut s, "sweep_create", args));
+    run(&mut s, "elements_nudge", json!({"view": view, "ids": [sweep], "delta": [-0.5, 0.25]}));
+    let ElementKind::Sweep(g) = kind(&s, sweep) else { panic!("a sweep") };
+    assert!((g.base_offset - 2.25).abs() < 1e-9 && g.path[0].distance(DVec2::new(0.5, 1.0)) < 1e-9, "{g:?}");
     // A grid has no height: across it moves, up it does not.
     let grid = id(&run(&mut s, "grid_create", json!({"start": [1, -2], "end": [1, 8], "name": "Q"})));
     let out = run(&mut s, "elements_nudge", json!({"view": view, "ids": [grid], "delta": [0, 1]}));

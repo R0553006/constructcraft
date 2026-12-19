@@ -1963,7 +1963,8 @@ pub fn handle(
             }
         }
         // Outside plans the modify tools edit what the view owns (detail
-        // lines, texts, dimensions), in its drawing coordinates.
+        // lines, texts, dimensions), in its drawing coordinates; in
+        // elevations and sections Move and Copy take the model too.
         (
             Tool::Move
             | Tool::Copy
@@ -1976,7 +1977,7 @@ pub fn handle(
             | Tool::Offset,
             _,
         ) if !is_plan && cc_views::hosts_cad(&view.kind) => {
-            if crate::detail_ui::view_owned(state, &tool) {
+            if crate::detail_ui::view_owned(state, &tool) || crate::modify::as_shown(state, &tool).is_some() {
                 let level = view.level().or_else(|| state.project().levels.first().map(|l| l.id));
                 if let Some(level) = level {
                     crate::modify::handle(ui, resp, painter, state, level, xf, drawing, &tool);
@@ -5332,12 +5333,16 @@ fn select(
                     state.selection = BTreeSet::from([hit]);
                 }
                 // What is still selected from a plan, and not seen here, stays.
-                let seen: BTreeSet<ElementId> = match in_view {
-                    Some(_) => drawing.own_prims().iter().filter_map(|p| p.element()).collect(),
-                    None => BTreeSet::new(),
-                };
-                let here = |id: &ElementId| in_view.is_none() || seen.contains(id);
-                let ids = state.selection.iter().copied().filter(here).collect();
+                let mut ids = state.selection.clone();
+                if in_view.is_some() {
+                    let seen: BTreeSet<ElementId> = drawing.own_prims().iter().filter_map(|p| p.element()).collect();
+                    ids.retain(|id| seen.contains(id));
+                }
+                // A group goes whole, also what of it is not seen.
+                if crate::group_ui::editing(state).is_none() {
+                    ids = state.project().with_groups(ids);
+                }
+                let ids = ids.into_iter().collect();
                 state.interaction.drag = Some(Drag::Move { start: w, ids, copy: ctrl });
             }
             _ => state.interaction.drag = Some(Drag::Box { start: origin }),
