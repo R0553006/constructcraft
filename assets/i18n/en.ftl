@@ -1284,6 +1284,7 @@ msg-pinned = { $count } element(s) pinned
 msg-unpinned = { $count } element(s) unpinned
 msg-pinned-skipped = { $count } pinned element(s) were not changed
 msg-nudged = Moved { $distance }
+msg-turn-fixed = Something in this selection cannot be turned that way here: walls, doors, roofs and the like cannot lean or go upside down
 msg-nudge-fixed = This selection cannot be moved that way here
 msg-pinned-not-deleted = { $count } pinned element(s) were not deleted: clear Pinned in the properties to delete
 action-pin = Pin

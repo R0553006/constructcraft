@@ -1964,7 +1964,8 @@ pub fn handle(
         }
         // Outside plans the modify tools edit what the view owns (detail
         // lines, texts, dimensions), in its drawing coordinates; in
-        // elevations and sections Move and Copy take the model too.
+        // elevations and sections Move, Copy, Array, Rotate and Mirror take
+        // the model too.
         (
             Tool::Move
             | Tool::Copy
@@ -5540,7 +5541,7 @@ fn select(
                     let delta = delta_of(start, raw);
                     if delta.length() > 1e-6 {
                         if let Some(view) = in_view {
-                            crate::nudge::dragged(state, view, &ids, delta, copy);
+                            crate::nudge::dragged(state, view, &ids, delta, u32::from(copy));
                         } else if copy {
                             duplicate(state, &ids, delta);
                         } else {
@@ -5663,6 +5664,7 @@ pub fn rotate_elements(
         angle: angle.to_degrees(),
         center: Some(center.to_array()),
         copy,
+        view: crate::modify::level_view(state).map(|v| cc_engine::Ref::Id(v.0)),
     };
     let Some(out) = crate::actions::run_command(state, command) else { return Vec::new() };
     if copy {
@@ -5683,6 +5685,7 @@ pub fn mirror_elements(state: &mut AppState, ids: &[ElementId], a: DVec2, b: DVe
         axis: Some([a.to_array(), b.to_array()]),
         axis_element: None,
         copy: Some(copy),
+        view: crate::modify::level_view(state).map(|v| cc_engine::Ref::Id(v.0)),
     };
     let Some(out) = crate::actions::run_command(state, command) else { return Vec::new() };
     if copy {

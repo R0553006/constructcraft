@@ -1279,6 +1279,7 @@ msg-pinned = { $count } élément(s) épinglé(s)
 msg-unpinned = { $count } élément(s) désépinglé(s)
 msg-pinned-skipped = { $count } élément(s) épinglé(s) n'ont pas été modifiés
 msg-nudged = Déplacé de { $distance }
+msg-turn-fixed = Un élément de cette sélection ne peut pas être tourné ainsi ici : murs, portes, toits et similaires ne peuvent être ni inclinés ni retournés
 msg-nudge-fixed = Cette sélection ne peut pas être déplacée dans cette direction ici
 msg-pinned-not-deleted = { $count } élément(s) épinglé(s) n'ont pas été supprimés : décochez Épinglé dans les propriétés pour supprimer
 action-pin = Épingler

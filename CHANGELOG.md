@@ -2,6 +2,12 @@
 Newest entries at the top. Bump the version on every merge into construct-craft-dev.
 Tag each entry with its area, e.g. [UI], [Export], [Core].
 
+## 1.38.0 – 2026-12-19
+- [Modify] *Array*, *Mirror* and *Rotate* take elements of the model in elevations and sections too, as the view shows them. An array goes along the view and up or down. Across a plumb line everything is mirrored; *Pick* takes any line drawn there. Straight beams along the view, pipes and conduits turn by any angle (a beam's ends stay cut plumb, and it cannot stand upright); other beams and columns go upside down.
+- [Modify] What cannot lean or go upside down (walls, doors, roofs and the like) is refused with a message, and then nothing of the selection turns.
+- [Fix] Straight beams and strip footings can be mirrored, in plans too: the edit was refused as leaving the model invalid.
+- [Core] `elements_rotate` and `elements_mirror` take `view`, `elements_nudge` takes `count`.
+
 ## 1.37.0 – 2026-12-19
 - [Modify] *Move* and *Copy* take elements of the model in elevations and sections, along the view and up or down. They did nothing there, and kept dragging and the arrow keys from working until Esc. *Rotate*, *Mirror* and *Array*, which still need a plan for the model, now say so and leave the Select tool on.
 - [Modify] Gutters and other sweeps, railings, stairs, ramps and masses go up and down in elevations and sections, by dragging, with the arrow keys and with *Move*.
@@ -161,7 +167,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Text notes are dragged by their parts with the Select tool in every 2D view: a leader's head alone, the text alone with its leaders' heads staying, or by a leader's line the whole note. A selected note shows grips at its leaders' heads and bends. Bar tags are dragged by their leader's head, their text and their leader's line the same way. Heads, bends and texts snap to where the leader is level or upright, and Shift holds a head or a bend there. The line and the head of a text note's leader take the text color of its type, and a bar tag's leader line the ink of its text. A right click on one of a note's several leaders offers to remove it.
-- In elevations, sections, legends and drafting views, a drag with the Select tool moves what it starts on and Ctrl+drag copies it to where the button is let go, as in plans. Elements of the model go along the view and up or down, as with the arrow keys (`elements_nudge`, which takes `copy`), and so do *Move* and *Copy*. Sweeps, railings, stairs, ramps and masses go up and down too. A group is dragged whole, also what of it the view does not show. Ctrl+drag copies a text note or a bar tag without selecting it first.
+- In elevations, sections, legends and drafting views, a drag with the Select tool moves what it starts on and Ctrl+drag copies it to where the button is let go, as in plans. Elements of the model go along the view and up or down, as with the arrow keys (`elements_nudge`, which takes `copy`), and so do *Move*, *Copy* and *Array* (`count`). *Mirror* and *Rotate* work there too, as the view shows the elements (`elements_mirror` and `elements_rotate` take `view`): any element across a plumb line, and straight beams along the view, pipes and conduits by any angle. Sweeps, railings, stairs, ramps and masses go up and down too. A group is dragged whole, also what of it the view does not show. Ctrl+drag copies a text note or a bar tag without selecting it first.
 - On touch screens, a tap or a held finger beside a thin line in a 2D view takes the nearest line within 16 points: elements, section marks, callouts and levels. Trim, Align, Split, Offset, Mirror, Attach Top and the join tools pick lines with the same room. Drags and the mouse keep their precision.
 - On touch screens, two quick taps about the same spot are a double click, and a tap selects elements and section marks in 2D views.
 - On touch screens, a finger held on or just beside a section head opens the head's right-click menu, and a held finger that slips a little no longer starts a drag.

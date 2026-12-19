@@ -63,8 +63,8 @@ pub fn start(state: &mut AppState, tool: Tool) {
         state.message = t!("msg-select-first");
         return;
     }
-    // Outside plans and 3D views, the model is only moved and copied: say so
-    // rather than start a tool that could not go on.
+    // Views that do not show the model as it stands cannot transform it: say
+    // so rather than start a tool that could not go on.
     let flat = state.active_view.and_then(|v| state.project().view(v));
     if flat.is_some_and(|v| !v.is_plan() && cc_views::hosts_cad(&v.kind)) && as_shown(state, &tool).is_none() {
         let owned = |id: &ElementId| state.project().element(*id).is_some_and(|e| e.owner_view().is_some());
@@ -80,10 +80,11 @@ pub fn start(state: &mut AppState, tool: Tool) {
     state.message = crate::i18n::tr(hint_key(&tool));
 }
 
-/// The active elevation or section, where Move and Copy take elements of the
-/// model too: along the view and up or down, as a drag does.
+/// The active elevation or section, where the transform tools take elements
+/// of the model too, as the view shows them.
 pub fn as_shown(state: &AppState, tool: &Tool) -> Option<cc_core::ViewId> {
-    level_view(state).filter(|_| matches!(tool, Tool::Move | Tool::Copy))
+    level_view(state)
+        .filter(|_| matches!(tool, Tool::Move | Tool::Copy | Tool::Array | Tool::Rotate | Tool::Mirror { .. }))
 }
 
 /// Start a pick tool (trim, split, offset, align): it acts on clicked elements.
@@ -245,7 +246,7 @@ pub(crate) fn apply_base_target(state: &mut AppState, tool: &Tool, targets: &BTr
         Tool::Move => {
             match shown {
                 Some(view) => {
-                    crate::nudge::dragged(state, view, &ids, delta, false);
+                    crate::nudge::dragged(state, view, &ids, delta, 0);
                 }
                 None => move_elements(state, &ids, delta),
             }
@@ -253,7 +254,7 @@ pub(crate) fn apply_base_target(state: &mut AppState, tool: &Tool, targets: &BTr
         }
         Tool::Copy => {
             let copies = match shown {
-                Some(view) => crate::nudge::dragged(state, view, &ids, delta, true),
+                Some(view) => crate::nudge::dragged(state, view, &ids, delta, 1),
                 None => crate::tools::copy_elements(state, &ids, delta, 1),
             };
             if copies.is_empty() {
@@ -268,9 +269,12 @@ pub(crate) fn apply_base_target(state: &mut AppState, tool: &Tool, targets: &BTr
             }
         }
         _ => {
-            crate::tools::copy_elements(state, &ids, delta, count - 1);
+            let copies = match shown {
+                Some(view) => crate::nudge::dragged(state, view, &ids, delta, count - 1),
+                None => crate::tools::copy_elements(state, &ids, delta, count - 1),
+            };
             let mut all = ids;
-            all.extend(state.selection.iter().copied());
+            all.extend(copies);
             finish(state, all);
         }
     }
@@ -334,7 +338,8 @@ pub fn apply_rotation(state: &mut AppState, targets: &BTreeSet<ElementId>, cente
     let ids: Vec<ElementId> = targets.iter().copied().collect();
     let copy = state.modify.rotate_copy;
     let result = crate::tools::rotate_elements(state, &ids, center, angle, copy);
-    finish(state, if copy { result } else { ids });
+    // When nothing could be copied, why is in the message.
+    finish(state, if copy && !result.is_empty() { result } else { ids });
 }
 
 /// The line of a model element usable as a mirror axis (walls, grids, beams).
@@ -410,6 +415,13 @@ fn mirror(
             Some(a) if a.distance(s.point) > 1e-6 => Some((a, s.point)),
             Some(_) => None,
         }
+    } else if level_view(state).is_some() {
+        // The line drawn nearest to the pointer, whatever it is of.
+        let tol = 6.0 / xf.scale;
+        align_aim(&resp.ctx, state, drawing, xf, raw, tol, None).and_then(|(_, line, _)| match line.path {
+            Path::Line(a, b) if a.distance(b) > 1e-6 => Some((a, b)),
+            _ => None,
+        })
     } else {
         let axis = |id| axis_of(state, id);
         pick_near(&resp.ctx, drawing, xf, raw, None, |id| axis(id).is_some()).and_then(axis)
@@ -435,7 +447,7 @@ pub(crate) fn apply_mirror(state: &mut AppState, targets: &BTreeSet<ElementId>, 
     let ids: Vec<ElementId> = targets.iter().copied().collect();
     let copy = state.modify.mirror_copy;
     let result = crate::tools::mirror_elements(state, &ids, a, b, copy);
-    finish(state, if copy { result } else { ids });
+    finish(state, if copy && !result.is_empty() { result } else { ids });
 }
 
 /// The location line of spline wall `id`, flattened.

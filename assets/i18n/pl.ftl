@@ -1279,6 +1279,7 @@ msg-pinned = Przypięte elementy: { $count }
 msg-unpinned = Odpięte elementy: { $count }
 msg-pinned-skipped = Niezmienione przypięte elementy: { $count }
 msg-nudged = Przesunięto o { $distance }
+msg-turn-fixed = Czegoś w tym zaznaczeniu nie można tu tak obrócić: ścian, drzwi, dachów i podobnych nie można pochylić ani odwrócić do góry nogami
 msg-nudge-fixed = Tego zaznaczenia nie można tu przesunąć w tym kierunku
 msg-pinned-not-deleted = Nieusunięte przypięte elementy: { $count }. Odznacz Przypięty we właściwościach, aby usunąć
 action-pin = Przypnij

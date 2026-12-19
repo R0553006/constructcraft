@@ -2184,6 +2184,7 @@ No parameters.
 | `ids` | [id, …] | required | Element ids. |
 | `view` | id or name | required | The 2D view (id or name) the directions are of. |
 | `copy` | boolean | optional | Move copies, keeping the originals. |
+| `count` | integer | optional | With `copy`, a linear array of that many copies spaced by `delta` (default 1, at most 1000). |
 
 ### `elements_copy`
 
@@ -2197,7 +2198,7 @@ No parameters.
 
 ### `elements_rotate`
 
-*edit* — Rotate elements by `angle` degrees (counter-clockwise) about `center` (default: the center of their extents); with `copy`, rotated copies.
+*edit* — Rotate elements by `angle` degrees (counter-clockwise) about `center` (default: the center of their extents); with `copy`, rotated copies. With `view`, an elevation or a section, they turn as it shows them, about `center` in its coordinates `[across, elevation]`: straight beams along the view, pipes and conduits by any angle, other beams and columns upside down (180), and what the view holds. Refused when one of them cannot turn so (a wall, a door, a roof).
 
 | Parameter | Type | | Description |
 |---|---|---|---|
@@ -2205,10 +2206,11 @@ No parameters.
 | `ids` | [id, …] | required | Element ids. |
 | `center` | [x, y] | optional | Center of rotation (default: the center of the elements' extents). |
 | `copy` | boolean | optional | Rotate copies, keeping the originals. |
+| `view` | id or name | optional | The 2D view (id or name) to turn them in (default: in plan). |
 
 ### `elements_mirror`
 
-*edit* — Mirror elements across an axis: two points, or the line of a wall, grid, beam or railing (`axis_element`). Copies by default (`copy: false` moves them).
+*edit* — Mirror elements across an axis: two points, or the line of a wall, grid, beam or railing (`axis_element`). Copies by default (`copy: false` moves them). With `view`, an elevation or a section, the `axis` is in its coordinates `[across, elevation]`: across a vertical one any element goes to the other side; a level or sloped one takes what `elements_rotate` turns there.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
@@ -2216,6 +2218,7 @@ No parameters.
 | `axis` | [[x, y], [x, y]] | optional | Two points of the axis. |
 | `axis_element` | integer | optional | Id of an element whose line is the axis. |
 | `copy` | boolean | optional | Keep the originals and mirror copies (default true). |
+| `view` | id or name | optional | The 2D view (id or name) the `axis` is in (default: in plan). |
 
 ### `elements_pin`
 

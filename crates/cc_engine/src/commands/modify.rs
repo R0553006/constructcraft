@@ -112,6 +112,9 @@ pub struct ElementsNudge {
     /// Move copies, keeping the originals.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub copy: bool,
+    /// With `copy`, a linear array of that many copies spaced by `delta` (default 1, at most 1000).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<u32>,
 }
 
 /// Elements sorted by how a move as a view shows them goes.
@@ -175,22 +178,8 @@ impl Shift {
                 changed.insert(id);
             }
         }
-        // These dimensions go with all they measure, which moves apart from
-        // them below: they keep hold of it.
-        let dimensions: Vec<(ElementId, Box<cc_core::Dimension>)> = (self.flat.iter())
-            .filter_map(|id| match &e.project().element(*id)?.kind {
-                ElementKind::Dimension(d) => Some((*id, d.clone())),
-                _ => None,
-            })
-            .collect();
-        changed.extend(e.transform_elements(&self.flat, &PlanTransform::translate(delta)));
-        for (id, mut before) in dimensions {
-            if let Some(ElementKind::Dimension(d)) = e.element_mut(id).map(|x| &mut x.kind) {
-                for (now, was) in d.all_refs_mut().zip(before.all_refs_mut()) {
-                    *now = *was;
-                }
-            }
-        }
+        // The dimensions among these go with all they measure.
+        changed.extend(transform_flat(e, &self.flat, None, &PlanTransform::translate(delta)));
         if self.across != DVec2::ZERO {
             changed.extend(e.transform_elements(&self.plan, &PlanTransform::translate(self.across)));
         }
@@ -198,24 +187,71 @@ impl Shift {
     }
 }
 
-/// Copies of `ids` moved as view `view_id` shows them (see [`ElementsNudge`]).
-fn copy_in_view(s: &mut Session, view_id: cc_core::ViewId, ids: Vec<ElementId>, delta: DVec2) -> Result<Value> {
-    let p = s.project();
+/// Transform what a view holds, in its coordinates. A dimension that goes
+/// with all it measures, which the caller moves apart from it, keeps hold
+/// of it: every one here, or with `moving` those that measure only these.
+fn transform_flat(
+    e: &mut cc_core::EditCtx<'_>,
+    ids: &[ElementId],
+    moving: Option<&BTreeSet<ElementId>>,
+    t: &PlanTransform,
+) -> Vec<ElementId> {
+    let measured = |id: &ElementId, e: &cc_core::EditCtx<'_>| match &e.project().element(*id)?.kind {
+        ElementKind::Dimension(d) => Some((*id, d.clone())),
+        _ => None,
+    };
+    let dimensions: Vec<_> = ids.iter().filter_map(|id| measured(id, e)).collect();
+    let changed = e.transform_elements(ids, t);
+    for (id, mut before) in dimensions {
+        if moving.is_some_and(|moving| tied(&before, moving)) {
+            continue;
+        }
+        if let Some(ElementKind::Dimension(d)) = e.element_mut(id).map(|x| &mut x.kind) {
+            for (now, was) in d.all_refs_mut().zip(before.all_refs_mut()) {
+                *now = *was;
+            }
+        }
+    }
+    changed.into_iter().collect()
+}
+
+/// `ids` without, and then only, the dimensions of view `view_id` that
+/// measure something else: a copy of one would measure what the original
+/// does, and goes free instead.
+fn part_loose(p: &Project, view_id: cc_core::ViewId, ids: Vec<ElementId>) -> (Vec<ElementId>, Vec<ElementId>) {
     let moving: BTreeSet<ElementId> = ids.iter().copied().collect();
-    // A copy would measure what the original does: it goes free instead.
-    let (loose, rest): (Vec<_>, Vec<_>) = ids.into_iter().partition(|id| {
-        p.element(*id).is_some_and(|x| {
+    ids.into_iter().partition(|id| {
+        !p.element(*id).is_some_and(|x| {
             x.owner_view() == Some(view_id) && matches!(&x.kind, ElementKind::Dimension(d) if tied(d, &moving))
         })
-    });
+    })
+}
+
+/// `count` copies of `ids`, each moved by `delta` from the one before as
+/// view `view_id` shows them (see [`ElementsNudge`]).
+fn copy_in_view(
+    s: &mut Session,
+    view_id: cc_core::ViewId,
+    ids: Vec<ElementId>,
+    delta: DVec2,
+    count: u32,
+) -> Result<Value> {
+    let p = s.project();
+    let (rest, loose) = part_loose(p, view_id, ids);
     // What cannot go there is not copied: its copy would lie on it.
     let skipped = Shift::new(p, view_id, &rest, delta).skipped;
     let rest: Vec<_> = rest.into_iter().filter(|id| !skipped.contains(id)).collect();
-    let created = edit(s, t!("tx-copy"), |e| {
-        let mut created = e.copy_elements(&rest, &[PlanTransform::IDENTITY]);
-        Shift::new(e.project(), view_id, &created, delta).apply(e, delta);
-        created.extend(e.copy_elements(&loose, &[PlanTransform::translate(delta)]));
-        Ok(created)
+    let tx = if count > 1 { t!("tx-array") } else { t!("tx-copy") };
+    let created = edit(s, tx, |e| {
+        let mut all = Vec::new();
+        for k in 1..=count {
+            let delta = delta * f64::from(k);
+            let created = e.copy_elements(&rest, &[PlanTransform::IDENTITY]);
+            Shift::new(e.project(), view_id, &created, delta).apply(e, delta);
+            all.extend(created);
+            all.extend(e.copy_elements(&loose, &[PlanTransform::translate(delta)]));
+        }
+        Ok(all)
     })?;
     Ok(json!({ "created": ids_json(&created), "skipped": ids_json(&skipped) }))
 }
@@ -229,7 +265,7 @@ impl Command for ElementsNudge {
         let delta = point(self.delta)?;
         let ids = refs::elements(p, &self.ids)?;
         if self.copy {
-            return copy_in_view(s, view_id, ids, delta);
+            return copy_in_view(s, view_id, ids, delta, self.count.unwrap_or(1).clamp(1, 1000));
         }
         let (free, pinned) = unpinned(p, ids);
         let mut shift = Shift::new(p, view_id, &free, delta);
@@ -311,6 +347,223 @@ fn lifted(kind: &ElementKind, dz: f64) -> Option<ElementKind> {
     Some(kind)
 }
 
+/// A rotation or a mirror as a view shows it, in the view's coordinates.
+struct Turn {
+    view: cc_core::ViewId,
+    /// Where the model is in the view (`None`: it shows none).
+    frame: Option<cc_core::Projection>,
+    t: PlanTransform,
+}
+
+/// How an element goes with a [`Turn`].
+enum Turned {
+    /// The view holds it: transformed in it.
+    Flat,
+    /// Moved or mirrored in plan along the view, and changed to this if given.
+    Plan(Option<ElementKind>),
+    /// Changed to this.
+    Kind(ElementKind),
+}
+
+impl Turn {
+    /// Where plan point `at`, at elevation `z`, goes.
+    fn point(&self, frame: &cc_core::Projection, at: DVec2, z: f64) -> (DVec2, f64) {
+        let from = frame.project(at, z);
+        let to = self.t.apply(from);
+        (at + frame.right * (to.x - from.x), to.y)
+    }
+
+    /// What the turn is in plan, when it keeps vertical lines vertical.
+    fn plan(&self, frame: &cc_core::Projection) -> PlanTransform {
+        let x = self.t.translation.x;
+        if self.t.apply_vector(DVec2::X).x > 0.0 {
+            PlanTransform::translate(frame.right * x)
+        } else {
+            PlanTransform::mirror_across(frame.origin + frame.right * (x * 0.5), frame.right.perp())
+        }
+    }
+
+    /// How element `id` goes when `moving` go; `None` when it cannot: it
+    /// would have to lean or stand on its head and has no way to.
+    fn of(&self, p: &Project, id: ElementId, moving: &BTreeSet<ElementId>) -> Option<Turned> {
+        let element = p.element(id)?;
+        if let Some(owner) = element.owner_view() {
+            return (owner == self.view).then_some(Turned::Flat);
+        }
+        let frame = self.frame.as_ref()?;
+        let up = self.t.apply_vector(DVec2::Y);
+        let level = up.x.abs() < 1e-9;
+        if level && up.y > 0.0 {
+            let rise = self.t.translation.y;
+            let hosted = element.as_hosted().is_some_and(|h| moving.contains(&h.host));
+            if rise.abs() < 1e-9 || hosted {
+                return Some(Turned::Plan(None));
+            }
+            return lifted(&element.kind, rise).map(|kind| Turned::Plan(Some(kind)));
+        }
+        let base = p.level_elevation(element.level);
+        match &element.kind {
+            ElementKind::Beam(b) => self.beam(p, element, b, frame, level),
+            // Their bodies are the same either way up: what spans `lo` to
+            // `hi` spans the mirrored heights.
+            ElementKind::Column(c) if level => {
+                let (lo, hi) = p.column_span(element, c);
+                lifted(&element.kind, self.t.translation.y - lo - hi).map(|kind| Turned::Plan(Some(kind)))
+            }
+            ElementKind::Pipe(run) | ElementKind::Conduit(run) => {
+                let mut run = run.clone();
+                for (at, z) in [(&mut run.start, &mut run.start_offset), (&mut run.end, &mut run.end_offset)] {
+                    let to = self.point(frame, *at, base + *z);
+                    (*at, *z) = (to.0, to.1 - base);
+                }
+                Some(Turned::Kind(match &element.kind {
+                    ElementKind::Pipe(_) => ElementKind::Pipe(run),
+                    _ => ElementKind::Conduit(run),
+                }))
+            }
+            _ => None,
+        }
+    }
+
+    /// A beam leaning or upside down. One along the view turns with its
+    /// ends, its section square to it; another only goes on its head.
+    fn beam(
+        &self,
+        p: &Project,
+        element: &cc_core::Element,
+        b: &cc_core::Beam,
+        frame: &cc_core::Projection,
+        level: bool,
+    ) -> Option<Turned> {
+        use cc_core::BeamVertical::{Bottom, Center, Top};
+        let section = p.element_type(element.type_id).and_then(|t| p.type_section(&t.data));
+        // Whether the section is the same mirrored over: across, and up and down.
+        let same = |flip: DVec2| section.as_ref().is_none_or(|s| symmetric(&s.outline, flip));
+        let over = |v: cc_core::BeamVertical| match v {
+            Top => Bottom,
+            Center => Center,
+            Bottom => Top,
+        };
+        let base = p.level_elevation(element.level);
+        let mut out = b.clone();
+        let run = b.end - b.start;
+        if b.arc().is_some() || run.dot(frame.right.perp()).abs() > 1e-6 * run.length() {
+            let mirrored = self.t.apply_vector(DVec2::X).x < 0.0;
+            if !level || !same(DVec2::new(1.0, -1.0)) || (mirrored && !same(DVec2::new(-1.0, 1.0))) {
+                return None;
+            }
+            let sum = self.t.translation.y - 2.0 * base;
+            out.top_offset = sum - b.top_offset;
+            out.end_offset = b.end_offset.map(|end| sum - end);
+            out.vertical = over(b.vertical);
+            return Some(Turned::Plan(Some(ElementKind::Beam(out))));
+        }
+        let (a, za) = self.point(frame, b.start, base + b.top_offset);
+        let (c, zc) = self.point(frame, b.end, base + b.end_offset.unwrap_or(b.top_offset));
+        // Plumb, it would be a column.
+        if a.distance(c) < 0.01 * b.true_length() {
+            return None;
+        }
+        (out.start, out.end) = (a, c);
+        let (mut from, mut to) = (za - base, zc - base);
+        // It keeps running the way it did, and so its sides.
+        if (c - a).dot(run) < 0.0 {
+            (out.start, out.end) = (c, a);
+            (from, to) = (to, from);
+            (out.join_start, out.join_end) = (b.join_end, b.join_start);
+        }
+        out.top_offset = from;
+        out.end_offset = ((to - from).abs() > 1e-9).then_some(to);
+        let along = DVec2::new(run.dot(frame.right), b.rise());
+        let up = if along.x > 0.0 { along.perp() } else { -along.perp() };
+        if self.t.apply_vector(up).y < 0.0 {
+            if !same(DVec2::new(1.0, -1.0)) {
+                return None;
+            }
+            out.vertical = over(b.vertical);
+        }
+        Some(Turned::Kind(ElementKind::Beam(out)))
+    }
+
+    /// Turns `ids`; returns what changed.
+    fn apply(&self, e: &mut cc_core::EditCtx<'_>, ids: &[ElementId]) -> BTreeSet<ElementId> {
+        let moving: BTreeSet<ElementId> = ids.iter().copied().collect();
+        let (mut flat, mut plan, mut kinds) = (Vec::new(), Vec::new(), Vec::new());
+        for id in ids.iter().copied() {
+            match self.of(e.project(), id, &moving) {
+                Some(Turned::Flat) => flat.push(id),
+                Some(Turned::Plan(kind)) => {
+                    plan.push(id);
+                    kinds.extend(kind.map(|k| (id, k)));
+                }
+                Some(Turned::Kind(kind)) => kinds.push((id, kind)),
+                None => {}
+            }
+        }
+        let mut changed = BTreeSet::new();
+        for (id, kind) in kinds {
+            if let Some(element) = e.element_mut(id) {
+                element.kind = kind;
+                changed.insert(id);
+            }
+        }
+        changed.extend(transform_flat(e, &flat, Some(&moving), &self.t));
+        if let Some(frame) = &self.frame {
+            changed.extend(e.transform_elements(&plan, &self.plan(frame)));
+        }
+        changed
+    }
+}
+
+/// Whether a section's outline is the same with its coordinates times
+/// `flip` (1 or -1 each) about the middle of its box.
+fn symmetric(outline: &cc_core::SectionOutline, flip: DVec2) -> bool {
+    let (lo, hi) = outline.bbox();
+    let middle = (lo + hi) * 0.5;
+    let points: Vec<DVec2> = outline.outer.iter().chain(outline.holes.iter().flatten()).copied().collect();
+    points.iter().all(|p| {
+        let over = middle + (*p - middle) * flip;
+        points.iter().any(|q| q.distance(over) < 1e-5)
+    })
+}
+
+/// Transform `ids` by `t` as view `view` shows them, or copies of them. All
+/// go or, when one cannot, none.
+fn turn_in_view(
+    s: &mut Session,
+    view: &refs::Ref,
+    ids: &[u64],
+    t: PlanTransform,
+    copies: bool,
+    tx: String,
+) -> Result<Value> {
+    let p = s.project();
+    let view_id = refs::view(p, view)?;
+    let view = p.view(view_id).ok_or_else(|| EngineError::not_found("view"))?;
+    if view.is_plan() {
+        return if copies { copy(s, ids, &[t], tx) } else { transform(s, ids, t, tx) };
+    }
+    let turn = Turn { view: view_id, frame: view.projection(), t };
+    let ids = refs::elements(p, ids)?;
+    let (ids, pinned) = if copies { (ids, Vec::new()) } else { unpinned(p, ids) };
+    let moving: BTreeSet<ElementId> = ids.iter().copied().collect();
+    if !ids.iter().all(|id| turn.of(p, *id, &moving).is_some()) {
+        return Err(EngineError::rejected(t!("msg-turn-fixed")));
+    }
+    if copies {
+        let (rest, loose) = part_loose(p, view_id, ids);
+        let created = edit(s, tx, |e| {
+            let mut created = e.copy_elements(&rest, &[PlanTransform::IDENTITY]);
+            turn.apply(e, &created);
+            created.extend(e.copy_elements(&loose, &[t]));
+            Ok(created)
+        })?;
+        return Ok(json!({ "created": ids_json(&created) }));
+    }
+    let changed = edit(s, tx, |e| Ok(turn.apply(e, &ids).into_iter().collect::<Vec<_>>()))?;
+    Ok(json!({ "changed": ids_json(&changed), "pinned_skipped": ids_json(&pinned) }))
+}
+
 /// Copy elements by `delta`; with `count` > 1, a linear array of that many
 /// copies spaced by `delta`.
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
@@ -345,6 +598,11 @@ fn center_of(s: &mut Session, ids: &[ElementId]) -> Option<DVec2> {
 
 /// Rotate elements by `angle` degrees (counter-clockwise) about `center`
 /// (default: the center of their extents); with `copy`, rotated copies.
+/// With `view`, an elevation or a section, they turn as it shows them, about
+/// `center` in its coordinates `[across, elevation]`: straight beams along
+/// the view, pipes and conduits by any angle, other beams and columns
+/// upside down (180), and what the view holds. Refused when one of them
+/// cannot turn so (a wall, a door, a roof).
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ElementsRotate {
@@ -358,6 +616,9 @@ pub struct ElementsRotate {
     /// Rotate copies, keeping the originals.
     #[serde(default)]
     pub copy: bool,
+    /// The 2D view (id or name) to turn them in (default: in plan).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<refs::Ref>,
 }
 
 impl Command for ElementsRotate {
@@ -367,15 +628,22 @@ impl Command for ElementsRotate {
         let ids = refs::elements(s.project(), &self.ids)?;
         let center = match self.center {
             Some(c) => point(c)?,
+            None if self.view.is_some() => return Err(EngineError::invalid("give a center in the view")),
             None => center_of(s, &ids).ok_or_else(|| EngineError::invalid("give a center"))?,
         };
         let t = PlanTransform::rotate_about(center, finite(self.angle, "angle")?.to_radians());
+        if let Some(view) = &self.view {
+            return turn_in_view(s, view, &self.ids, t, self.copy, t!("tx-rotate"));
+        }
         if self.copy { copy(s, &self.ids, &[t], t!("tx-rotate")) } else { transform(s, &self.ids, t, t!("tx-rotate")) }
     }
 }
 
 /// Mirror elements across an axis: two points, or the line of a wall, grid,
 /// beam or railing (`axis_element`). Copies by default (`copy: false` moves them).
+/// With `view`, an elevation or a section, the `axis` is in its coordinates
+/// `[across, elevation]`: across a vertical one any element goes to the other
+/// side; a level or sloped one takes what `elements_rotate` turns there.
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ElementsMirror {
@@ -390,6 +658,9 @@ pub struct ElementsMirror {
     /// Keep the originals and mirror copies (default true).
     #[serde(default)]
     pub copy: Option<bool>,
+    /// The 2D view (id or name) the `axis` is in (default: in plan).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<refs::Ref>,
 }
 
 impl Command for ElementsMirror {
@@ -399,6 +670,7 @@ impl Command for ElementsMirror {
         let p = s.project();
         let (a, b) = match (self.axis, self.axis_element) {
             (Some([a, b]), _) => (point(a)?, point(b)?),
+            (None, Some(_)) if self.view.is_some() => return Err(EngineError::invalid("give an axis in the view")),
             (None, Some(id)) => {
                 let e = p.element(refs::element(p, id)?).ok_or_else(|| EngineError::not_found("element"))?;
                 match &e.kind {
@@ -414,6 +686,9 @@ impl Command for ElementsMirror {
             return Err(EngineError::invalid("the axis has no length"));
         }
         let t = PlanTransform::mirror_across(a, b - a);
+        if let Some(view) = &self.view {
+            return turn_in_view(s, view, &self.ids, t, self.copy.unwrap_or(true), t!("tx-mirror"));
+        }
         if self.copy.unwrap_or(true) {
             copy(s, &self.ids, &[t], t!("tx-mirror"))
         } else {

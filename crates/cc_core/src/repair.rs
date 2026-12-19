@@ -741,7 +741,8 @@ impl Project {
             } else {
                 bulge.clamp(-crate::arc::MAX_BULGE, crate::arc::MAX_BULGE)
             };
-            if fixed.to_bits() != bulge.to_bits() {
+            // (A mirrored straight line has a bulge of -0, as good as 0.)
+            if fixed != *bulge {
                 *bulge = fixed;
                 repairs += 1;
             }

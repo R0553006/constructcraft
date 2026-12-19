@@ -12466,8 +12466,8 @@ fn ctrl_and_a_drag_copies_in_every_2d_view() {
 }
 
 /// In a section a group goes whole when one of it is dragged, selected before
-/// or not, also what the view does not show; *Move* and *Copy* take the model
-/// there, and *Rotate* says it does not instead of holding the pointer.
+/// or not, also what the view does not show; *Move*, *Copy*, *Array*,
+/// *Mirror* and *Rotate* take the model there, and say what cannot turn.
 #[test]
 fn groups_and_the_move_tool_take_the_model_in_a_section() {
     use crate::tools::Tool;
@@ -12542,12 +12542,15 @@ fn groups_and_the_move_tool_take_the_model_in_a_section() {
     // From the ribbon: the base point, then where it goes (a round length away).
     let by = dvec2(0.8, 0.6);
     let count = h.state().project().elements.len();
-    for tool in [Tool::Move, Tool::Copy] {
+    let mirror = Tool::Mirror { draw: true };
+    for tool in [Tool::Move, Tool::Copy, Tool::Array, mirror.clone(), Tool::Rotate] {
         h.state_mut().selection = [seen, hidden].into();
         h.run();
         crate::modify::start(h.state_mut(), tool.clone());
         assert_eq!(h.state().tool, tool);
         let base = dvec2(3.5, 1.0);
+        // The mirror's axis is plumb; the walls cannot lean.
+        let by = if tool == mirror { dvec2(0.0, 1.0) } else { by };
         for p in [base, base + by] {
             event(&mut h, p, None);
             event(&mut h, p, Some(true));
@@ -12557,17 +12560,45 @@ fn groups_and_the_move_tool_take_the_model_in_a_section() {
         if tool == Tool::Move {
             moved(&h, by);
             assert_eq!(h.state().tool, Tool::Select);
+        } else if tool == Tool::Rotate {
+            assert_eq!((&h.state().tool, &h.state().message), (&Tool::Select, &t!("msg-turn-fixed")));
+            assert_eq!((at(&h, seen), at(&h, hidden), h.state().selection.len()), (a, b, 2));
+            continue;
         } else {
             assert_eq!((at(&h, seen), at(&h, hidden)), (a, b));
-            assert_eq!(h.state().project().elements.len(), count + 2);
+            // An array of three has two copies of both.
+            let copies = if tool == Tool::Array { 4 } else { 2 };
+            assert_eq!(h.state().project().elements.len(), count + copies, "{tool:?}");
         }
         undo(&mut h);
     }
+    // Mirrored across a line picked: the plumb end of the wall seen.
+    let drawing = h.state_mut().drawing(view).unwrap();
+    let end = |p: &cc_views::Prim| match p {
+        cc_views::Prim::Line { a, b, element: Some(e), .. } if *e == seen && (a.x - b.x).abs() < 1e-6 => {
+            Some(a.lerp(*b, 0.4))
+        }
+        _ => None,
+    };
+    let end = drawing.prims.iter().find_map(end).unwrap();
     h.state_mut().set_tool(Tool::Select);
     h.state_mut().selection = [seen, hidden].into();
-    crate::modify::start(h.state_mut(), Tool::Rotate);
-    assert_eq!((&h.state().tool, &h.state().message), (&Tool::Select, &t!("msg-plan-only")));
-    assert_eq!(h.state().selection.len(), 2);
+    h.state_mut().modify.mirror_copy = false;
+    crate::modify::start(h.state_mut(), Tool::Mirror { draw: false });
+    for pressed in [None, Some(true), Some(false)] {
+        event(&mut h, end, pressed);
+    }
+    h.run();
+    let ElementKind::Wall(w) = &h.state().project().element(seen).unwrap().kind else { panic!("a wall") };
+    let (p, q) = (w.start.dot(right), w.end.dot(right));
+    // It lies on the other side of that end, its ends maybe swapped.
+    let far = if (p - end.x).abs() < 1e-6 { q } else { p };
+    let was = drawing.prims.iter().filter(|x| x.element() == Some(seen)).filter_map(|x| match x {
+        cc_views::Prim::Line { a, .. } => Some(a.x),
+        _ => None,
+    });
+    let was = was.max_by(|a, b| (a - end.x).abs().total_cmp(&(b - end.x).abs())).unwrap();
+    assert!((far - (2.0 * end.x - was)).abs() < 1e-6 && (far - end.x).abs() > 2.9, "{p} {q} {end:?}");
 }
 
 /// In an elevation a drag moves a window along the view and up, and with

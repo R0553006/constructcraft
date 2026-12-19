@@ -1284,6 +1284,7 @@ msg-pinned = 已锁定 { $count } 个图元
 msg-unpinned = 已解锁 { $count } 个图元
 msg-pinned-skipped = { $count } 个已锁定的图元未被更改
 msg-nudged = 已移动 { $distance }
+msg-turn-fixed = 所选内容中有对象无法在此处这样旋转：墙、门、屋顶等不能倾斜或上下颠倒
 msg-nudge-fixed = 此处无法沿该方向移动所选内容
 msg-pinned-not-deleted = { $count } 个已锁定的图元未被删除：在属性中取消“锁定”后即可删除
 action-pin = 锁定

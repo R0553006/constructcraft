@@ -1284,6 +1284,7 @@ msg-pinned = { $count } elemento(s) fixado(s)
 msg-unpinned = { $count } elemento(s) liberado(s)
 msg-pinned-skipped = { $count } elemento(s) fixado(s) não foram alterados
 msg-nudged = Movido { $distance }
+msg-turn-fixed = Algo nesta seleção não pode ser girado assim aqui: paredes, portas, telhados e similares não podem ser inclinados nem virados de cabeça para baixo
 msg-nudge-fixed = Esta seleção não pode ser movida nessa direção aqui
 msg-pinned-not-deleted = { $count } elemento(s) fixado(s) não foram excluídos: desmarque Fixado nas propriedades para excluir
 action-pin = Fixar

@@ -131,15 +131,22 @@ pub fn canvas(ui: &Ui, state: &mut AppState, view: &View, xf: &Xf, drawing: &Dra
     }
 }
 
-fn nudge_of(view: ViewId, ids: &[ElementId], delta: DVec2, copy: bool) -> ElementsNudge {
-    ElementsNudge { view: Ref::Id(view.0), ids: ids.iter().map(|id| id.0).collect(), delta: delta.to_array(), copy }
+fn nudge_of(view: ViewId, ids: &[ElementId], delta: DVec2, copies: u32) -> ElementsNudge {
+    ElementsNudge {
+        view: Ref::Id(view.0),
+        ids: ids.iter().map(|id| id.0).collect(),
+        delta: delta.to_array(),
+        copy: copies > 0,
+        count: (copies > 1).then_some(copies),
+    }
 }
 
 /// `ids` dragged by `delta` in an elevation, a section, a legend or a
-/// drafting view: moved as the view shows them, or copied there.
-/// Returns the copies, which are selected.
-pub fn dragged(state: &mut AppState, view: ViewId, ids: &[ElementId], delta: DVec2, copy: bool) -> Vec<ElementId> {
-    let Some(out) = crate::actions::run_command(state, nudge_of(view, ids, delta, copy)) else { return Vec::new() };
+/// drafting view: moved as the view shows them or, with `copies`, so many
+/// copied there, each `delta` from the one before. Returns the copies, which
+/// are selected.
+pub fn dragged(state: &mut AppState, view: ViewId, ids: &[ElementId], delta: DVec2, copies: u32) -> Vec<ElementId> {
+    let Some(out) = crate::actions::run_command(state, nudge_of(view, ids, delta, copies)) else { return Vec::new() };
     let list = |what: &str| -> Vec<ElementId> {
         let ids = out[what].as_array().into_iter().flatten();
         ids.filter_map(serde_json::Value::as_u64).map(ElementId).collect()
@@ -159,7 +166,7 @@ pub fn dragged(state: &mut AppState, view: ViewId, ids: &[ElementId], delta: DVe
 fn elements(state: &mut AppState, view: ViewId, delta: DVec2, mm: DVec2) {
     let ids: Vec<ElementId> = state.selection.iter().copied().collect();
     let key = crate::properties::key(("nudge", view, &ids));
-    let command = nudge_of(view, &ids, delta, false);
+    let command = nudge_of(view, &ids, delta, 0);
     match state.session.run_merged(key, command) {
         Ok(out) => {
             let count = |what: &str| out[what].as_array().map_or(0, Vec::len);

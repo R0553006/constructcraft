@@ -1279,6 +1279,7 @@ msg-pinned = 已固定 { $count } 個元素
 msg-unpinned = 已解除固定 { $count } 個元素
 msg-pinned-skipped = { $count } 個已固定的元素未變更
 msg-nudged = 已移動 { $distance }
+msg-turn-fixed = 所選內容中有物件無法在此處這樣旋轉：牆、門、屋頂等不能傾斜或上下顛倒
 msg-nudge-fixed = 此處無法沿該方向移動所選內容
 msg-pinned-not-deleted = { $count } 個已固定的元素未刪除：在屬性中取消「固定」即可刪除
 action-pin = 固定
