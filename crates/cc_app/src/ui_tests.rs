@@ -12699,6 +12699,20 @@ fn trims_split_and_offset_take_the_model_in_an_elevation() {
     near(ends(&h, beam), (-4.0, 0.0, 2.0));
     near(ends(&h, newest(&h)), (-4.0, 0.0, 2.5));
     undo(&mut h);
+    // The end nearest to the click joins no more, and then does again.
+    let joins = |h: &Harness<'static, AppState>| match &h.state().project().element(beam).unwrap().kind {
+        ElementKind::Beam(b) => (b.join_start, b.join_end),
+        other => panic!("{other:?}"),
+    };
+    crate::modify::start_pick(h.state_mut(), Tool::ToggleJoin);
+    for (x, expected) in [(-3.0, (false, true)), (-1.0, (false, false)), (-3.0, (true, false)), (-1.0, (true, true))] {
+        click(&mut h, dvec2(x, 2.0));
+        assert_eq!((joins(&h), &h.state().tool), (expected, &Tool::ToggleJoin));
+    }
+    // A column has no end that joins.
+    click(&mut h, dvec2(face.x, 1.0));
+    assert_eq!(h.state().message, t!("msg-join-view"));
+    crate::modify::start_pick(h.state_mut(), Tool::Offset);
     // A floor has no line to offset.
     let (lo, hi) = bounds(&mut h, floor);
     let count = h.state().project().elements.len();

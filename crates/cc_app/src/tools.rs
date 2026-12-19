@@ -1956,8 +1956,8 @@ pub fn handle(
         (Tool::DetailComponent { type_id }, _) if cc_views::hosts_cad(&view.kind) => {
             crate::detail_component_ui::tool(ui, resp, painter, state, view, *type_id, xf);
         }
-        // Align works by what elevations and sections draw.
-        (Tool::Align, _) if crate::modify::level_view(state).is_some() => {
+        // Align and joins work by what elevations and sections draw.
+        (Tool::Align | Tool::ToggleJoin, _) if crate::modify::level_view(state).is_some() => {
             if let Some(level) = state.project().levels.first().map(|l| l.id) {
                 crate::modify::handle(ui, resp, painter, state, level, xf, drawing, &tool);
             }

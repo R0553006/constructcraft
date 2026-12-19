@@ -1280,6 +1280,7 @@ msg-unpinned = { $count } elemento(s) liberado(s)
 msg-pinned-skipped = { $count } elemento(s) fijado(s) no se modificaron
 msg-nudged = Movido { $distance }
 msg-turn-fixed = Algo de esta selección no se puede girar así aquí: muros, puertas, cubiertas y similares no se pueden inclinar ni poner boca abajo
+msg-join-view = Aquí solo se pueden elegir extremos de muros y vigas visibles en esta vista. Inténtelo en una planta.
 msg-view-line = Este elemento no se puede recortar, dividir ni desfasar así en esta vista. Inténtelo en una planta.
 msg-nudge-fixed = Esta selección no se puede mover en esa dirección aquí
 msg-pinned-not-deleted = { $count } elemento(s) fijado(s) no se eliminaron: desmarque Fijado en las propiedades para eliminar

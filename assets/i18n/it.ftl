@@ -1280,6 +1280,7 @@ msg-unpinned = { $count } elementi sbloccati
 msg-pinned-skipped = { $count } elementi bloccati non sono stati modificati
 msg-nudged = Spostato di { $distance }
 msg-turn-fixed = Qualcosa in questa selezione non può essere ruotato così qui: muri, porte, tetti e simili non possono inclinarsi né capovolgersi
+msg-join-view = Qui si possono scegliere solo le estremità di muri e travi visibili in questa vista. Prova in una pianta.
 msg-view-line = Questo elemento non può essere tagliato, diviso o sfalsato così in questa vista. Prova in una pianta.
 msg-nudge-fixed = Questa selezione non può essere spostata in quella direzione qui
 msg-pinned-not-deleted = { $count } elementi bloccati non sono stati eliminati: deseleziona Bloccato nelle proprietà per eliminarli

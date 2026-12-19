@@ -1280,6 +1280,7 @@ msg-unpinned = Odpięte elementy: { $count }
 msg-pinned-skipped = Niezmienione przypięte elementy: { $count }
 msg-nudged = Przesunięto o { $distance }
 msg-turn-fixed = Czegoś w tym zaznaczeniu nie można tu tak obrócić: ścian, drzwi, dachów i podobnych nie można pochylić ani odwrócić do góry nogami
+msg-join-view = Można tu wybrać tylko końce ścian i belek widoczne w tym widoku. Spróbuj na rzucie.
 msg-view-line = Tego elementu nie można tak uciąć, podzielić ani odsunąć w tym widoku. Spróbuj na rzucie.
 msg-nudge-fixed = Tego zaznaczenia nie można tu przesunąć w tym kierunku
 msg-pinned-not-deleted = Nieusunięte przypięte elementy: { $count }. Odznacz Przypięty we właściwościach, aby usunąć

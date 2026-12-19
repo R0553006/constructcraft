@@ -2,6 +2,9 @@
 Newest entries at the top. Bump the version on every merge into construct-craft-dev.
 Tag each entry with its area, e.g. [UI], [Export], [Core].
 
+## 1.40.0 – 2026-12-19
+- [Modify] *Allow/Disallow Join* works in elevations and sections too: it takes the wall or beam end nearest to the click, ringed under the pointer. Of a wall or beam seen end on it takes the end that faces the view; where a section cuts through it, neither end is seen and the status bar says so.
+
 ## 1.39.0 – 2026-12-19
 - [Modify] *Trim/Extend to Corner*, *Trim/Extend*, *Split* and *Offset* take elements of the model in elevations and sections too: straight beams, columns, walls, pipes, conduits, cable trays and straight gutters or other sweeps. They only took detail lines there.
 - [Modify] *Trim/Extend* goes to any line drawn in the view: a column up to a beam's underside, a beam to a column's face along its slope, a wall lower to a level line or longer to a plumb one.
@@ -173,6 +176,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- *Allow/Disallow Join* picks wall and beam ends in elevations and sections, as in plans.
 - *Trim/Extend to Corner*, *Trim/Extend*, *Split* and *Offset* take straight beams, columns, walls, pipes, conduits, cable trays and straight sweeps in elevations and sections, where they only took detail lines. *Trim/Extend* goes to any line drawn there, such as a beam's underside or a column's face. Commands `trim_corner`, `trim_extend`, `element_split` and `element_offset` take `view`.
 - Text notes are dragged by their parts with the Select tool in every 2D view: a leader's head alone, the text alone with its leaders' heads staying, or by a leader's line the whole note. A selected note shows grips at its leaders' heads and bends. Bar tags are dragged by their leader's head, their text and their leader's line the same way. Heads, bends and texts snap to where the leader is level or upright, and Shift holds a head or a bend there. The line and the head of a text note's leader take the text color of its type, and a bar tag's leader line the ink of its text. A right click on one of a note's several leaders offers to remove it.
 - In elevations, sections, legends and drafting views, a drag with the Select tool moves what it starts on and Ctrl+drag copies it to where the button is let go, as in plans. Elements of the model go along the view and up or down, as with the arrow keys (`elements_nudge`, which takes `copy`), and so do *Move*, *Copy* and *Array* (`count`). *Mirror* and *Rotate* work there too, as the view shows the elements (`elements_mirror` and `elements_rotate` take `view`): any element across a plumb line, and straight beams along the view, pipes and conduits by any angle. Sweeps, railings, stairs, ramps and masses go up and down too. A group is dragged whole, also what of it the view does not show. Ctrl+drag copies a text note or a bar tag without selecting it first.

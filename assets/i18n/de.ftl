@@ -1280,6 +1280,7 @@ msg-unpinned = { $count } Bauteil(e) gelöst
 msg-pinned-skipped = { $count } fixierte(s) Bauteil(e) wurde(n) nicht geändert
 msg-nudged = Um { $distance } verschoben
 msg-turn-fixed = Etwas in dieser Auswahl kann in dieser Ansicht nicht so gedreht werden: Wände, Türen, Dächer und Ähnliches können weder geneigt noch auf den Kopf gestellt werden
+msg-join-view = Hier lassen sich nur Wand- und Trägerenden wählen, die in dieser Ansicht zu sehen sind. Versuchen Sie es in einem Grundriss.
 msg-view-line = Dieses Bauteil kann in dieser Ansicht nicht so gestutzt, geteilt oder versetzt werden. Versuchen Sie es in einem Grundriss.
 msg-nudge-fixed = Diese Auswahl lässt sich hier nicht in diese Richtung verschieben
 msg-pinned-not-deleted = { $count } fixierte(s) Bauteil(e) wurde(n) nicht gelöscht: Fixiert in den Eigenschaften abwählen, um zu löschen

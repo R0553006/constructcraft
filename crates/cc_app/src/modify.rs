@@ -932,8 +932,9 @@ pub fn unjoin_roofs(state: &mut AppState) {
     state.session.doc.squash_since(depth, t!("tx-roof-unjoin"));
 }
 
-/// Trim/extend, split and offset in elevation or section `view`: elements of
-/// the model by the lines drawn there, and the detail lines it holds.
+/// Trim/extend, split, offset and allowing joins in elevation or section
+/// `view`: elements of the model by the lines drawn there, and the detail
+/// lines it holds.
 fn view_tool(
     resp: &Response,
     painter: &Painter,
@@ -970,6 +971,9 @@ fn view_tool(
     let distance = state.modify.offset;
     let p = state.project();
     let takes = |id: ElementId| {
+        if *tool == Tool::ToggleJoin {
+            return view_lines::join_end(p, view, id, raw).is_some();
+        }
         is_detail(state, id)
             || match tool {
                 Tool::TrimCorner | Tool::TrimExtend => view_lines::trims(p, frame, id, *tool == Tool::TrimCorner),
@@ -988,7 +992,7 @@ fn view_tool(
     paint_ghost(painter, xf, drawing, &lit, &PlanTransform::IDENTITY);
     let Some(id) = hovered else {
         if clicked && !hits.is_empty() {
-            state.message = t!("msg-view-line");
+            state.message = if *tool == Tool::ToggleJoin { t!("msg-join-view") } else { t!("msg-view-line") };
         }
         return;
     };
@@ -1022,6 +1026,10 @@ fn view_tool(
                 report(state, cmd::ElementOffset { id: id.0, distance, view: in_view, toward });
             }
         }
+        Tool::ToggleJoin => {
+            let Some((at_start, at)) = view_lines::join_end(state.project(), view, id, raw) else { return };
+            join_at(painter, xf, state, id, at_start, at, clicked);
+        }
         _ if !clicked || Some(id) == first => {}
         _ => {
             let (Some(a), Some(pick_a)) = (first, first_pick) else {
@@ -1046,9 +1054,24 @@ fn view_tool(
     }
 }
 
+/// Allow/Disallow Join at one end of wall or beam `id`, drawn at `at`: it is
+/// ringed, and a click changes whether it joins.
+fn join_at(painter: &Painter, xf: &Xf, state: &mut AppState, id: ElementId, at_start: bool, at: DVec2, clicked: bool) {
+    painter.circle_stroke(xf.to_screen(at), 7.0, Stroke::new(2.0, PREVIEW));
+    let joined = match state.project().element(id).map(|e| &e.kind) {
+        Some(ElementKind::Wall(w)) => Some(if at_start { w.join_start } else { w.join_end }),
+        Some(ElementKind::Beam(b)) => Some(if at_start { b.join_start } else { b.join_end }),
+        _ => None,
+    };
+    if clicked && let Some(joined) = joined {
+        let end = if at_start { "start" } else { "end" };
+        report(state, cmd::WallJoin { id: id.0, end: end.into(), joined: !joined });
+    }
+}
+
 /// Trim/extend to corner or to a reference, split, offset and align.
 fn pick_tool(resp: &Response, painter: &Painter, state: &mut AppState, xf: &Xf, drawing: &Drawing2D, tool: &Tool) {
-    if matches!(tool, Tool::TrimCorner | Tool::TrimExtend | Tool::Split | Tool::Offset)
+    if matches!(tool, Tool::TrimCorner | Tool::TrimExtend | Tool::Split | Tool::Offset | Tool::ToggleJoin)
         && let Some(view) = level_view(state)
     {
         view_tool(resp, painter, state, xf, drawing, tool, view);
@@ -1177,17 +1200,7 @@ fn pick_tool(resp: &Response, painter: &Painter, state: &mut AppState, xf: &Xf, 
         Tool::ToggleJoin => {
             let Some((id, (a, b))) = hovered else { return };
             let at_start = raw.distance(a) <= raw.distance(b);
-            let end = if at_start { a } else { b };
-            painter.circle_stroke(xf.to_screen(end), 7.0, Stroke::new(2.0, PREVIEW));
-            let joined = match state.project().element(id).map(|e| &e.kind) {
-                Some(ElementKind::Wall(w)) => Some(if at_start { w.join_start } else { w.join_end }),
-                Some(ElementKind::Beam(b)) => Some(if at_start { b.join_start } else { b.join_end }),
-                _ => None,
-            };
-            if clicked && let Some(joined) = joined {
-                let end = if at_start { "start" } else { "end" };
-                report(state, cmd::WallJoin { id: id.0, end: end.into(), joined: !joined });
-            }
+            join_at(painter, xf, state, id, at_start, if at_start { a } else { b }, clicked);
         }
         Tool::Offset => {
             let Some((id, (a, b))) = hovered else { return };

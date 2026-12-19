@@ -1,7 +1,8 @@
 //! Trim, extend, split and offset in an elevation or a section: a linear
 //! element of the model is taken by its line as the view shows it (a
 //! [`Strand`]), edited there as a sketch curve, and the part left is put
-//! back on the element. The app previews with the same functions.
+//! back on the element. The app previews with the same functions, and picks
+//! the end of a wall or beam that joins with [`join_end`].
 
 use super::modify::{MIN_ALIGNED_HEIGHT, level, lifted, raised, upright};
 use super::{created, edit};
@@ -390,6 +391,34 @@ pub fn split_point(p: &Project, frame: Projection, id: ElementId, at: DVec2) -> 
     let t = strand.share(at).clamp(0.0, 1.0);
     let (a, b) = strand.ends();
     Some((a + (b - a) * t, (b - a).try_normalize()?, strand.length() * t))
+}
+
+/// The end of wall or beam `id` that point `at` of elevation or section `view` is nearest to:
+/// whether it is the start, and where the view shows it (a wall's at the height of `at`). Seen
+/// end on, it is the end that faces the view; `None` when a section cuts that end off, for
+/// then neither is seen.
+pub fn join_end(p: &Project, view: ViewId, id: ElementId, at: DVec2) -> Option<(bool, DVec2)> {
+    let view = p.view(view)?;
+    let frame = view.projection()?;
+    let element = p.element(id)?;
+    let base = p.level_elevation(element.level);
+    let ends = match &element.kind {
+        ElementKind::Wall(w) => {
+            let z = at.y.clamp(p.wall_base_z(element, w), p.wall_top_z(element, w));
+            [(w.start, z), (w.end, z)]
+        }
+        ElementKind::Beam(b) => [(b.start, base + b.top_offset), (b.end, base + b.end_offset.unwrap_or(b.top_offset))],
+        _ => return None,
+    };
+    let [start, end] = ends.map(|(q, z)| frame.project(q, z));
+    if (start.x - end.x).abs() >= (0.01 * ends[0].0.distance(ends[1].0)).max(1e-6) {
+        let at_start = at.distance(start) <= at.distance(end);
+        return Some((at_start, if at_start { start } else { end }));
+    }
+    // How far each end is along the look.
+    let [a, b] = ends.map(|(q, _)| (q - frame.origin).dot(frame.right.perp()));
+    let open = matches!(view.kind, cc_core::ViewKind::Elevation { .. });
+    (open || a.min(b) >= -1e-6).then_some(if a <= b { (true, start) } else { (false, end) })
 }
 
 /// How far across a view and up a copy of element `id` goes that is offset by `distance` to

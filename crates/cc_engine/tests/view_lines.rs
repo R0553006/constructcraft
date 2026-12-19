@@ -245,3 +245,42 @@ fn elevations_take_straight_sweeps() {
     let copy = id(&run(&mut s, "element_offset", json!({"id": rest, "distance": 1, "view": v, "toward": [3, 1]})));
     near(path(&s, copy), [1.0, 6.0, 1.0]);
 }
+
+/// The end of a wall or beam that is clicked: the nearest, or end on the one
+/// that faces the view, unless a section cuts it off.
+#[test]
+fn elevations_tell_the_ends_that_join() {
+    use cc_core::ViewId;
+    use cc_engine::commands::view_lines::join_end;
+    let mut s = new();
+    let along = id(&run(&mut s, "wall_create", json!({"start": [1, 0], "end": [5, 0], "height": 3})));
+    let args = json!({"start": [1, 2], "end": [5, 2], "top_offset": 2.0, "end_offset": 3.0});
+    let sloped = id(&run(&mut s, "beam_create", args));
+    let across = id(&run(&mut s, "beam_create", json!({"start": [8, 1], "end": [8, 4], "top_offset": 2.0})));
+    let column = id(&run(&mut s, "column_create", json!({"position": [9, 2]})));
+    let end = |s: &Session, view: u64, id: u64, at: DVec2| join_end(s.project(), ViewId(view), ElementId(id), at);
+    let is = |got: Option<(bool, DVec2)>, start: bool, x: f64, z: f64| {
+        let (s, at) = got.expect("an end");
+        assert!(s == start && at.distance(DVec2::new(x, z)) < 1e-9, "{s} {at}");
+    };
+    for right in [1.0, -1.0] {
+        let v = elevation(&s, DVec2::X * right);
+        is(end(&s, v, along, DVec2::new(1.5 * right, 1.2)), true, right, 1.2);
+        is(end(&s, v, along, DVec2::new(4.0 * right, 9.0)), false, 5.0 * right, 3.0);
+        is(end(&s, v, sloped, DVec2::new(2.0 * right, 2.2)), true, right, 2.0);
+        is(end(&s, v, sloped, DVec2::new(4.0 * right, 2.8)), false, 5.0 * right, 3.0);
+        // Looking north from the south the start is in front; from the north, the end.
+        is(end(&s, v, across, DVec2::new(8.0 * right, 2.0)), right > 0.0, 8.0 * right, 2.0);
+        assert!(end(&s, v, column, DVec2::new(9.0 * right, 1.0)).is_none());
+    }
+    // A section through the beam shows neither end; one in front of it, the near one.
+    let mut section = |y: f64| {
+        let args = json!({"kind": "section", "start": [0, y], "end": [10, y], "depth": 6});
+        id(&run(&mut s, "view_create", args))
+    };
+    let cuts = [section(2.5), section(0.5), section(4.5)];
+    let ends = cuts.map(|v| end(&s, v, across, DVec2::ZERO).map(|(start, _)| start));
+    let north = s.project().view(ViewId(cuts[0])).unwrap().projection().unwrap().right.x > 0.0;
+    // The section on the side it looks from sees the near end.
+    assert_eq!(ends, if north { [None, Some(true), None] } else { [None, None, Some(false)] });
+}

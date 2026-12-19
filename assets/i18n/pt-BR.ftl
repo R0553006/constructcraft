@@ -1285,6 +1285,7 @@ msg-unpinned = { $count } elemento(s) liberado(s)
 msg-pinned-skipped = { $count } elemento(s) fixado(s) não foram alterados
 msg-nudged = Movido { $distance }
 msg-turn-fixed = Algo nesta seleção não pode ser girado assim aqui: paredes, portas, telhados e similares não podem ser inclinados nem virados de cabeça para baixo
+msg-join-view = Aqui só podem ser escolhidas pontas de paredes e vigas visíveis nesta vista. Tente em uma planta.
 msg-view-line = Este elemento não pode ser aparado, dividido nem deslocado assim nesta vista. Tente em uma planta.
 msg-nudge-fixed = Esta seleção não pode ser movida nessa direção aqui
 msg-pinned-not-deleted = { $count } elemento(s) fixado(s) não foram excluídos: desmarque Fixado nas propriedades para excluir
