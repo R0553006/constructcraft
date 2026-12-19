@@ -12720,6 +12720,65 @@ fn trims_split_and_offset_take_the_model_in_an_elevation() {
     assert_eq!((h.state().project().elements.len(), &h.state().message), (count, &t!("msg-view-line")));
 }
 
+/// Join Geometry and Unjoin Geometry take the elements clicked in elevations
+/// and sections, as in plans.
+#[test]
+fn geometry_is_joined_by_clicks_in_an_elevation_and_a_section() {
+    use crate::tools::Tool;
+    use cc_core::{ElementId, ViewId};
+    use egui::{Event, Modifiers, PointerButton, pos2, vec2};
+    use glam::{DVec2, dvec2};
+    for section in [false, true] {
+        let mut state = sample_state();
+        let mut run = |name: &str, args| state.session.execute(name, args).unwrap();
+        run("project_new", serde_json::json!({}));
+        let id = |v: serde_json::Value| ElementId(v["id"].as_u64().unwrap());
+        let wall = id(run("wall_create", serde_json::json!({"start": [-4, 0], "end": [4, 0], "height": 3})));
+        let beam = id(run("beam_create", serde_json::json!({"start": [0, -1], "end": [0, 1], "top_offset": 2.0})));
+        let cut = serde_json::json!({"kind": "section", "start": [-5, 0], "end": [5, 0], "depth": 3});
+        let cut = ViewId(run("view_create", cut)["id"].as_u64().unwrap());
+        let is = |v: &&cc_core::View| v.projection().is_some_and(|p| p.right.distance(DVec2::X) < 1e-9) && v.id != cut;
+        let elevation = state.project().views.values().find(is).unwrap().id;
+        let view = if section { cut } else { elevation };
+        // The middle of what the view shows: a section's starts at its line's.
+        let frame = state.project().view(view).unwrap().projection().unwrap();
+        let middle = dvec2(frame.project(DVec2::ZERO, 0.0).x, 1.5);
+        state.active_view = Some(view);
+        let mut h = themed_harness(state, vec2(600.0, 400.0), egui::Theme::Light, move |ui, state| {
+            crate::canvas::show(ui, state, view);
+        });
+        h.run();
+        let v = h.state_mut().view2d.get_mut(&view).unwrap();
+        (v.center, v.ppm, v.fitted) = (middle, 40.0, true);
+        h.run();
+        for unjoin in [false, true] {
+            h.state_mut().set_tool(Tool::JoinGeometry { unjoin });
+            for what in [wall, beam] {
+                // A point on a line of it that nothing else is drawn over.
+                let drawing = h.state_mut().drawing(view).unwrap();
+                let on = |p: &cc_views::Prim| match p {
+                    cc_views::Prim::Line { a, b, element: Some(e), .. } if *e == what && a.distance(*b) > 0.1 => {
+                        Some(a.lerp(*b, 0.4)).filter(|m| drawing.hit_test(*m, 0.05) == Some(what))
+                    }
+                    _ => None,
+                };
+                let at = drawing.prims.iter().find_map(on).expect("a line of it");
+                let pos = pos2(300.0, 200.0) + vec2((at.x - middle.x) as f32, (middle.y - at.y) as f32) * 40.0;
+                let (button, modifiers) = (PointerButton::Primary, Modifiers::NONE);
+                h.input_mut().events.push(Event::PointerMoved(pos));
+                h.step();
+                for pressed in [true, false] {
+                    h.input_mut().events.push(Event::PointerButton { pos, button, pressed, modifiers });
+                    h.step();
+                }
+                h.run_steps(30);
+            }
+            let joined = h.state().project().join_of(wall, beam).is_some();
+            assert_eq!(joined, !unjoin, "section {section}: {}", h.state().message);
+        }
+    }
+}
+
 /// In an elevation a drag moves a window along the view and up, and with
 /// Ctrl a copy of it; what is selected in a plan and not seen stays.
 #[test]
