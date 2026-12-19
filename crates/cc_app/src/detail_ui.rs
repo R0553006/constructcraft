@@ -500,7 +500,7 @@ pub fn split_pick(painter: &Painter, xf: &Xf, state: &mut AppState, id: ElementI
     let Some(p) = nearest_on(&c, raw) else { return true };
     painter.circle_stroke(xf.to_screen(p), 5.0, Stroke::new(2.0, PREVIEW));
     if click {
-        let command = cc_engine::commands::modify::ElementSplit { id: id.0, point: p.to_array() };
+        let command = cc_engine::commands::modify::ElementSplit { id: id.0, point: p.to_array(), view: None };
         crate::actions::run_command(state, command);
     }
     true
@@ -534,7 +534,8 @@ pub fn offset_pick(
     if click {
         // The engine offsets to the left of the curve for a positive distance.
         let signed = if offset_left(&c, d) == Some(moved) { d } else { -d };
-        let command = cc_engine::commands::modify::ElementOffset { id: id.0, distance: signed };
+        let command =
+            cc_engine::commands::modify::ElementOffset { id: id.0, distance: signed, view: None, toward: None };
         crate::actions::run_command(state, command);
     }
     true

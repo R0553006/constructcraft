@@ -932,8 +932,128 @@ pub fn unjoin_roofs(state: &mut AppState) {
     state.session.doc.squash_since(depth, t!("tx-roof-unjoin"));
 }
 
+/// Trim/extend, split and offset in elevation or section `view`: elements of
+/// the model by the lines drawn there, and the detail lines it holds.
+fn view_tool(
+    resp: &Response,
+    painter: &Painter,
+    state: &mut AppState,
+    xf: &Xf,
+    drawing: &Drawing2D,
+    tool: &Tool,
+    view: cc_core::ViewId,
+) {
+    use cc_engine::commands::view_lines;
+    let Some(raw) = resp.hover_pos().map(|p| xf.to_world(p)) else { return };
+    let Some(frame) = state.project().view(view).and_then(|v| v.projection()) else { return };
+    let clicked = resp.clicked();
+    let tol = 6.0 / xf.scale;
+    let first = state.interaction.targets.first().copied();
+    let first_pick = state.interaction.points.first().copied();
+    let in_view = Some(cc_engine::Ref::Id(view.0));
+    let is_detail =
+        |state: &AppState, id| matches!(state.project().element(id).map(|e| &e.kind), Some(ElementKind::DetailLine(_)));
+    // The reference of Trim/Extend is any line drawn, as for Align.
+    if *tool == Tool::TrimExtend && first.is_none() {
+        let Some((id, line, at)) = align_aim(&resp.ctx, state, drawing, xf, raw, tol, None) else { return };
+        paint_align_line(painter, xf, &line, PREVIEW);
+        if clicked {
+            state.interaction.targets = vec![id];
+            state.interaction.points = vec![at];
+            state.message = t!("hint-trim-extend-second");
+        }
+        return;
+    }
+    if *tool == Tool::TrimExtend {
+        align_feedback(painter, xf, state, drawing, None, raw);
+    }
+    let distance = state.modify.offset;
+    let p = state.project();
+    let takes = |id: ElementId| {
+        is_detail(state, id)
+            || match tool {
+                Tool::TrimCorner | Tool::TrimExtend => view_lines::trims(p, frame, id, *tool == Tool::TrimCorner),
+                Tool::Split => view_lines::split_point(p, frame, id, raw).is_some(),
+                _ => view_lines::offset_delta(p, drawing, frame, id, distance, raw).is_some(),
+            }
+    };
+    let hits = drawing.hits_at(raw, tol);
+    let on = hits.iter().copied().find(|id| takes(*id));
+    let on_line = on.is_some() && drawing.hit_test_line(raw, tol).is_some();
+    let beside =
+        || crate::aim::line(&resp.ctx, drawing, xf, raw, |id| Some(id) != first && takes(id)).map(|(_, id)| id);
+    let hovered = if on_line || (on.is_some() && on == first) { on } else { beside().or(on) };
+    let mut lit: BTreeSet<ElementId> = first.into_iter().filter(|_| *tool == Tool::TrimCorner).collect();
+    lit.extend(hovered.filter(|id| Some(*id) != first));
+    paint_ghost(painter, xf, drawing, &lit, &PlanTransform::IDENTITY);
+    let Some(id) = hovered else {
+        if clicked && !hits.is_empty() {
+            state.message = t!("msg-view-line");
+        }
+        return;
+    };
+    // Offset only copies, so it may pick what is pinned.
+    if clicked && *tool != Tool::Offset && state.project().is_pinned(id) {
+        state.message = t!("msg-pinned-skipped", "count" => 1);
+        return;
+    }
+    match tool {
+        Tool::Split => {
+            if crate::detail_ui::split_pick(painter, xf, state, id, raw, clicked) {
+                return;
+            }
+            let Some((at, dir, along)) = view_lines::split_point(state.project(), frame, id, raw) else { return };
+            let n = dir.perp() * (8.0 / xf.scale);
+            painter.line_segment([xf.to_screen(at - n), xf.to_screen(at + n)], Stroke::new(2.0, PREVIEW));
+            label(painter, xf.to_screen(at), format::length(along));
+            if clicked {
+                report(state, cmd::ElementSplit { id: id.0, point: at.to_array(), view: in_view });
+            }
+        }
+        Tool::Offset => {
+            if crate::detail_ui::offset_pick(painter, xf, state, id, raw, distance, clicked) {
+                return;
+            }
+            let delta = view_lines::offset_delta(state.project(), drawing, frame, id, distance, raw);
+            let Some(delta) = delta else { return };
+            paint_ghost(painter, xf, drawing, &BTreeSet::from([id]), &PlanTransform::translate(delta));
+            if clicked {
+                let toward = Some(raw.to_array());
+                report(state, cmd::ElementOffset { id: id.0, distance, view: in_view, toward });
+            }
+        }
+        _ if !clicked || Some(id) == first => {}
+        _ => {
+            let (Some(a), Some(pick_a)) = (first, first_pick) else {
+                state.interaction.targets = vec![id];
+                state.interaction.points = vec![raw];
+                state.message = t!("hint-trim-corner-second");
+                return;
+            };
+            if *tool == Tool::TrimExtend {
+                // The reference stays for more elements.
+                let reference_pick = Some(pick_a.to_array());
+                let pick = raw.to_array();
+                report(state, cmd::TrimExtend { id: id.0, pick, reference: a.0, view: in_view, reference_pick });
+                return;
+            }
+            let (pick_a, pick_b) = (pick_a.to_array(), raw.to_array());
+            state.interaction.targets.clear();
+            state.interaction.points.clear();
+            state.message = crate::i18n::tr(hint_key(tool));
+            report(state, cmd::TrimCorner { a: a.0, pick_a, b: id.0, pick_b, view: in_view });
+        }
+    }
+}
+
 /// Trim/extend to corner or to a reference, split, offset and align.
 fn pick_tool(resp: &Response, painter: &Painter, state: &mut AppState, xf: &Xf, drawing: &Drawing2D, tool: &Tool) {
+    if matches!(tool, Tool::TrimCorner | Tool::TrimExtend | Tool::Split | Tool::Offset)
+        && let Some(view) = level_view(state)
+    {
+        view_tool(resp, painter, state, xf, drawing, tool, view);
+        return;
+    }
     let Some(raw) = resp.hover_pos().map(|p| xf.to_world(p)) else { return };
     let tol = 6.0 / xf.scale;
     let first = state.interaction.targets.first().copied();
@@ -1000,10 +1120,25 @@ fn pick_tool(resp: &Response, painter: &Painter, state: &mut AppState, xf: &Xf, 
                     match tool {
                         Tool::TrimCorner => report(
                             state,
-                            cmd::TrimCorner { a: a.0, pick_a: pick_a.to_array(), b: id.0, pick_b: raw.to_array() },
+                            cmd::TrimCorner {
+                                a: a.0,
+                                pick_a: pick_a.to_array(),
+                                b: id.0,
+                                pick_b: raw.to_array(),
+                                view: None,
+                            },
                         ),
                         Tool::Align => report(state, align_command(id, at, a, pick_a, state.active_view)),
-                        _ => report(state, cmd::TrimExtend { id: id.0, pick: raw.to_array(), reference: a.0 }),
+                        _ => report(
+                            state,
+                            cmd::TrimExtend {
+                                id: id.0,
+                                pick: raw.to_array(),
+                                reference: a.0,
+                                view: None,
+                                reference_pick: None,
+                            },
+                        ),
                     }
                     // Trim/extend keeps its reference for more elements.
                     if *tool != Tool::TrimExtend {
@@ -1036,7 +1171,7 @@ fn pick_tool(resp: &Response, painter: &Painter, state: &mut AppState, xf: &Xf, 
             painter.line_segment([xf.to_screen(p - n), xf.to_screen(p + n)], Stroke::new(2.0, PREVIEW));
             label(painter, xf.to_screen(p), format::length(along));
             if clicked {
-                report(state, cmd::ElementSplit { id: id.0, point: p.to_array() });
+                report(state, cmd::ElementSplit { id: id.0, point: p.to_array(), view: None });
             }
         }
         Tool::ToggleJoin => {
@@ -1077,7 +1212,7 @@ fn pick_tool(resp: &Response, painter: &Painter, state: &mut AppState, xf: &Xf, 
             let line: Vec<egui::Pos2> = line.iter().map(|q| xf.to_screen(*q)).collect();
             painter.extend(egui::Shape::dashed_line(&line, Stroke::new(1.5, PREVIEW), 8.0, 4.0));
             if clicked {
-                report(state, cmd::ElementOffset { id: id.0, distance: d });
+                report(state, cmd::ElementOffset { id: id.0, distance: d, view: None, toward: None });
             }
         }
         _ => {}

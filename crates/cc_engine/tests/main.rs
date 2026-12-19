@@ -121,6 +121,7 @@ mod truss;
 mod underlay;
 mod unknown_params;
 mod view_detailing;
+mod view_lines;
 mod view_marks;
 mod visual_style;
 mod wall_attach;

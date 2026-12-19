@@ -1285,6 +1285,7 @@ msg-unpinned = { $count } 個の要素のピン留めを解除しました
 msg-pinned-skipped = { $count } 個のピン留めされた要素は変更されませんでした
 msg-nudged = { $distance } 移動しました
 msg-turn-fixed = この選択には、ここではそのように回転できないものが含まれています：壁、ドア、屋根などは傾けたり上下逆にしたりできません
+msg-view-line = この要素は、このビューではそのようにトリム、分割、オフセットできません。平面ビューで試してください。
 msg-nudge-fixed = ここではこの選択をその方向に移動できません
 msg-pinned-not-deleted = { $count } 個のピン留めされた要素は削除されませんでした: 削除するにはプロパティでピン留めを解除してください
 action-pin = ピン留め

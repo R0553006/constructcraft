@@ -8507,7 +8507,13 @@ fn trimming_a_spline_wall_says_why_not() {
     let at = |x: f64, y: f64| (SPLINE_ORIGIN + glam::DVec2::new(x, y)).to_array();
     let args = serde_json::json!({"start": at(3.0, -2.0), "end": at(3.0, 2.0)});
     let line = state.session.execute("wall_create", args).unwrap()["id"].as_u64().unwrap();
-    let command = cc_engine::commands::modify::TrimExtend { id: wall.0, pick: at(0.0, 1.0), reference: line };
+    let command = cc_engine::commands::modify::TrimExtend {
+        id: wall.0,
+        pick: at(0.0, 1.0),
+        reference: line,
+        view: None,
+        reference_pick: None,
+    };
     assert!(crate::actions::run_command(&mut state, command).is_none());
     assert_eq!(state.message, t!("msg-spline-wall"));
 }
@@ -12599,6 +12605,105 @@ fn groups_and_the_move_tool_take_the_model_in_a_section() {
     });
     let was = was.max_by(|a, b| (a - end.x).abs().total_cmp(&(b - end.x).abs())).unwrap();
     assert!((far - (2.0 * end.x - was)).abs() < 1e-6 && (far - end.x).abs() > 2.9, "{p} {q} {end:?}");
+}
+
+/// In an elevation, Trim/Extend, Trim/Extend to Corner, Split and Offset take
+/// the model from the lines clicked; what they cannot take is said.
+#[test]
+fn trims_split_and_offset_take_the_model_in_an_elevation() {
+    use crate::tools::Tool;
+    use cc_core::{ElementId, ElementKind};
+    use egui::{Event, Modifiers, PointerButton, pos2, vec2};
+    use glam::{DVec2, dvec2};
+    let mut state = sample_state();
+    let mut run = |name: &str, args| state.session.execute(name, args).unwrap();
+    run("project_new", serde_json::json!({}));
+    let id = |v: serde_json::Value| ElementId(v["id"].as_u64().unwrap());
+    let beam = id(run("beam_create", serde_json::json!({"start": [-4, 0], "end": [0, 0], "top_offset": 2.0})));
+    let column = id(run("column_create", serde_json::json!({"position": [3, 0], "height": 3})));
+    let floor = serde_json::json!({"boundary": [[-5, 2], [5, 2], [5, 4], [-5, 4]]});
+    let floor = id(run("floor_create", floor));
+    let is = |v: &&cc_core::View| v.projection().is_some_and(|p| p.right.distance(DVec2::X) < 1e-9);
+    let view = state.project().views.values().find(is).unwrap().id;
+    state.active_view = Some(view);
+    state.modify.offset = 0.5;
+    let mut h = themed_harness(state, vec2(600.0, 400.0), egui::Theme::Light, move |ui, state| {
+        crate::canvas::show(ui, state, view);
+    });
+    h.run();
+    let v = h.state_mut().view2d.get_mut(&view).unwrap();
+    (v.center, v.ppm, v.fitted) = (dvec2(0.0, 1.5), 40.0, true);
+    h.run();
+    let click = |h: &mut Harness<'static, AppState>, at: DVec2| {
+        let pos = pos2(300.0, 200.0) + vec2(at.x as f32, 1.5 - at.y as f32) * 40.0;
+        let (button, modifiers) = (PointerButton::Primary, Modifiers::NONE);
+        h.input_mut().events.push(Event::PointerMoved(pos));
+        h.step();
+        for pressed in [true, false] {
+            h.input_mut().events.push(Event::PointerButton { pos, button, pressed, modifiers });
+            h.step();
+        }
+        h.run_steps(30);
+    };
+    let bounds = |h: &mut Harness<'static, AppState>, id: ElementId| {
+        let drawing = h.state_mut().drawing(view).unwrap();
+        let ends = drawing.prims.iter().filter_map(|p| match p {
+            cc_views::Prim::Line { a, b, element: Some(e), .. } if *e == id => Some([*a, *b]),
+            _ => None,
+        });
+        ends.flatten().map(|q| (q, q)).reduce(|(a, b), (c, d)| (a.min(c), b.max(d))).unwrap()
+    };
+    let ends = |h: &Harness<'static, AppState>, id: ElementId| match &h.state().project().element(id).unwrap().kind {
+        ElementKind::Beam(b) => (b.start.x, b.end.x, b.top_offset),
+        other => panic!("{other:?}"),
+    };
+    let near = |a: (f64, f64, f64), b: (f64, f64, f64)| {
+        assert!((a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-6 && (a.2 - b.2).abs() < 1e-6, "{a:?} {b:?}");
+    };
+    let undo = |h: &mut Harness<'static, AppState>| {
+        h.state_mut().session.execute("undo", serde_json::json!({})).unwrap();
+        h.run();
+    };
+    let newest = |h: &Harness<'static, AppState>| *h.state().project().elements.keys().max().unwrap();
+    let (face, _) = bounds(&mut h, column);
+    // To the near face of the column.
+    crate::modify::start_pick(h.state_mut(), Tool::TrimExtend);
+    click(&mut h, dvec2(face.x, 1.0));
+    assert_eq!(h.state().interaction.targets, vec![column]);
+    click(&mut h, dvec2(-2.0, 2.0));
+    near(ends(&h, beam), (-4.0, face.x, 2.0));
+    undo(&mut h);
+    // A corner of both.
+    crate::modify::start_pick(h.state_mut(), Tool::TrimCorner);
+    click(&mut h, dvec2(-2.0, 2.0));
+    click(&mut h, dvec2(face.x, 1.0));
+    near(ends(&h, beam), (-4.0, 3.0, 2.0));
+    let column_top = |h: &Harness<'static, AppState>| {
+        let p = h.state().project();
+        let e = p.element(column).unwrap();
+        let ElementKind::Column(c) = &e.kind else { panic!("a column") };
+        p.column_span(e, c).1
+    };
+    assert!((column_top(&h) - 2.0).abs() < 1e-6);
+    undo(&mut h);
+    assert!((column_top(&h) - 3.0).abs() < 1e-6);
+    // In two where it is clicked.
+    crate::modify::start_pick(h.state_mut(), Tool::Split);
+    click(&mut h, dvec2(-1.0, 2.0));
+    near(ends(&h, beam), (-4.0, -1.0, 2.0));
+    near(ends(&h, newest(&h)), (-1.0, 0.0, 2.0));
+    undo(&mut h);
+    // A copy over it.
+    crate::modify::start_pick(h.state_mut(), Tool::Offset);
+    click(&mut h, dvec2(-1.0, 2.05));
+    near(ends(&h, beam), (-4.0, 0.0, 2.0));
+    near(ends(&h, newest(&h)), (-4.0, 0.0, 2.5));
+    undo(&mut h);
+    // A floor has no line to offset.
+    let (lo, hi) = bounds(&mut h, floor);
+    let count = h.state().project().elements.len();
+    click(&mut h, dvec2(-4.8, (lo.y + hi.y) * 0.5));
+    assert_eq!((h.state().project().elements.len(), &h.state().message), (count, &t!("msg-view-line")));
 }
 
 /// In an elevation a drag moves a window along the view and up, and with

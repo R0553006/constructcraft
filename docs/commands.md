@@ -2409,7 +2409,7 @@ No parameters.
 
 ### `trim_corner`
 
-*edit* — Trim or extend two linear elements (walls, beams, grids) to meet at a corner; each pick point marks the part of its element to keep. Arc walls meet lines and other arcs where their circles cross them. Two detail lines meet where their lines, circles or ellipses cross.
+*edit* — Trim or extend two linear elements (walls, beams, grids) to meet at a corner; each pick point marks the part of its element to keep. Arc walls meet lines and other arcs where their circles cross them. Two detail lines meet where their lines, circles or ellipses cross. With `view`, an elevation or a section, the picks are points of it and the lines those it shows: straight beams, columns, pipes and the like, straight sweeps and walls seen end on (by their height) meet where the lines they are placed by cross there.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
@@ -2417,34 +2417,40 @@ No parameters.
 | `b` | integer | required | Second element id. |
 | `pick_a` | [x, y] | required | A point on the part of `a` to keep. |
 | `pick_b` | [x, y] | required | A point on the part of `b` to keep. |
+| `view` | id or name | optional | The elevation or section (id or name) the points are in (default: in plan). |
 
 ### `trim_extend`
 
-*edit* — Trim or extend a linear element to the line of a reference element (the circle of an arc wall); the pick point marks the part to keep. Arc walls trim and extend along their circle. A detail line trims or extends to another detail line (also a circle or an ellipse) or to the line of a wall, beam or grid.
+*edit* — Trim or extend a linear element to the line of a reference element (the circle of an arc wall); the pick point marks the part to keep. Arc walls trim and extend along their circle. A detail line trims or extends to another detail line (also a circle or an ellipse) or to the line of a wall, beam or grid. With `view`, an elevation or a section, the picks are points of it and the boundary is the line drawn there of any element nearest to `reference_pick` (a column's face, a beam's underside): beams, pipes and the like and straight sweeps get longer or shorter along their slope, columns higher or lower, walls longer by a plumb line and higher by a level one.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
 | `id` | integer | required | Element to trim or extend. |
 | `pick` | [x, y] | required | A point on the part to keep. |
 | `reference` | integer | required | Id of the element whose line is the boundary. |
+| `reference_pick` | [x, y] | optional | With `view`, the point near the line of `reference` to trim to. |
+| `view` | id or name | optional | The elevation or section (id or name) the points are in (default: in plan). |
 
 ### `element_split`
 
-*edit* — Split a linear element (wall, beam, grid) or a detail line at a point; returns the new element. A detail circle or whole ellipse splits into halves, from the point and from the one opposite.
+*edit* — Split a linear element (wall, beam, grid) or a detail line at a point; returns the new element. A detail circle or whole ellipse splits into halves, from the point and from the one opposite. With `view`, an elevation or a section, the point is one of it: columns split by their height, pipes and the like and straight sweeps too, and a wall seen end on into one above the other (when it has no openings).
 
 | Parameter | Type | | Description |
 |---|---|---|---|
 | `id` | integer | required | Element id. |
 | `point` | [x, y] | required | Where to split (projected on the element's line). |
+| `view` | id or name | optional | The elevation or section (id or name) the points are in (default: in plan). |
 
 ### `element_offset`
 
-*edit* — Copy a linear element parallel at `distance` (positive: to the left of its direction). Detail lines too: an arc's or a circle's copy is concentric (positive: towards the center of a circle); ellipses have no offset.
+*edit* — Copy a linear element parallel at `distance` (positive: to the left of its direction). Detail lines too: an arc's or a circle's copy is concentric (positive: towards the center of a circle); ellipses have no offset. With `view`, an elevation or a section, the copy goes square to the line it shows, to the side of `toward`: a beam up or down, a column sideways; what is seen end on goes away from its middle, level or plumb.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
 | `distance` | number | required | Offset distance, meters: positive to the left of start→end, negative to the right. |
 | `id` | integer | required | Element id. |
+| `toward` | [x, y] | optional | With `view`, a point of it on the side the copy goes to. |
+| `view` | id or name | optional | The elevation or section (id or name) to offset in (default: in plan). |
 
 ### `element_align`
 

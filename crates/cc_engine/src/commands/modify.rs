@@ -1,7 +1,7 @@
 //! Modifying elements: delete, move, copy/array, rotate, mirror, pin, flip,
 //! joins, trim/extend, split, offset, align, end points.
 
-use super::{edit, ids_json};
+use super::{edit, ids_json, view_lines};
 use crate::error::{EngineError, Result};
 use crate::refs::{self, Point, finite, point};
 use crate::registry::{Command, CommandKind};
@@ -304,7 +304,7 @@ fn line_moved(d: &cc_core::Dimension, delta: DVec2) -> Option<Box<cc_core::Dimen
 
 /// `kind` moved up whole by `dz`; `None` for what has no height of its own
 /// (a wall with a profile or attached to a roof, what its host places).
-fn lifted(kind: &ElementKind, dz: f64) -> Option<ElementKind> {
+pub(super) fn lifted(kind: &ElementKind, dz: f64) -> Option<ElementKind> {
     let top = |top: &mut cc_core::WallTop| {
         if let cc_core::WallTop::Level { offset, .. } = top {
             *offset += dz;
@@ -1302,7 +1302,11 @@ impl Command for GroupPlace {
 /// Trim or extend two linear elements (walls, beams, grids) to meet at a
 /// corner; each pick point marks the part of its element to keep. Arc walls
 /// meet lines and other arcs where their circles cross them. Two detail
-/// lines meet where their lines, circles or ellipses cross.
+/// lines meet where their lines, circles or ellipses cross. With `view`, an
+/// elevation or a section, the picks are points of it and the lines those it
+/// shows: straight beams, columns, pipes and the like, straight sweeps and
+/// walls seen end on (by their height) meet where the lines they are placed
+/// by cross there.
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TrimCorner {
@@ -1314,6 +1318,9 @@ pub struct TrimCorner {
     pub b: u64,
     /// A point on the part of `b` to keep.
     pub pick_b: Point,
+    /// The elevation or section (id or name) the points are in (default: in plan).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<refs::Ref>,
 }
 
 impl Command for TrimCorner {
@@ -1324,7 +1331,10 @@ impl Command for TrimCorner {
         not_pinned(s.project(), a)?;
         not_pinned(s.project(), b)?;
         let (pa, pb) = (point(self.pick_a)?, point(self.pick_b)?);
-        edit(s, t!("tx-trim"), |e| Ok(e.trim_corner(a, pa, b, pb)?))?;
+        match view_lines::projected(s, self.view.as_ref())? {
+            Some(view) => view_lines::corner(s, view, (a, pa), (b, pb))?,
+            None => edit(s, t!("tx-trim"), |e| Ok(e.trim_corner(a, pa, b, pb)?))?,
+        }
         Ok(json!({ "changed": [a.0, b.0] }))
     }
 }
@@ -1333,7 +1343,12 @@ impl Command for TrimCorner {
 /// circle of an arc wall); the pick point marks the part to keep. Arc walls
 /// trim and extend along their circle. A detail line trims or extends to
 /// another detail line (also a circle or an ellipse) or to the line of a
-/// wall, beam or grid.
+/// wall, beam or grid. With `view`, an elevation or a section, the picks are
+/// points of it and the boundary is the line drawn there of any element
+/// nearest to `reference_pick` (a column's face, a beam's underside): beams,
+/// pipes and the like and straight sweeps get longer or shorter along their
+/// slope, columns higher or lower, walls longer by a plumb line and higher
+/// by a level one.
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TrimExtend {
@@ -1343,6 +1358,12 @@ pub struct TrimExtend {
     pub pick: Point,
     /// Id of the element whose line is the boundary.
     pub reference: u64,
+    /// The elevation or section (id or name) the points are in (default: in plan).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<refs::Ref>,
+    /// With `view`, the point near the line of `reference` to trim to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference_pick: Option<Point>,
 }
 
 fn path(s: &Session, id: u64) -> Result<cc_core::wall_ops::Path> {
@@ -1362,6 +1383,10 @@ impl Command for TrimExtend {
         let id = refs::element(s.project(), self.id)?;
         not_pinned(s.project(), id)?;
         let pick = point(self.pick)?;
+        if let Some(view) = view_lines::projected(s, self.view.as_ref())? {
+            let reference = refs::element(s.project(), self.reference)?;
+            return view_lines::trim(s, view, id, pick, reference, self.reference_pick);
+        }
         // A detail line trims to any curve: another detail line's (a circle,
         // an ellipse) or the line of a wall, beam or grid.
         if matches!(s.project().element(id).map(|e| &e.kind), Some(ElementKind::DetailLine(_))) {
@@ -1381,7 +1406,10 @@ impl Command for TrimExtend {
 
 /// Split a linear element (wall, beam, grid) or a detail line at a point;
 /// returns the new element. A detail circle or whole ellipse splits into
-/// halves, from the point and from the one opposite.
+/// halves, from the point and from the one opposite. With `view`, an
+/// elevation or a section, the point is one of it: columns split by their
+/// height, pipes and the like and straight sweeps too, and a wall seen end
+/// on into one above the other (when it has no openings).
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ElementSplit {
@@ -1389,6 +1417,9 @@ pub struct ElementSplit {
     pub id: u64,
     /// Where to split (projected on the element's line).
     pub point: Point,
+    /// The elevation or section (id or name) the points are in (default: in plan).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<refs::Ref>,
 }
 
 impl Command for ElementSplit {
@@ -1398,7 +1429,10 @@ impl Command for ElementSplit {
         let id = refs::element(s.project(), self.id)?;
         not_pinned(s.project(), id)?;
         let at = point(self.point)?;
-        let new = edit(s, t!("tx-split"), |e| Ok(e.split(id, at)?))?;
+        let new = match view_lines::projected(s, self.view.as_ref())? {
+            Some(view) => view_lines::split(s, view, id, at)?,
+            None => edit(s, t!("tx-split"), |e| Ok(e.split(id, at)?))?,
+        };
         Ok(json!({ "original": id.0, "created": new.0 }))
     }
 }
@@ -1406,7 +1440,9 @@ impl Command for ElementSplit {
 /// Copy a linear element parallel at `distance` (positive: to the left of
 /// its direction). Detail lines too: an arc's or a circle's copy is
 /// concentric (positive: towards the center of a circle); ellipses have no
-/// offset.
+/// offset. With `view`, an elevation or a section, the copy goes square to
+/// the line it shows, to the side of `toward`: a beam up or down, a column
+/// sideways; what is seen end on goes away from its middle, level or plumb.
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ElementOffset {
@@ -1414,6 +1450,12 @@ pub struct ElementOffset {
     pub id: u64,
     /// Offset distance, meters: positive to the left of start→end, negative to the right.
     pub distance: f64,
+    /// The elevation or section (id or name) to offset in (default: in plan).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<refs::Ref>,
+    /// With `view`, a point of it on the side the copy goes to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub toward: Option<Point>,
 }
 
 impl Command for ElementOffset {
@@ -1422,7 +1464,10 @@ impl Command for ElementOffset {
     fn run(self, s: &mut Session) -> Result<Value> {
         let id = refs::element(s.project(), self.id)?;
         let d = finite(self.distance, "distance")?;
-        let new = edit(s, t!("tx-offset"), |e| Ok(e.offset_copy(id, d)?))?;
+        let new = match view_lines::projected(s, self.view.as_ref())? {
+            Some(view) => view_lines::offset(s, view, id, d, self.toward)?,
+            None => edit(s, t!("tx-offset"), |e| Ok(e.offset_copy(id, d)?))?,
+        };
         Ok(super::created(s, new))
     }
 }
@@ -1686,24 +1731,24 @@ impl Command for SectionAlign {
 }
 
 /// Whether a line of a view runs up and down it (within a hundredth of a degree).
-fn upright(a: DVec2, b: DVec2) -> bool {
+pub(super) fn upright(a: DVec2, b: DVec2) -> bool {
     let d = b - a;
     d.y.abs() > 1e-12 && (d.x / d.y).abs() < 2e-4
 }
 
 /// Whether a line of a view runs across it (within a hundredth of a degree).
-fn level(a: DVec2, b: DVec2) -> bool {
+pub(super) fn level(a: DVec2, b: DVec2) -> bool {
     upright(DVec2::new(a.y, a.x), DVec2::new(b.y, b.x))
 }
 
 /// The thinnest an element is left by aligning its top or bottom, meters.
-const MIN_ALIGNED_HEIGHT: f64 = 0.01;
+pub(super) const MIN_ALIGNED_HEIGHT: f64 = 0.01;
 
 /// `kind` with its top (or bottom) raised by `dz`: walls and columns
 /// stretch (their other end stays), other elements move up or down whole.
 /// `None` for what has no height to change this way (a wall with a profile,
 /// the top of a wall attached to a roof).
-fn raised(kind: &ElementKind, top: bool, dz: f64) -> Option<ElementKind> {
+pub(super) fn raised(kind: &ElementKind, top: bool, dz: f64) -> Option<ElementKind> {
     use cc_core::WallTop;
     let stretch = |base_offset: &mut f64, height: &mut f64, wall_top: &mut WallTop| {
         if top {

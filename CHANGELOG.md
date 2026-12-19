@@ -2,6 +2,13 @@
 Newest entries at the top. Bump the version on every merge into construct-craft-dev.
 Tag each entry with its area, e.g. [UI], [Export], [Core].
 
+## 1.39.0 – 2026-12-19
+- [Modify] *Trim/Extend to Corner*, *Trim/Extend*, *Split* and *Offset* take elements of the model in elevations and sections too: straight beams, columns, walls, pipes, conduits, cable trays and straight gutters or other sweeps. They only took detail lines there.
+- [Modify] *Trim/Extend* goes to any line drawn in the view: a column up to a beam's underside, a beam to a column's face along its slope, a wall lower to a level line or longer to a plumb one.
+- [Modify] *Split* cuts beams and walls along their length and columns by their height; a wall seen end on is cut into one above the other when it has no openings. *Offset* copies square to the line seen; a beam or pipe seen end on is copied up, down or sideways, to the side clicked.
+- [Modify] What these tools cannot take in the view is said in the status bar.
+- [Core] `trim_corner`, `trim_extend`, `element_split` and `element_offset` take `view` (with `reference_pick` and `toward`).
+
 ## 1.38.0 – 2026-12-19
 - [Modify] *Array*, *Mirror* and *Rotate* take elements of the model in elevations and sections too, as the view shows them. An array goes along the view and up or down. Across a plumb line everything is mirrored; *Pick* takes any line drawn there. Straight beams along the view, pipes and conduits turn by any angle (a beam's ends stay cut plumb, and it cannot stand upright); other beams and columns go upside down.
 - [Modify] What cannot lean or go upside down (walls, doors, roofs and the like) is refused with a message, and then nothing of the selection turns.
@@ -166,6 +173,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- *Trim/Extend to Corner*, *Trim/Extend*, *Split* and *Offset* take straight beams, columns, walls, pipes, conduits, cable trays and straight sweeps in elevations and sections, where they only took detail lines. *Trim/Extend* goes to any line drawn there, such as a beam's underside or a column's face. Commands `trim_corner`, `trim_extend`, `element_split` and `element_offset` take `view`.
 - Text notes are dragged by their parts with the Select tool in every 2D view: a leader's head alone, the text alone with its leaders' heads staying, or by a leader's line the whole note. A selected note shows grips at its leaders' heads and bends. Bar tags are dragged by their leader's head, their text and their leader's line the same way. Heads, bends and texts snap to where the leader is level or upright, and Shift holds a head or a bend there. The line and the head of a text note's leader take the text color of its type, and a bar tag's leader line the ink of its text. A right click on one of a note's several leaders offers to remove it.
 - In elevations, sections, legends and drafting views, a drag with the Select tool moves what it starts on and Ctrl+drag copies it to where the button is let go, as in plans. Elements of the model go along the view and up or down, as with the arrow keys (`elements_nudge`, which takes `copy`), and so do *Move*, *Copy* and *Array* (`count`). *Mirror* and *Rotate* work there too, as the view shows the elements (`elements_mirror` and `elements_rotate` take `view`): any element across a plumb line, and straight beams along the view, pipes and conduits by any angle. Sweeps, railings, stairs, ramps and masses go up and down too. A group is dragged whole, also what of it the view does not show. Ctrl+drag copies a text note or a bar tag without selecting it first.
 - On touch screens, a tap or a held finger beside a thin line in a 2D view takes the nearest line within 16 points: elements, section marks, callouts and levels. Trim, Align, Split, Offset, Mirror, Attach Top and the join tools pick lines with the same room. Drags and the mouse keep their precision.
